@@ -66,11 +66,12 @@ export interface RefundSlice<L extends SoldLine> {
   /** The sold line these units came from. */
   line: L;
   quantityBase: number;
+  /** refund + discount */
   lineTotal: number;
   /** Share of the checkout discount the customer already had. */
   discount: number;
   cost: number;
-  /** What goes back to the customer: lineTotal − discount. */
+  /** What goes back to the customer. */
   refund: number;
 }
 
@@ -105,10 +106,13 @@ export function allocateRefund<L extends SoldLine>(
     toTake -= quantityBase;
 
     const to = from + quantityBase;
-    const lineTotal = share(line.line_total, from, to, sold);
-    const discount = share(line.checkout_discount_allocation ?? 0, from, to, sold);
+    const lineDiscount = line.checkout_discount_allocation ?? 0;
+    // The money paid and the discount are divided, and the line total is their
+    // sum. Dividing the line total instead could make a single unit's refund −1.
+    const refund = share(line.line_total - lineDiscount, from, to, sold);
+    const discount = share(lineDiscount, from, to, sold);
     const cost = share(line.line_total - (line.gross_profit ?? 0), from, to, sold);
-    slices.push({ line, quantityBase, lineTotal, discount, cost, refund: lineTotal - discount });
+    slices.push({ line, quantityBase, lineTotal: refund + discount, discount, cost, refund });
   }
   return slices;
 }

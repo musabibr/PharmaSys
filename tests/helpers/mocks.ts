@@ -145,6 +145,7 @@ export function createMockBatchRepo() {
   return {
     getByProduct: jest.fn().mockResolvedValue([]),
     getById: jest.fn().mockResolvedValue(undefined),
+    getByNumber: jest.fn().mockResolvedValue(undefined),
     getAvailableByProduct: jest.fn().mockResolvedValue([]),
     getAll: jest.fn().mockResolvedValue([]),
     getAllAvailable: jest.fn().mockResolvedValue([]),

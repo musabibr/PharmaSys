@@ -8,7 +8,7 @@ import type { SettingsRepository }    from '../repositories/sql/settings.reposit
 import type { CashExchangeService }   from './cash-exchange.service';
 import type { EventBus }              from '../events/event-bus';
 import type {
-  Transaction, TransactionFilters, PaginatedResult,
+  Transaction, TransactionItem, TransactionFilters, PaginatedResult,
   CreateTransactionInput, CreateTransactionItemInput,
   CreateReturnInput,
   PaymentMethod, UnitType, BatchStatus, AdjustmentType,
@@ -17,7 +17,7 @@ import type {
 import type { IFIFOBatch } from '../types/repositories';
 import { Validate }        from '../common/validation';
 import { Money }           from '../common/money';
-import { lineAmounts, splitAmount } from '../common/sale-math';
+import { allocateRefund, lineAmounts, splitAmount } from '../common/sale-math';
 import { todayLocalISO }   from '../common/expiry';
 import { NotFoundError, ValidationError, ConflictError, BusinessRuleError, InternalError } from '../types/errors';
 
@@ -53,6 +53,16 @@ export class TransactionService {
     return (await this.settingsRepo.get('shifts_enabled')) !== 'false';
   }
 
+  /** The user's open shift, which a sale or return is booked to. Only an admin can work without one. */
+  private async _openShiftId(userId: number, userRole: string | undefined, action: string): Promise<number | null> {
+    if (!(await this._shiftsEnabled())) return null;
+    const shift = await this.shiftRepo.findOpenByUser(userId);
+    if (!shift && userRole !== 'admin') {
+      throw new ValidationError(`No open shift. Please open a shift before ${action}.`, 'shift');
+    }
+    return shift?.id ?? null;
+  }
+
   /** Numeric setting with a fallback default — used for the configurable
    *  return/void time windows below. */
   private async _numericSetting(key: string, fallback: number): Promise<number> {
@@ -84,19 +94,7 @@ export class TransactionService {
       items: input.items.map((item) => this._checkedItem(item)),
     });
 
-    const shiftsOn = await this._shiftsEnabled();
-    let shiftId: number | null = null;
-    if (shiftsOn && userRole !== 'admin') {
-      const shift = await this.shiftRepo.findOpenByUser(userId);
-      if (!shift) {
-        throw new ValidationError('No open shift. Please open a shift before making a sale.', 'shift');
-      }
-      shiftId = shift.id;
-    } else if (shiftsOn && userRole === 'admin') {
-      // Admin can sell without a shift; attach shift if one is open
-      const shift = await this.shiftRepo.findOpenByUser(userId);
-      if (shift) shiftId = shift.id;
-    }
+    const shiftId = await this._openShiftId(userId, userRole, 'making a sale');
 
     const MAX_RETRIES = 3;
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
@@ -135,9 +133,114 @@ export class TransactionService {
       throw new ValidationError('Return must contain at least one item', 'items');
     }
 
-    // ── 1. Validate original transaction ─────────────────────────────────────
-    const original = await this.repo.getById(data.original_transaction_id);
-    if (!original) throw new NotFoundError('Transaction', data.original_transaction_id);
+    return await this.base.inTransaction(async () => {
+      const original = await this._getReturnableSale(data.original_transaction_id, userId, userRole);
+
+      // A2 fix (2026-08-15 cutover — historical rows predating this are left
+      // as-is, see issues.md): a return used to inherit the ORIGINAL sale's
+      // shift_id and created_at. That mutated already-closed shift
+      // reconciliation retroactively (expected_cash for a closed shift no
+      // longer matched what was actually recorded when it closed), and
+      // deducted today's refund from a shift that isn't open today — so the
+      // cashier's drawer closed short by exactly the refund amount with
+      // nothing on screen explaining why. A return is its own cash event: it
+      // belongs to the shift and date it actually happened in.
+      // parent_transaction_id still links it to the original sale for
+      // "returns against period X" cohort reporting.
+      const shiftId = await this._openShiftId(userId, userRole, 'processing a return');
+
+      // Base units returned per batch: by earlier returns, plus the items of
+      // this request handled so far.
+      const returnedMap = await this.repo.getReturnedQuantities(original.id);
+      const lines: DeductedLine[] = [];
+
+      for (const item of data.items) {
+        Validate.id(item.batch_id, 'Batch');
+        Validate.positiveInteger(item.quantity, 'Return quantity');
+
+        // The line sold in the same unit; strips can also come back from a box
+        // that was sold whole.
+        const soldLines = original.items!.filter((i) => i.batch_id === item.batch_id);
+        const origItem = soldLines.find((i) => i.unit_type === item.unit_type)
+          ?? (item.unit_type === 'child' ? soldLines.find((i) => i.unit_type === 'parent') : undefined);
+        if (!origItem) {
+          throw new ValidationError(
+            `Item not found in original transaction (batch ${item.batch_id})`,
+            'items'
+          );
+        }
+
+        const quantityBase = item.unit_type === 'parent'
+          ? item.quantity * (origItem.conversion_factor_snapshot ?? 1)
+          : item.quantity;
+
+        // C1 fix: a sale can legitimately contain two lines against the same
+        // batch (e.g. "1 box" + "3 strips" both FIFO-resolve to the same
+        // batch). returnedMap aggregates returns per batch, so the sold side
+        // must be aggregated the same way — measuring against origItem alone
+        // (a single matched line) under-reports what's actually returnable
+        // whenever a second line on the same batch exists.
+        const soldBase = soldLines.reduce((sum, i) => sum + i.quantity_base, 0);
+        const alreadyBase = returnedMap[item.batch_id] ?? 0;
+        if (quantityBase > soldBase - alreadyBase) {
+          throw new ValidationError(
+            `Cannot return more than remaining quantity for batch ${item.batch_id}`,
+            'quantity'
+          );
+        }
+        returnedMap[item.batch_id] = alreadyBase + quantityBase;
+
+        const batchId = await this._restock(item.batch_id, origItem, quantityBase, userId);
+
+        // Each unit is refunded at what was paid for it on the line that sold
+        // it. The rows keep the unit, price and cost of that line: the amounts
+        // are already in line_total and gross_profit.
+        for (const slice of allocateRefund(soldLines, alreadyBase, quantityBase)) {
+          lines.push({
+            batchId,
+            productId:    slice.line.product_id,
+            quantityBase: slice.quantityBase,
+            unitType:     slice.line.unit_type,
+            unitPrice:    slice.line.unit_price,
+            costPrice:    slice.line.cost_price,
+            discountPct:  slice.line.discount_percent ?? 0,
+            lineTotal:    slice.lineTotal,
+            grossProfit:  slice.cost - slice.lineTotal,
+            checkoutDiscountAllocation: slice.discount,
+            cfSnapshot:   slice.line.conversion_factor_snapshot ?? 1,
+          });
+        }
+      }
+
+      const subtotal = lines.reduce((s, l) => s + l.lineTotal, 0);
+      const discount = lines.reduce((s, l) => s + (l.checkoutDiscountAllocation ?? 0), 0);
+      const total = subtotal - discount;
+
+      // Returns are refunded the way the customer paid.
+      const paymentMethod = (original.payment_method ?? 'cash') as PaymentMethod;
+      const cashPart = this._cashPartOfRefund(original, total);
+
+      // No createdAt override — the return gets its own current timestamp
+      // (A2), not the original sale's.
+      return await this._commitTransaction({
+        transaction_type: 'return',
+        subtotal,
+        discount_amount: discount,
+        total_amount:    total,
+        payment_method:  paymentMethod,
+        bank_name:       paymentMethod === 'cash' ? undefined : original.bank_name ?? undefined,
+        cash_tendered:   cashPart,
+        payment:         paymentMethod === 'mixed' ? { cash: cashPart, bank: total - cashPart } : undefined,
+        notes:           data.notes ?? undefined,
+        items:           [],
+      }, lines, userId, shiftId, original.id);
+    });
+  }
+
+  /** The original sale of a return, or an error saying why this user can't return it. */
+  private async _getReturnableSale(id: number, userId: number, userRole?: string): Promise<Transaction> {
+    const original = await this.repo.getById(id);
+    if (!original) throw new NotFoundError('Transaction', id);
     if (original.transaction_type !== 'sale') {
       throw new ValidationError('Can only return a sale transaction', 'transaction_type');
     }
@@ -148,16 +251,15 @@ export class TransactionService {
       throw new ValidationError('Transaction has no items to return', 'items');
     }
 
-    // ── 1b. Ownership check — users can only return their own transactions ──
+    // Users can only return their own transactions.
     if (userRole !== 'admin' && original.user_id !== userId) {
       throw new ValidationError(
         'You can only return your own transactions', 'user_id'
       );
     }
 
-    // ── 2. Authorization window checks (configurable via settings) ──────────
-    const shiftsOn = await this._shiftsEnabled();
-    if (shiftsOn && userRole !== 'admin') {
+    // Time window (configurable via settings)
+    if (userRole !== 'admin' && await this._shiftsEnabled()) {
       // N-shift window — transaction must be from one of the user's last N shifts
       const returnWindowShifts = await this._numericSetting('return_window_shifts', 2);
       const recentShiftIds = await this.shiftRepo.getLastNShiftIds(userId, returnWindowShifts);
@@ -167,372 +269,114 @@ export class TransactionService {
           'shift'
         );
       }
-    } else {
+    } else if (original.created_at) {
       // Admin (with shifts on), or anyone (with shifts off): use the N-day date window instead
-      if (original.created_at) {
-        const returnWindowDays = await this._numericSetting('return_window_days', 7);
-        const txnDate = new Date(original.created_at).getTime();
-        const windowStart = Date.now() - returnWindowDays * 24 * 60 * 60 * 1000;
-        if (txnDate < windowStart) {
-          throw new ValidationError(
-            `This transaction is too old to return. Returns are only allowed within ${returnWindowDays} day(s).`,
-            'date'
-          );
-        }
-      }
-    }
-
-    // A2 fix (2026-08-15 cutover — historical rows predating this are left
-    // as-is, see issues.md): a return used to inherit the ORIGINAL sale's
-    // shift_id and created_at. That mutated already-closed shift
-    // reconciliation retroactively (expected_cash for a closed shift no
-    // longer matched what was actually recorded when it closed), and
-    // deducted today's refund from a shift that isn't open today — so the
-    // cashier's drawer closed short by exactly the refund amount with
-    // nothing on screen explaining why. A return is its own cash event: it
-    // belongs to the shift and date it actually happened in.
-    // parent_transaction_id still links it to the original sale for
-    // "returns against period X" cohort reporting.
-    let shiftId: number | null = null;
-    if (shiftsOn && userRole !== 'admin') {
-      const shift = await this.shiftRepo.findOpenByUser(userId);
-      if (!shift) {
-        throw new ValidationError('No open shift. Please open a shift before processing a return.', 'shift');
-      }
-      shiftId = shift.id;
-    } else if (shiftsOn && userRole === 'admin') {
-      const shift = await this.shiftRepo.findOpenByUser(userId);
-      if (shift) shiftId = shift.id;
-    }
-
-    // ── 3. Load already-returned quantities ──────────────────────────────────
-    const returnedMap = await this.repo.getReturnedQuantities(data.original_transaction_id);
-
-    return await this.base.inTransaction(async () => {
-      const lines: DeductedLine[] = [];
-      // Tracks old_batch_id → new_batch_id for batches restored during this return
-      const restoredBatchMap = new Map<number, number>();
-      // Track quantities consumed within THIS return request (prevents over-return
-      // when multiple items in the same request reference the same batch)
-      const inRequestConsumed: Record<string, number> = {};
-
-      for (const item of data.items) {
-        Validate.id(item.batch_id, 'Batch');
-        Validate.positiveInteger(item.quantity, 'Return quantity');
-
-        // Find matching item in original transaction.
-        // First try exact match (batch + unit_type); if not found and return is child,
-        // try the parent item from the same batch — this enables cross-unit returns
-        // (e.g. customer bought a box, wants to return individual strips).
-        let origItem = original.items?.find(
-          i => i.batch_id === item.batch_id && i.unit_type === item.unit_type
+      const returnWindowDays = await this._numericSetting('return_window_days', 7);
+      const txnDate = new Date(original.created_at).getTime();
+      const windowStart = Date.now() - returnWindowDays * 24 * 60 * 60 * 1000;
+      if (txnDate < windowStart) {
+        throw new ValidationError(
+          `This transaction is too old to return. Returns are only allowed within ${returnWindowDays} day(s).`,
+          'date'
         );
-        const isCrossUnit = !origItem && item.unit_type === 'child'
-          ? (() => {
-              origItem = original.items?.find(
-                i => i.batch_id === item.batch_id && i.unit_type === 'parent'
-              );
-              return !!origItem;
-            })()
-          : false;
-        if (!origItem) {
-          throw new ValidationError(
-            `Item not found in original transaction (batch ${item.batch_id})`,
-            'items'
-          );
-        }
-
-        const cf = origItem.conversion_factor_snapshot ?? 1;
-        const quantityBase = item.unit_type === 'parent'
-          ? item.quantity * cf
-          : item.quantity;
-
-        // ── 4. Enforce return quantity limit ──────────────────────────────────
-        // Key is batch_id only so cross-unit returns share the same base-unit pool.
-        // C1 fix: a sale can legitimately contain two lines against the same
-        // batch (e.g. "1 box" + "3 strips" both FIFO-resolve to the same
-        // batch). returnedMap aggregates returns per batch, so the sold side
-        // must be aggregated the same way — measuring against origItem alone
-        // (a single matched line) under-reports what's actually returnable
-        // whenever a second line on the same batch exists.
-        const key          = `${item.batch_id}`;
-        const soldBaseForBatch = original.items!
-          .filter(i => i.batch_id === item.batch_id)
-          .reduce((sum, i) => sum + i.quantity_base, 0);
-        const alreadyBase  = (returnedMap[key] ?? 0) + (inRequestConsumed[key] ?? 0);
-        const remainingBase = soldBaseForBatch - alreadyBase;
-
-        if (quantityBase > remainingBase) {
-          throw new ValidationError(
-            `Cannot return more than remaining quantity for batch ${item.batch_id}`,
-            'quantity'
-          );
-        }
-
-        // Record this item's consumption for subsequent items in the same request
-        inRequestConsumed[key] = (inRequestConsumed[key] ?? 0) + quantityBase;
-
-        // ── 5. Restore stock to batch ────────────────────────────────────────
-        let effectiveBatchId = item.batch_id;
-        const batch = await this.batchRepo.getById(item.batch_id);
-
-        if (!batch) {
-          // Batch was hard-deleted. Reconstruct a quarantine batch from sale data
-          // stored in transaction_items (cost_price, unit_price, unit_type, cf_snapshot).
-          if (restoredBatchMap.has(item.batch_id)) {
-            // Same deleted batch appears again (e.g. parent + child items) — add qty
-            effectiveBatchId = restoredBatchMap.get(item.batch_id)!;
-            const restoredBatch = await this.batchRepo.getById(effectiveBatchId);
-            if (restoredBatch) {
-              const ok = await this.batchRepo.updateQuantityOptimistic(
-                effectiveBatchId,
-                restoredBatch.quantity_base + quantityBase,
-                'quarantine',
-                restoredBatch.version
-              );
-              if (!ok) throw new ConflictError('Batch modified concurrently during return. Please retry.');
-            }
-          } else {
-            // First time seeing this deleted batch — reconstruct it
-            let costPerParent: number;
-            let costPerChild: number;
-            let sellPerParent: number;
-            let sellPerChild: number;
-
-            if (origItem.unit_type === 'parent') {
-              costPerParent = origItem.cost_price;
-              costPerChild  = Math.floor(origItem.cost_price / cf);
-              sellPerParent = origItem.unit_price;
-              sellPerChild  = Math.floor(origItem.unit_price / cf);
-            } else {
-              costPerChild  = origItem.cost_price;
-              costPerParent = origItem.cost_price * cf;
-              sellPerChild  = origItem.unit_price;
-              sellPerParent = origItem.unit_price * cf;
-            }
-
-            const auditRepo = this.auditRepo ?? new AuditRepository(this.base);
-            const originalExpiry = await auditRepo.getDeletedBatchExpiry(item.batch_id);
-
-            // C5 fix: 2099-12-31 reads as a live, sellable medicine on every
-            // report and in the POS grid — if a pharmacist releases this
-            // batch from quarantine without noticing the RESTORED- prefix,
-            // stock of unknown age re-enters circulation with a 73-year
-            // expiry and every expiry report stays clean. Falling back to
-            // "today" instead means it reads as EXPIRED everywhere (POS,
-            // dashboard, expiry reports) until someone verifies the real
-            // date physically and corrects it — unmistakably wrong is safer
-            // here than unmistakably fine.
-            const newBatchId = await this.batchRepo.restoreDeletedBatch({
-              product_id:           origItem.product_id,
-              batch_number:         `RESTORED-${item.batch_id}-REVIEW`,
-              expiry_date:          originalExpiry ?? todayLocalISO(),
-              quantity_base:        quantityBase,
-              cost_per_parent:      costPerParent,
-              cost_per_child:       costPerChild,
-              selling_price_parent: sellPerParent,
-              selling_price_child:  sellPerChild,
-            });
-
-            restoredBatchMap.set(item.batch_id, newBatchId);
-            effectiveBatchId = newBatchId;
-
-            this.bus.emit('entity:mutated', {
-              action: 'RESTORE_BATCH', table: 'batches',
-              recordId: newBatchId, userId,
-              newValues: {
-                batch_number: `RESTORED-${item.batch_id}-REVIEW`,
-                status: 'quarantine',
-                quantity_base: quantityBase,
-              },
-            });
-            this.bus.emit('stock:changed', {
-              batchId:          newBatchId,
-              productId:        origItem.product_id,
-              previousQuantity: 0,
-              newQuantity:      quantityBase,
-              changeReason:     'return',
-              userId,
-            });
-          }
-        } else {
-          // Batch exists — normal stock restore
-          const newQty = batch.quantity_base + quantityBase;
-
-          // Determine batch status after restock:
-          //   - Quarantined batches stay quarantined
-          //   - Expired batches go to quarantine (don't put expired stock back as active)
-          //   - Otherwise active
-          let newStatus: BatchStatus;
-          if (batch.status === 'quarantine') {
-            newStatus = 'quarantine';
-          } else if (this._isBatchExpired(batch.expiry_date)) {
-            newStatus = 'quarantine';
-          } else {
-            newStatus = 'active';
-          }
-
-          const ok = await this.batchRepo.updateQuantityOptimistic(
-            item.batch_id, newQty, newStatus, batch.version
-          );
-          if (!ok) throw new ConflictError('Batch modified concurrently during return. Please retry.');
-
-          this.bus.emit('stock:changed', {
-            batchId:          item.batch_id,
-            productId:        origItem.product_id,
-            previousQuantity: batch.quantity_base,
-            newQuantity:      newQty,
-            changeReason:     'return',
-            userId,
-          });
-        }
-
-        // ── 6. Refund each unit at the price the line it came from sold it ───
-        // A batch can hold more than one original line (see the C1 aggregation
-        // above), and those lines can price the same physical unit
-        // differently — 1 box @800 (cf 10) plus 3 loose strips @90 collects
-        // 1070 for 13 strips. Pricing the whole return off whichever single
-        // line matched the requested unit_type refunded all 13 at 90 = 1170,
-        // paying out 100 SDG that was never collected.
-        //
-        // Allocation walks the batch's lines in a stable order (original item
-        // id), skips the units already returned, and takes what this request
-        // needs from each in turn. Because the skip uses the same batch-level
-        // running total the limit check does, refunds over the lifetime of a
-        // batch sum to exactly what was collected, whatever order the returns
-        // happen in.
-        const origLines = original.items!
-          .filter(i => i.batch_id === item.batch_id)
-          .sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
-
-        let toSkip = alreadyBase;
-        let toTake = quantityBase;
-
-        for (const src of origLines) {
-          if (toTake <= 0) break;
-
-          // Consume this line's share of what was already returned first.
-          const availableHere = src.quantity_base - Math.min(toSkip, src.quantity_base);
-          toSkip = Math.max(0, toSkip - src.quantity_base);
-          if (availableHere <= 0) continue;
-
-          const takeBase = Math.min(toTake, availableHere);
-          toTake -= takeBase;
-
-          const srcCf = src.conversion_factor_snapshot ?? 1;
-          const srcDiscount = src.discount_percent ?? 0;
-
-          // Whole parent units keep their exact parent price; only a partial
-          // pack falls back to the floored per-child price. Deriving
-          // everything per-child would re-introduce the split-rounding drift
-          // (a 101 SDG box at cf 10 would refund 100).
-          let sliceTotal: number;
-          let sliceCost: number;
-          let reportedUnitPrice: number;
-          let reportedCostPrice: number;
-
-          if (src.unit_type === 'parent' && srcCf > 1) {
-            const wholeParents = Math.floor(takeBase / srcCf);
-            const looseChildren = takeBase % srcCf;
-            const childPrice = Money.divideToChild(src.unit_price, srcCf);
-            const childCost  = Money.divideToChild(src.cost_price, srcCf);
-            sliceTotal =
-              Money.multiply(Money.percent(src.unit_price, 100 - srcDiscount), wholeParents) +
-              Money.multiply(Money.percent(childPrice, 100 - srcDiscount), looseChildren);
-            sliceCost =
-              Money.multiply(src.cost_price, wholeParents) +
-              Money.multiply(childCost, looseChildren);
-            reportedUnitPrice = wholeParents > 0 ? src.unit_price : childPrice;
-            reportedCostPrice = wholeParents > 0 ? src.cost_price : childCost;
-          } else {
-            sliceTotal = Money.multiply(Money.percent(src.unit_price, 100 - srcDiscount), takeBase);
-            sliceCost  = Money.multiply(src.cost_price, takeBase);
-            reportedUnitPrice = src.unit_price;
-            reportedCostPrice = src.cost_price;
-          }
-
-          const sliceProportion = src.quantity_base > 0 ? takeBase / src.quantity_base : 0;
-          const sliceRefundDiscount = Math.round(
-            (src.checkout_discount_allocation ?? 0) * sliceProportion
-          );
-
-          lines.push({
-            batchId:      effectiveBatchId,
-            productId:    src.product_id,
-            quantityBase: takeBase,
-            // The unit the slice was SOLD in — that's the basis its refund was
-            // priced on, so the ledger row should say so.
-            unitType:     src.unit_type,
-            unitPrice:    reportedUnitPrice,
-            costPrice:    reportedCostPrice,
-            discountPct:  srcDiscount,
-            lineTotal:    sliceTotal,
-            grossProfit:  Money.subtract(-sliceTotal, -sliceCost),
-            checkoutDiscountAllocation: sliceRefundDiscount,
-            cfSnapshot:   srcCf,
-          });
-        }
-
-        if (toTake > 0) {
-          // The limit check above already guarantees the pool covers this, so
-          // reaching here means the two disagree — fail loudly rather than
-          // silently refunding less than the customer is owed.
-          throw new InternalError(
-            `Return allocation shortfall on batch ${item.batch_id}: ${toTake} base unit(s) unaccounted for.`
-          );
-        }
       }
+    }
+    return original;
+  }
 
-      // ── 7. Calculate return totals with exact per-line checkout discount allocation ──────
-      const subtotal = lines.reduce((s, l) => s + l.lineTotal, 0);
+  /**
+   * How much of a refund leaves the drawer. For a mixed payment, cash and bank
+   * go back in the proportion they were paid, measured over all returns of the
+   * sale so far: once everything is returned, each gave back exactly its part.
+   */
+  private _cashPartOfRefund(original: Transaction, refund: number): number {
+    if (original.payment_method === 'bank_transfer') return 0;
+    if (original.payment_method !== 'mixed') return refund;
+    const earlier = original.returns ?? [];
+    const refunded = earlier.reduce((s, r) => s + r.total_amount, 0) + refund;
+    const cashRefunded = earlier.reduce((s, r) => s + (r.cash_tendered ?? 0), 0);
+    const cashDue = original.total_amount > 0
+      ? Math.round(((original.cash_tendered ?? 0) * refunded) / original.total_amount) - cashRefunded
+      : refund;
+    return Math.min(refund, Math.max(0, cashDue));
+  }
 
-      const proportionalDiscount = lines.reduce((s, l) => s + (l.checkoutDiscountAllocation ?? 0), 0);
-      const totalAmount = Math.max(0, subtotal - proportionalDiscount);
+  /** Put returned units back into the batch they were sold from. Returns the batch they are in now. */
+  private async _restock(batchId: number, sold: TransactionItem, quantityBase: number, userId: number): Promise<number> {
+    const restoredNumber = `RESTORED-${batchId}-REVIEW`;
+    // A batch that was deleted after the sale comes back under this number on
+    // its first return; later returns add to it.
+    const batch = await this.batchRepo.getById(batchId)
+      ?? await this.batchRepo.getByNumber(sold.product_id, restoredNumber);
+    if (!batch) return await this._recreateDeletedBatch(batchId, restoredNumber, sold, quantityBase, userId);
 
-      // ── 8. Match original payment method for refund ────────────────────────
-      // Returns refund via the same channel the customer paid with
-      const paymentMethod = (original.payment_method ?? 'cash') as PaymentMethod;
-      let cashTendered = 0;
-      let bankName: string | null = null;
-      let paymentBreakdown: string | undefined;
+    // Quarantined batches stay quarantined, and expired stock doesn't go back
+    // on sale.
+    const status: BatchStatus =
+      batch.status === 'quarantine' || this._isBatchExpired(batch.expiry_date) ? 'quarantine' : 'active';
+    const newQty = batch.quantity_base + quantityBase;
+    const ok = await this.batchRepo.updateQuantityOptimistic(batch.id, newQty, status, batch.version);
+    if (!ok) throw new ConflictError('Batch modified concurrently during return. Please retry.');
 
-      if (paymentMethod === 'cash') {
-        cashTendered = totalAmount;
-      } else if (paymentMethod === 'bank_transfer') {
-        cashTendered = 0;
-        bankName = original.bank_name ?? null;
-      } else if (paymentMethod === 'mixed') {
-        // Proportional split based on original cash/bank ratio
-        const origTotal = original.total_amount ?? 0;
-        const origCash  = original.cash_tendered ?? 0;
-        const cashRatio = origTotal > 0 ? origCash / origTotal : 1;
-        cashTendered    = Math.round(totalAmount * cashRatio);
-        const bankPortion = totalAmount - cashTendered;
-        bankName = original.bank_name ?? null;
-        paymentBreakdown = JSON.stringify({ cash: cashTendered, bank: bankPortion });
-      }
-
-      const txnData: CreateTransactionInput = {
-        transaction_type: 'return',
-        subtotal,
-        discount_amount: proportionalDiscount,
-        tax_amount:      0,
-        total_amount:    totalAmount,
-        payment_method:  paymentMethod,
-        bank_name:       bankName ?? undefined,
-        cash_tendered:   cashTendered,
-        payment:         paymentBreakdown,
-        notes:           data.notes ?? undefined,
-        items:           [],
-      };
-
-      // No createdAt override — the return gets its own current timestamp
-      // (A2), not the original sale's.
-      return await this._commitTransaction(
-        txnData, lines, userId, shiftId,
-        data.original_transaction_id
-      );
+    this.bus.emit('stock:changed', {
+      batchId:          batch.id,
+      productId:        sold.product_id,
+      previousQuantity: batch.quantity_base,
+      newQuantity:      newQty,
+      changeReason:     'return',
+      userId,
     });
+    return batch.id;
+  }
+
+  /** Rebuild a deleted batch, in quarantine, from what its sale recorded. */
+  private async _recreateDeletedBatch(
+    batchId: number, batchNumber: string, sold: TransactionItem, quantityBase: number, userId: number,
+  ): Promise<number> {
+    const cf = sold.conversion_factor_snapshot ?? 1;
+    const asSold = { cost: sold.cost_price, price: sold.unit_price };
+    const parent = sold.unit_type === 'parent' ? asSold : { cost: asSold.cost * cf, price: asSold.price * cf };
+    const child = sold.unit_type === 'child'
+      ? asSold
+      : { cost: Money.costPerChild(asSold.cost, cf), price: Money.divideToChild(asSold.price, cf) };
+
+    const auditRepo = this.auditRepo ?? new AuditRepository(this.base);
+    const originalExpiry = await auditRepo.getDeletedBatchExpiry(batchId);
+
+    // C5 fix: 2099-12-31 reads as a live, sellable medicine on every
+    // report and in the POS grid — if a pharmacist releases this
+    // batch from quarantine without noticing the RESTORED- prefix,
+    // stock of unknown age re-enters circulation with a 73-year
+    // expiry and every expiry report stays clean. Falling back to
+    // "today" instead means it reads as EXPIRED everywhere (POS,
+    // dashboard, expiry reports) until someone verifies the real
+    // date physically and corrects it — unmistakably wrong is safer
+    // here than unmistakably fine.
+    const newBatchId = await this.batchRepo.restoreDeletedBatch({
+      product_id:           sold.product_id,
+      batch_number:         batchNumber,
+      expiry_date:          originalExpiry ?? todayLocalISO(),
+      quantity_base:        quantityBase,
+      cost_per_parent:      parent.cost,
+      cost_per_child:       child.cost,
+      selling_price_parent: parent.price,
+      selling_price_child:  child.price,
+    });
+
+    this.bus.emit('entity:mutated', {
+      action: 'RESTORE_BATCH', table: 'batches',
+      recordId: newBatchId, userId,
+      newValues: { batch_number: batchNumber, status: 'quarantine', quantity_base: quantityBase },
+    });
+    this.bus.emit('stock:changed', {
+      batchId:          newBatchId,
+      productId:        sold.product_id,
+      previousQuantity: 0,
+      newQuantity:      quantityBase,
+      changeReason:     'return',
+      userId,
+    });
+    return newBatchId;
   }
 
   async getReturnedQuantities(originalTxnId: number): Promise<Record<string, number>> {

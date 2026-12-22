@@ -82,6 +82,16 @@ describe('allocateRefund', () => {
     expect(sum(slices.map((s) => s.lineTotal - s.cost))).toBe(box.gross_profit);
   });
 
+  it('never makes a unit cost the customer money', () => {
+    // 4 for 8 units, 3 of it discounted: rounding both by themselves gave −1.
+    const line = { id: 1, quantity_base: 8, line_total: 4, checkout_discount_allocation: 3 };
+    const units = Array.from({ length: 8 }, (_, i) => allocateRefund([line], i, 1)[0]);
+    expect(Math.min(...units.map((u) => u.refund))).toBe(0);
+    expect(Math.min(...units.map((u) => u.discount))).toBe(0);
+    expect(sum(units.map((u) => u.refund))).toBe(1);
+    expect(sum(units.map((u) => u.lineTotal))).toBe(4);
+  });
+
   it('covers only what is left when asked for too much', () => {
     expect(sum(allocateRefund([box], 25, 10).map((s) => s.quantityBase))).toBe(5);
     expect(allocateRefund([box], 30, 1)).toEqual([]);
@@ -100,7 +110,9 @@ describe('allocateRefund', () => {
       let refunded = 0;
       while (returned < all) {
         const lot = 1 + rnd(all - returned);
-        refunded += refundTotal(allocateRefund(lines, returned, lot));
+        const slices = allocateRefund(lines, returned, lot);
+        expect(Math.min(...slices.flatMap((s) => [s.refund, s.discount]))).toBeGreaterThanOrEqual(0);
+        refunded += refundTotal(slices);
         returned += lot;
       }
       expect(refunded).toBe(paid);

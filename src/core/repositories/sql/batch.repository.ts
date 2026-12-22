@@ -58,6 +58,13 @@ export class BatchRepository implements IBatchRepository {
     );
   }
 
+  async getByNumber(productId: number, batchNumber: string): Promise<Batch | undefined> {
+    return await this.base.getOne<Batch>(
+      `SELECT * FROM batches WHERE product_id = ? AND lower(trim(batch_number)) = lower(trim(?))`,
+      [productId, batchNumber]
+    );
+  }
+
   async getAvailableByProduct(productId: number): Promise<IFIFOBatch[]> {
     return await this.base.getAll<IFIFOBatch>(
       `SELECT b.id, b.product_id, b.quantity_base, b.expiry_date,

@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { api } from '@/api';
 import type { Transaction, TransactionItem } from '@/api/types';
 import { formatCurrency, cn } from '@/lib/utils';
+import { allocateRefund, refundTotal } from '../../../core/common/sale-math';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -48,12 +49,10 @@ interface ReturnDialogProps {
  */
 interface ReturnableItem {
   batchId: number;
+  /** Every line of the sale on this batch; the refund is worked out from them. */
+  lines: TransactionItem[];
   /** Representative line for display/cf — the parent line when one exists. */
   item: TransactionItem;
-  /** Parent-unit line on this batch, if the sale had one. */
-  parentItem?: TransactionItem;
-  /** Child-unit line on this batch, if the sale had one. */
-  childItem?: TransactionItem;
   /** Base units sold on this batch across every line. */
   soldBase: number;
   /** Total remaining base units — constant source of truth */
@@ -64,17 +63,15 @@ interface ReturnableItem {
   returnQty: number;
 }
 
-/**
- * The line the BACKEND will price this return against, mirroring its lookup
- * exactly: exact unit_type match first, else the parent line (a cross-unit
- * return). Resolving it the same way here keeps the previewed refund and the
- * charged refund identical when a batch has both a parent and a child line
- * at different effective per-unit prices.
- */
-function pricingItem(ri: ReturnableItem): TransactionItem {
-  if (ri.returnUnitType === 'child' && ri.childItem) return ri.childItem;
-  if (ri.returnUnitType === 'parent' && ri.parentItem) return ri.parentItem;
-  return ri.item;
+/** Base units per box, when the representative line was sold by the box. */
+function packSize(item: TransactionItem): number {
+  return item.unit_type === 'parent' ? (item.conversion_factor_snapshot ?? item.conversion_factor ?? 1) : 1;
+}
+
+/** The refund for one row. The server works it out with the same function. */
+function rowRefund(ri: ReturnableItem): number {
+  const returnBase = ri.returnUnitType === 'parent' ? ri.returnQty * packSize(ri.item) : ri.returnQty;
+  return refundTotal(allocateRefund(ri.lines, ri.soldBase - ri.maxReturnableBase, returnBase));
 }
 
 // ---------------------------------------------------------------------------
@@ -124,42 +121,28 @@ export function ReturnDialog({
       // the already-returned side, and the remaining pool are all measured
       // the same way the backend measures them — one row per batch, offering
       // the pool exactly once.
-      const byBatch = new Map<number, {
-        parentItem?: TransactionItem;
-        childItem?: TransactionItem;
-        first: TransactionItem;
-        soldBase: number;
-      }>();
-
+      const byBatch = new Map<number, TransactionItem[]>();
       for (const item of items) {
-        const g = byBatch.get(item.batch_id)
-          ?? { first: item, soldBase: 0 };
-        g.soldBase += item.quantity_base;
-        if (item.unit_type === 'parent') g.parentItem ??= item;
-        else g.childItem ??= item;
-        byBatch.set(item.batch_id, g);
+        byBatch.set(item.batch_id, [...(byBatch.get(item.batch_id) ?? []), item]);
       }
 
-      for (const [batchId, g] of byBatch) {
-        const alreadyReturnedBase = (returnedMap && typeof returnedMap === 'object')
-          ? (returnedMap[`${batchId}`] ?? 0)
-          : 0;
-        const remainingBase = g.soldBase - alreadyReturnedBase;
+      for (const [batchId, lines] of byBatch) {
+        const soldBase = lines.reduce((sum, l) => sum + l.quantity_base, 0);
+        const remainingBase = soldBase - (returnedMap?.[`${batchId}`] ?? 0);
 
         // Include the batch if any base units remain — even < 1 full box counts
         // because the user can return individual strips via cross-unit return.
         if (remainingBase > 0) {
           // Prefer the parent line as the representative: it carries the
           // conversion factor and is what enables the parent/child toggle.
-          const primary = g.parentItem ?? g.childItem ?? g.first;
+          const item = lines.find((l) => l.unit_type === 'parent') ?? lines[0];
           returnable.push({
             batchId,
-            item: primary,
-            parentItem: g.parentItem,
-            childItem: g.childItem,
-            soldBase: g.soldBase,
+            lines,
+            item,
+            soldBase,
             maxReturnableBase: remainingBase,
-            returnUnitType: primary.unit_type,
+            returnUnitType: item.unit_type,
             returnQty: 0,
           });
         }
@@ -187,27 +170,18 @@ export function ReturnDialog({
     [returnableItems]
   );
 
-  const totalRefund = useMemo(() => {
-    let total = 0;
-    for (const ri of returnableItems) {
-      if (ri.returnQty > 0) {
-        total += calculateLineRefund(pricingItem(ri), ri.returnQty, ri.returnUnitType);
-      }
-    }
-    return total;
-  }, [returnableItems]);
+  const totalRefund = useMemo(
+    () => returnableItems.reduce((sum, ri) => sum + rowRefund(ri), 0),
+    [returnableItems]
+  );
 
   // ── Handlers ───────────────────────────────────────────────────────────────
 
   function getMaxReturnable(ri: ReturnableItem): number {
-    const cf = ri.item.unit_type === 'parent'
-      ? (ri.item.conversion_factor_snapshot ?? ri.item.conversion_factor ?? 1)
-      : 1;
-    // Cross-unit: strip count equals base count directly
-    if (ri.returnUnitType === 'child' && ri.item.unit_type === 'parent') {
-      return ri.maxReturnableBase;
-    }
-    return cf > 1 ? Math.floor(ri.maxReturnableBase / cf) : ri.maxReturnableBase;
+    // Strip count equals base count directly
+    return ri.returnUnitType === 'child'
+      ? ri.maxReturnableBase
+      : Math.floor(ri.maxReturnableBase / packSize(ri.item));
   }
 
   function updateReturnQty(index: number, qty: number) {
@@ -364,9 +338,7 @@ export function ReturnDialog({
               <div className="flex-1 min-h-0 overflow-y-auto -mx-1 px-1">
                 <div className="space-y-3">
                   {returnableItems.map((ri, index) => {
-                    const cf = ri.item.unit_type === 'parent'
-                      ? (ri.item.conversion_factor_snapshot ?? ri.item.conversion_factor ?? 1)
-                      : 1;
+                    const cf = packSize(ri.item);
                     const isCrossReturn = ri.returnUnitType === 'child' && ri.item.unit_type === 'parent';
                     const canToggleUnit = ri.item.unit_type === 'parent' && cf > 1;
                     const maxReturnable = getMaxReturnable(ri);
@@ -384,16 +356,12 @@ export function ReturnDialog({
                       ? alreadyReturnedBase
                       : (cf > 1 ? Math.floor(alreadyReturnedBase / cf) : alreadyReturnedBase);
 
-                    // Price from the line the backend will actually match, so
-                    // the previewed refund equals the charged refund.
-                    const priceItem = pricingItem(ri);
-                    const priceIsCross = priceItem.unit_type !== ri.returnUnitType;
-                    const displayUnitPrice = (priceIsCross && ri.returnUnitType === 'child' && cf > 1)
-                      ? Math.floor(priceItem.unit_price / cf)
-                      : priceItem.unit_price;
-                    const lineRefund = ri.returnQty > 0
-                      ? calculateLineRefund(priceItem, ri.returnQty, ri.returnUnitType)
-                      : 0;
+                    // Shown per unit being returned; strips out of a box have
+                    // no price of their own.
+                    const priceItem = ri.lines.find((l) => l.unit_type === ri.returnUnitType) ?? ri.item;
+                    const displayUnitPrice = priceItem.unit_type === ri.returnUnitType
+                      ? priceItem.unit_price
+                      : Math.floor(priceItem.unit_price / cf);
 
                     return (
                       <div
@@ -413,8 +381,6 @@ export function ReturnDialog({
                                   / {ri.item.child_unit ?? t('strip')}
                                 </span>
                               )}
-                              {/* From the priced line, not the representative —
-                                  the two can carry different discounts. */}
                               {priceItem.discount_percent > 0 && (
                                 <span className="ms-2 text-destructive">
                                   -{priceItem.discount_percent}%
@@ -512,7 +478,7 @@ export function ReturnDialog({
                         {ri.returnQty > 0 && (
                           <div className="flex justify-end">
                             <span className="text-sm font-medium text-destructive">
-                              {t('Refund')}: {formatCurrency(lineRefund)}
+                              {t('Refund')}: {formatCurrency(rowRefund(ri))}
                             </span>
                           </div>
                         )}
@@ -581,28 +547,4 @@ export function ReturnDialog({
       </DialogContent>
     </Dialog>
   );
-}
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/**
- * Calculate the refund amount for a single line item.
- * For cross-unit returns (sold box, returning strips) the per-strip price is derived
- * from the original box price using floor division — matching the backend logic exactly.
- */
-function calculateLineRefund(
-  item: TransactionItem,
-  returnQty: number,
-  returnUnitType: 'parent' | 'child'
-): number {
-  const cf = item.unit_type === 'parent'
-    ? (item.conversion_factor_snapshot ?? item.conversion_factor ?? 1)
-    : 1;
-  const isCrossUnit = item.unit_type !== returnUnitType;
-  const unitPrice = (isCrossUnit && returnUnitType === 'child' && cf > 1)
-    ? Math.floor(item.unit_price / cf)
-    : item.unit_price;
-  return Math.floor(unitPrice * (100 - item.discount_percent) / 100) * returnQty;
 }

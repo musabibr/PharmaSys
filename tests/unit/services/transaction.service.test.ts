@@ -590,9 +590,11 @@ describe('TransactionService', () => {
         items: [
           { ...sampleTransaction.items![0], id: 1, batch_id: 1, unit_type: 'parent' as const,
             quantity_base: 10, unit_price: 800, cost_price: 500, discount_percent: 0,
+            line_total: 800, gross_profit: 300,
             conversion_factor_snapshot: 10, checkout_discount_allocation: 0 },
           { ...sampleTransaction.items![0], id: 2, batch_id: 1, unit_type: 'child' as const,
             quantity_base: 3, unit_price: 90, cost_price: 50, discount_percent: 0,
+            line_total: 270, gross_profit: 120,
             conversion_factor_snapshot: 10, checkout_discount_allocation: 0 },
         ],
       };

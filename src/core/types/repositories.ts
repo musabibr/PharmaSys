@@ -143,6 +143,7 @@ export interface IFIFOBatch {
 export interface IBatchRepository {
   getByProduct(productId: number): Promise<Batch[]>;
   getById(id: number): Promise<Batch | undefined>;
+  getByNumber(productId: number, batchNumber: string): Promise<Batch | undefined>;
   getAvailableByProduct(productId: number): Promise<IFIFOBatch[]>;
   getAll(filters?: BatchFilters): Promise<Batch[]>;
   create(data: CreateBatchInput): Promise<RunResult>;
