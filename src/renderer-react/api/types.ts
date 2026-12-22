@@ -279,6 +279,8 @@ export interface CashExchangeFilters {
   user_id?: number;
   shift_id?: number;
   linked_transaction_id?: number;
+  bank_name?: string;
+  customer_name?: string;
   search?: string;
   page?: number;
   limit?: number;

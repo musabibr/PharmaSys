@@ -5,7 +5,8 @@
  * Provides resolver functions that handle both legacy (perm_finance/inventory/reports)
  * and new (permissions_json) storage formats.
  *
- * Used by both backend (IPC router, REST middleware) and frontend (hooks, guards).
+ * Used by both backend (IPC router, REST middleware) and frontend (hooks, guards,
+ * through src/renderer-react/lib/permissions.ts). Pure module: no Node or DOM APIs.
  */
 
 // ─── Permission Key Type ────────────────────────────────────────────────────
@@ -121,8 +122,8 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
       { key: 'finance.expenses.manage',      label: 'Manage Expenses',            description: 'Create expenses' },
       { key: 'finance.expenses.delete',     label: 'Delete Expenses',            description: 'Delete expense records' },
       { key: 'finance.expense_categories',   label: 'Manage Expense Categories',  description: 'Create expense categories' },
-      { key: 'finance.cash_drops.view',      label: 'View Cash Drops',            description: 'View cash drop history' },
-      { key: 'finance.cash_drops.manage',    label: 'Create Cash Drops',          description: 'Record cash drops' },
+      { key: 'finance.cash_drops.view',      label: 'View Cash Withdrawals',      description: 'View cash withdrawal history' },
+      { key: 'finance.cash_drops.manage',    label: 'Create Cash Withdrawals',    description: 'Record cash withdrawals' },
       { key: 'finance.cash_exchanges.view',  label: 'View All Cash Exchanges',   description: 'View all bank-to-cash exchange history' },
       { key: 'finance.cash_exchanges.view_own', label: 'View Own Cash Exchanges',  description: 'View only own cash exchanges' },
       { key: 'finance.cash_exchanges.manage', label: 'Create Cash Exchanges',     description: 'Record bank-to-cash exchanges' },
@@ -143,6 +144,18 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
     ],
   },
   {
+    module: 'purchases',
+    label: 'Purchases',
+    permissions: [
+      { key: 'purchases.view',              label: 'View Purchases',    description: 'View purchase list, details, and aging' },
+      { key: 'purchases.manage',            label: 'Manage Purchases',  description: 'Create and confirm purchase invoices' },
+      { key: 'purchases.edit',              label: 'Edit Purchases',    description: 'Edit purchase header (supplier, invoice, notes, dates)' },
+      { key: 'purchases.pay',               label: 'Make Payments',     description: 'Mark installments as paid' },
+      { key: 'purchases.delete',            label: 'Delete Purchases',  description: 'Delete purchase records' },
+      { key: 'purchases.suppliers.manage',   label: 'Manage Suppliers',  description: 'Create and update suppliers' },
+    ],
+  },
+  {
     module: 'pos',
     label: 'Point of Sale',
     permissions: [
@@ -150,18 +163,6 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
       { key: 'pos.held_sales', label: 'Manage Held Sales', description: 'Park and recall held sales' },
       { key: 'pos.discounts',      label: 'Apply Discounts',   description: 'Apply line-item discounts during sales' },
       { key: 'pos.bank_transfer',  label: 'Bank Transfer',     description: 'Allow bank transfer payment method at POS' },
-    ],
-  },
-  {
-    module: 'purchases',
-    label: 'Purchases',
-    permissions: [
-      { key: 'purchases.view',              label: 'View Purchases',    description: 'View purchase list, details, and aging' },
-      { key: 'purchases.manage',            label: 'Manage Purchases',  description: 'Create purchases, confirm invoices' },
-      { key: 'purchases.edit',              label: 'Edit Purchases',    description: 'Edit purchase header (supplier, invoice, notes, dates)' },
-      { key: 'purchases.pay',               label: 'Make Payments',     description: 'Mark installments as paid' },
-      { key: 'purchases.delete',            label: 'Delete Purchases',  description: 'Delete purchase records' },
-      { key: 'purchases.suppliers.manage',   label: 'Manage Suppliers',  description: 'Create and update suppliers' },
     ],
   },
 ];

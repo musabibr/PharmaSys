@@ -1256,7 +1256,7 @@ export function SettingsPage() {
 
                   <div className="space-y-2">
                     <Label htmlFor="cash-exchange-mode">{t('Validation mode')}</Label>
-                    <Select value={cashExchangeMode} onValueChange={(value: 'warning' | 'strict') => setCashExchangeMode(value)}>
+                    <Select value={cashExchangeMode} onValueChange={(value) => setCashExchangeMode(value as 'warning' | 'strict')}>
                       <SelectTrigger id="cash-exchange-mode">
                         <SelectValue />
                       </SelectTrigger>
@@ -1314,7 +1314,7 @@ export function SettingsPage() {
 
                   <div className="space-y-2">
                     <Label htmlFor="cash-calculation-mode">{t('Cash calculation template')}</Label>
-                    <Select value={cashCalculationMode} onValueChange={(value: 'shift_only' | 'shift_with_reserve') => setCashCalculationMode(value)}>
+                    <Select value={cashCalculationMode} onValueChange={(value) => setCashCalculationMode(value as 'shift_only' | 'shift_with_reserve')}>
                       <SelectTrigger id="cash-calculation-mode">
                         <SelectValue />
                       </SelectTrigger>
