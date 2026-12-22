@@ -20,8 +20,12 @@ backups/
 # Generated import template (produced by the app's "Download Template" button)
 pharmasys-import-template.xlsx
 
-# Encryption keys
+# Database backups and their keys: they hold customer data, never commit them
 .backup-key
+/backup/
+*.enc
+*.key
+*.bak
 
 # PharmaSys license signing keys — NEVER commit these
 tools/PRIVATE_KEY.pem
@@ -44,6 +48,14 @@ coverage/
 
 # Temp
 *.tmp
+*.tmp.*
+
+# Python / PyInstaller leftovers
+__pycache__/
+build/pyinstaller-work/
+
+# Agent worktrees
+**/.claude/worktrees/
 
 # Compiled binaries & installers (never commit build artifacts)
 *.exe
