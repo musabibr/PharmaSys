@@ -448,19 +448,21 @@ export class BatchRepository implements IBatchRepository {
   /**
    * Recalculate all child prices for a product's batches when conversion_factor changes.
    * Clears overrides (they were set for the old CF and are now meaningless).
-   * SQLite integer division is floor division by default.
+   * Prices come from the box price the till uses and are rounded down to whole
+   * SDG; costs are rounded down to 3 decimals (Money.divideToChild / costPerChild).
+   * Every batch is covered: a return can put a sold-out one back on sale.
    */
   async recalculateChildPricesForProduct(productId: number, newCf: number): Promise<number> {
     return await this.base.runAndGetChanges(
       `UPDATE batches SET
-         cost_per_child = CASE WHEN ? > 1 THEN (cost_per_parent / ?) ELSE cost_per_parent END,
-         selling_price_child = CASE WHEN ? > 1 THEN (selling_price_parent / ?) ELSE selling_price_parent END,
+         cost_per_child = CAST(cost_per_parent * 1.0 / ? * 1000 AS INTEGER) / 1000.0,
+         selling_price_child = CAST(COALESCE(NULLIF(selling_price_parent_override, 0), selling_price_parent) / ? AS INTEGER),
          cost_per_child_override = 0,
          selling_price_child_override = 0,
          version = version + 1,
          updated_at = datetime('now', 'localtime')
-       WHERE product_id = ? AND status IN ('active', 'quarantine') AND quantity_base > 0`,
-      [newCf, newCf, newCf, newCf, productId]
+       WHERE product_id = ?`,
+      [newCf, newCf, productId]
     );
   }
 
@@ -469,18 +471,19 @@ export class BatchRepository implements IBatchRepository {
    * size, when the stock keeps its count of smallest units: each unit keeps
    * what it cost and what it sells for (a box of 3 strips at 6,000 becomes a
    * box of 10 at 20,000). Costs keep 3 decimals; prices stay whole SDG.
+   * The override price goes along, because the till prefers it.
    */
   async rescalePackValuesForProduct(productId: number, oldCf: number, newCf: number): Promise<void> {
     if (oldCf === newCf || !(oldCf > 0) || !(newCf > 0)) return;
     await this.base.runImmediate(
       `UPDATE batches SET
          cost_per_parent = ROUND(cost_per_parent * ? / ?, 3),
-         selling_price_parent = CASE WHEN selling_price_parent IS NULL THEN NULL
-                                     ELSE CAST(ROUND(selling_price_parent * 1.0 * ? / ?) AS INTEGER) END,
+         selling_price_parent = CAST(ROUND(selling_price_parent * 1.0 * ? / ?) AS INTEGER),
+         selling_price_parent_override = CAST(ROUND(selling_price_parent_override * 1.0 * ? / ?) AS INTEGER),
          version = version + 1,
          updated_at = datetime('now', 'localtime')
        WHERE product_id = ?`,
-      [newCf, oldCf, newCf, oldCf, productId]
+      [newCf, oldCf, newCf, oldCf, newCf, oldCf, productId]
     );
   }
 
