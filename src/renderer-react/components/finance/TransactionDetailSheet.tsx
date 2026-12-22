@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { api } from '@/api';
 import type { Transaction, TransactionType, PaymentMethod } from '@/api/types';
 import { formatCurrency } from '@/lib/utils';
+import { soldQuantity } from '@/lib/receipt';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -95,16 +96,6 @@ function getPaymentLabel(method: PaymentMethod | null, t: (key: string) => strin
     case 'mixed': return t('Mixed');
     default: return '\u2014';
   }
-}
-
-function getUnitLabel(
-  unitType: 'parent' | 'child',
-  parentUnit: string | undefined,
-  childUnit: string | undefined,
-  t: (key: string) => string
-): string {
-  if (unitType === 'parent') return parentUnit || t('Base Unit');
-  return childUnit || t('Small Unit');
 }
 
 // ---------------------------------------------------------------------------
@@ -434,10 +425,7 @@ export function TransactionDetailSheet({
                               </div>
                             </TableCell>
                             <TableCell className="text-center tabular-nums">
-                              <span>{item.quantity_base}</span>
-                              <span className="ms-1 text-xs text-muted-foreground">
-                                ({getUnitLabel(item.unit_type, item.parent_unit, item.child_unit, t)})
-                              </span>
+                              {soldQuantity(item, t)}
                             </TableCell>
                             <TableCell className="text-end tabular-nums">
                               {formatCurrency(item.unit_price)}

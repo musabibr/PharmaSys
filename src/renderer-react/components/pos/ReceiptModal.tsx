@@ -2,6 +2,7 @@ import { useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSettingsStore } from '@/stores/settings.store';
 import { formatCurrency } from '@/lib/utils';
+import { receiptLines, soldQuantity } from '@/lib/receipt';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -49,22 +50,6 @@ function formatPaymentMethod(method: string | null): string {
   }
 }
 
-/** Convert quantity_base back to the display unit quantity. */
-function displayQty(item: TransactionItem): number {
-  const cf = item.conversion_factor ?? item.conversion_factor_snapshot ?? 1;
-  if (item.unit_type === 'parent' && cf > 1) {
-    return Math.round(item.quantity_base / cf);
-  }
-  return item.quantity_base;
-}
-
-/** The unit label for the item's unit_type. */
-function displayUnit(item: TransactionItem, t: (key: string) => string): string {
-  return item.unit_type === 'child'
-    ? (item.child_unit || t('Small Unit'))
-    : (item.parent_unit || t('Base Unit'));
-}
-
 // ---------------------------------------------------------------------------
 // Receipt HTML for print
 // ---------------------------------------------------------------------------
@@ -75,7 +60,7 @@ function buildPrintHtml(
   t: (key: string) => string,
   isRtl: boolean
 ): string {
-  const items = transaction.items ?? [];
+  const items = receiptLines(transaction.items ?? []);
   const startAlign = isRtl ? 'right' : 'left';
   const endAlign = isRtl ? 'left' : 'right';
   const dir = isRtl ? 'rtl' : 'ltr';
@@ -85,7 +70,7 @@ function buildPrintHtml(
       (item: TransactionItem) => `
       <tr>
         <td style="text-align:${startAlign};padding:2px 4px;">${item.product_name ?? `#${item.product_id}`}</td>
-        <td style="text-align:center;padding:2px 4px;">${displayQty(item)} ${displayUnit(item, t)}</td>
+        <td style="text-align:center;padding:2px 4px;">${soldQuantity(item, t)}</td>
         <td style="text-align:${endAlign};padding:2px 4px;">${item.unit_price.toLocaleString()}</td>
         <td style="text-align:center;padding:2px 4px;">${item.discount_percent > 0 ? `${item.discount_percent}%` : '-'}</td>
         <td style="text-align:${endAlign};padding:2px 4px;">${item.line_total.toLocaleString()}</td>
@@ -196,7 +181,7 @@ export function ReceiptModal({ open, onOpenChange, transaction }: ReceiptModalPr
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
   const businessName = getSetting('business_name', 'PharmaSys');
-  const items = transaction?.items ?? [];
+  const items = receiptLines(transaction?.items ?? []);
 
   // ---- Print handler ----
   const handlePrint = useCallback(() => {
@@ -307,10 +292,7 @@ export function ReceiptModal({ open, onOpenChange, transaction }: ReceiptModalPr
                       {item.product_name ?? `#${item.product_id}`}
                     </td>
                     <td className="py-1 text-center tabular-nums">
-                      {displayQty(item)}
-                      <span className="text-muted-foreground">
-                        {' '}{displayUnit(item, t)}
-                      </span>
+                      {soldQuantity(item, t)}
                     </td>
                     <td className="py-1 text-end tabular-nums">
                       {item.unit_price.toLocaleString()}
