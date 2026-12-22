@@ -1,4 +1,5 @@
 import type { BaseRepository } from './base.repository';
+import { containsText } from './search';
 import type { ICashExchangeRepository } from '../../types/repositories';
 import type {
   CashExchange,
@@ -56,17 +57,17 @@ export class CashExchangeRepository implements ICashExchangeRepository {
       params.push(filters.bank_name);
     }
     if (filters.customer_name) {
-      conditions.push('ce.customer_name LIKE ?');
-      params.push(`%${filters.customer_name}%`);
+      const match = containsText(['ce.customer_name'], filters.customer_name);
+      conditions.push(match.sql);
+      params.push(...match.params);
     }
     if (filters.search?.trim()) {
-      const q = `%${filters.search.trim()}%`;
-      conditions.push(`(
-        ce.bank_name LIKE ? OR ce.reference_number LIKE ? OR
-        ce.customer_name LIKE ? OR ce.customer_phone LIKE ? OR
-        t.transaction_number LIKE ?
-      )`);
-      params.push(q, q, q, q, q);
+      const match = containsText(
+        ['ce.bank_name', 'ce.reference_number', 'ce.customer_name', 'ce.customer_phone', 't.transaction_number'],
+        filters.search,
+      );
+      conditions.push(match.sql);
+      params.push(...match.params);
     }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';

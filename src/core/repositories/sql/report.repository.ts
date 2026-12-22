@@ -1,4 +1,5 @@
 import type { BaseRepository } from './base.repository';
+import { containsText } from './search';
 import type { IReportRepository } from '../../types/repositories';
 import type {
   CashFlowReport, ProfitLossReport, ReorderRecommendation,
@@ -75,8 +76,7 @@ export class ReportRepository implements IReportRepository {
     const limit = Math.min(200, Math.max(1, opts.limit));
     const offset = (page - 1) * limit;
 
-    const searchWhere = opts.search?.trim() ? 'AND name LIKE ?' : '';
-    const searchParam = opts.search?.trim() ? [`%${opts.search.trim()}%`] : [];
+    const match = opts.search?.trim() ? containsText(['name'], opts.search) : { sql: '1=1', params: [] };
     const varianceWhere = opts.onlyVariance ? 'AND variance_base != 0' : '';
 
     const ledgerCte = `
@@ -113,15 +113,14 @@ export class ReportRepository implements IReportRepository {
     // current search/variance filter) and varianceCount (always catalog-wide,
     // independent of the search box) used to each run their own SELECT over
     // the same correlated-subquery CTE, doubling the cost for no reason.
-    const searchCond = opts.search?.trim() ? 'name LIKE ?' : '1=1';
     const varianceCond = opts.onlyVariance ? 'variance_base != 0' : '1=1';
     const countsRow = await this.base.getOne<{ total: number; variance_total: number }>(
       `${ledgerCte}
        SELECT
-         SUM(CASE WHEN ${searchCond} AND ${varianceCond} THEN 1 ELSE 0 END) as total,
+         SUM(CASE WHEN ${match.sql} AND ${varianceCond} THEN 1 ELSE 0 END) as total,
          SUM(CASE WHEN variance_base != 0 THEN 1 ELSE 0 END) as variance_total
        FROM ledger`,
-      [...searchParam]
+      match.params
     );
 
     const data = await this.base.getAll<{
@@ -131,10 +130,10 @@ export class ReportRepository implements IReportRepository {
       expected_base: number; variance_base: number;
     }>(
       `${ledgerCte}
-       SELECT * FROM ledger WHERE 1=1 ${searchWhere} ${varianceWhere}
+       SELECT * FROM ledger WHERE ${match.sql} ${varianceWhere}
        ORDER BY name
        LIMIT ? OFFSET ?`,
-      [...searchParam, limit, offset]
+      [...match.params, limit, offset]
     );
 
     return { data, total: countsRow?.total ?? 0, varianceCount: countsRow?.variance_total ?? 0 };
@@ -451,9 +450,9 @@ export class ReportRepository implements IReportRepository {
 
     if (filters.category_id) { conditions.push('p.category_id = ?');                      params.push(filters.category_id); }
     if (filters.search) {
-      const like = `%${filters.search}%`;
-      conditions.push(`(p.name LIKE ? ESCAPE '\\' OR p.barcode LIKE ? ESCAPE '\\')`);
-      params.push(like, like);
+      const match = containsText(['p.name', 'p.barcode'], filters.search);
+      conditions.push(match.sql);
+      params.push(...match.params);
     }
 
     const where = `WHERE ${conditions.join(' AND ')}`;

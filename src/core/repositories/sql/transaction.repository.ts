@@ -1,4 +1,5 @@
 import type { BaseRepository } from './base.repository';
+import { containsText } from './search';
 import type { ITransactionRepository, ITransactionInsertData, ITransactionItemInsertData } from '../../types/repositories';
 import type { Transaction, TransactionItem, TransactionFilters, PaginatedResult, ReturnedQuantityMap, ProductSaleRecord, ProductSaleFilters, CashExchange } from '../../types/models';
 import { PAGINATION } from '../../common/constants';
@@ -23,9 +24,9 @@ export class TransactionRepository implements ITransactionRepository {
     if (filters.min_amount != null) { conditions.push("t.total_amount >= ?"); params.push(filters.min_amount); }
     if (filters.max_amount != null) { conditions.push("t.total_amount <= ?"); params.push(filters.max_amount); }
     if (filters.search) {
-      const q = `%${String(filters.search).slice(0, 100)}%`;
-      conditions.push(`(t.transaction_number = ? OR t.customer_name LIKE ? OR t.customer_phone LIKE ? OR t.reference_number LIKE ?)`);
-      params.push(String(filters.search).slice(0, 100), q, q, q);
+      const match = containsText(['t.customer_name', 't.customer_phone', 't.reference_number'], filters.search);
+      conditions.push(`(t.transaction_number = ? OR ${match.sql})`);
+      params.push(String(filters.search).trim(), ...match.params);
     }
 
     const page  = Math.max(1, filters.page  ?? 1);

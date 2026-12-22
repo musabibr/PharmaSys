@@ -1,4 +1,5 @@
 import type { BaseRepository } from './base.repository';
+import { containsText } from './search';
 import type { PurchasePaymentStatus } from '../../types/models';
 
 export interface ProductPurchaseLine {
@@ -104,16 +105,16 @@ export class ProductPurchaseHistoryRepository {
   async getParkedMentions(terms: readonly string[], limit = 20): Promise<ParkedLineMention[]> {
     const usable = [...new Set(terms.map(t => t.trim()).filter(t => t.length >= 3))].slice(0, 3);
     if (usable.length === 0) return [];
-    const pattern = (t: string) => `%${t.replace(/[%_\\]/g, '\\$&')}%`;
+    const matches = usable.map((term) => containsText(['ppi.raw_data'], term));
     return await this.base.getAll<ParkedLineMention>(
       `SELECT ppi.id AS pending_item_id, pu.id AS purchase_id, pu.purchase_number, pu.purchase_date,
               s.name AS supplier_name, ppi.raw_data
        FROM purchase_pending_items ppi
        JOIN purchases pu ON pu.id = ppi.purchase_id
        LEFT JOIN suppliers s ON s.id = pu.supplier_id
-       WHERE ${usable.map(() => `ppi.raw_data LIKE ? ESCAPE '\\'`).join(' OR ')}
+       WHERE ${matches.map((m) => m.sql).join(' OR ')}
        ORDER BY pu.purchase_date DESC LIMIT ?`,
-      [...usable.map(pattern), limit]
+      [...matches.flatMap((m) => m.params), limit]
     );
   }
 }

@@ -1,4 +1,5 @@
 import type { BaseRepository } from './base.repository';
+import { containsText } from './search';
 import type { IExpenseRepository } from '../../types/repositories';
 import type { Expense, ExpenseCategory, CashDrop, ExpenseFilters, CreateExpenseInput, CreateCashDropInput, PaginatedResult } from '../../types/models';
 import { PAGINATION } from '../../common/constants';
@@ -93,9 +94,9 @@ export class ExpenseRepository implements IExpenseRepository {
     if (filters.end_date)    { conditions.push("e.expense_date <= ?"); params.push(filters.end_date); }
     if (filters.category_id) { conditions.push("e.category_id = ?");  params.push(Number(filters.category_id)); }
     if (filters.search) {
-      conditions.push("(e.description LIKE ? OR CAST(e.amount AS TEXT) LIKE ?)");
-      const q = `%${filters.search}%`;
-      params.push(q, q);
+      const match = containsText(['e.description', 'CAST(e.amount AS TEXT)'], filters.search);
+      conditions.push(match.sql);
+      params.push(...match.params);
     }
     if (filters.is_recurring !== undefined && filters.is_recurring !== null) {
       conditions.push("e.is_recurring = ?");

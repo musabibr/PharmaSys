@@ -1,4 +1,5 @@
 import type { BaseRepository } from './base.repository';
+import { containsText } from './search';
 import type { IAuditRepository } from '../../types/repositories';
 import type { AuditLog, AuditLogFilters, PaginatedResult } from '../../types/models';
 
@@ -71,11 +72,9 @@ export class AuditRepository implements IAuditRepository {
       // (a client-side filter over one page of 25 rows can confidently
       // report "no matches" while thousands of matching rows sit on other
       // pages — see I5).
-      conditions.push(
-        `(al.action LIKE ? OR u.username LIKE ? OR al.old_values LIKE ? OR al.new_values LIKE ?)`
-      );
-      const like = `%${filters.search.trim()}%`;
-      params.push(like, like, like, like);
+      const match = containsText(['al.action', 'u.username', 'al.old_values', 'al.new_values'], filters.search);
+      conditions.push(match.sql);
+      params.push(...match.params);
     }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';

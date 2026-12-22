@@ -1,4 +1,5 @@
 import type { BaseRepository } from './base.repository';
+import { containsText } from './search';
 import type { IPurchaseRepository } from '../../types/repositories';
 import type {
   Purchase, PurchaseItem, PurchasePayment, PurchaseFilters,
@@ -41,9 +42,9 @@ export class PurchaseRepository implements IPurchaseRepository {
     if (filters.payment_status_exclude) { conditions.push("p.payment_status != ?"); params.push(filters.payment_status_exclude); }
     if (filters.has_pending === true) { conditions.push("(SELECT COUNT(*) FROM purchase_pending_items ppi WHERE ppi.purchase_id = p.id) > 0"); }
     if (filters.search) {
-      const q = `%${String(filters.search).slice(0, 100)}%`;
-      conditions.push(`(p.purchase_number LIKE ? OR p.invoice_reference LIKE ? OR s.name LIKE ?)`);
-      params.push(q, q, q);
+      const match = containsText(['p.purchase_number', 'p.invoice_reference', 's.name'], filters.search);
+      conditions.push(match.sql);
+      params.push(...match.params);
     }
 
     const page  = Math.max(1, filters.page ?? 1);
@@ -640,9 +641,9 @@ export class PurchaseRepository implements IPurchaseRepository {
     const params: unknown[] = [];
     if (filters.supplier_id) { conditions.push('p.supplier_id = ?'); params.push(filters.supplier_id); }
     if (filters.search) {
-      const q = `%${String(filters.search).slice(0, 100)}%`;
-      conditions.push('(ppi.raw_data LIKE ? OR p.purchase_number LIKE ? OR p.invoice_reference LIKE ? OR s.name LIKE ?)');
-      params.push(q, q, q, q);
+      const match = containsText(['ppi.raw_data', 'p.purchase_number', 'p.invoice_reference', 's.name'], filters.search);
+      conditions.push(match.sql);
+      params.push(...match.params);
     }
     const page  = Math.max(1, filters.page  ?? 1);
     const limit = Math.min(100, Math.max(5, filters.limit ?? 20));
@@ -684,10 +685,9 @@ export class PurchaseRepository implements IPurchaseRepository {
     }
 
     if (filters.search) {
-      const escaped = String(filters.search).replace(/[%_\\]/g, '\\$&').slice(0, 100);
-      const like = `%${escaped}%`;
-      conditions.push("(p.name LIKE ? OR p.generic_name LIKE ? OR p.barcode LIKE ?)");
-      params.push(like, like, like);
+      const match = containsText(['p.name', 'p.generic_name', 'p.barcode'], filters.search);
+      conditions.push(match.sql);
+      params.push(...match.params);
     }
 
     if (filters.min_cost != null && Number.isFinite(filters.min_cost)) {

@@ -1,4 +1,5 @@
 import type { BaseRepository } from './base.repository';
+import { containsText } from './search';
 import type { PaginatedResult } from '../../types/models';
 import { TODAY_SQL } from '../../common/expiry';
 
@@ -155,10 +156,11 @@ export class PurchaseOrderRepository {
     if (filters.status) { where.push('po.status = ?'); params.push(filters.status); }
     const search = filters.search?.trim();
     if (search) {
-      const like = `%${search.replace(/[%_\\]/g, '\\$&')}%`;
-      where.push(`(po.po_number LIKE ? ESCAPE '\\' OR s.name LIKE ? ESCAPE '\\'
-                   OR EXISTS (SELECT 1 FROM purchase_order_items i JOIN products p ON p.id = i.product_id WHERE i.po_id = po.id AND p.name LIKE ? ESCAPE '\\'))`);
-      params.push(like, like, like);
+      const order = containsText(['po.po_number', 's.name'], search);
+      const product = containsText(['p.name'], search);
+      where.push(`(${order.sql} OR EXISTS (
+        SELECT 1 FROM purchase_order_items i JOIN products p ON p.id = i.product_id WHERE i.po_id = po.id AND ${product.sql}))`);
+      params.push(...order.params, ...product.params);
     }
     const limit = Math.min(Math.max(Math.floor(Number(filters.limit) || 20), 1), 100);
     const page = Math.max(Math.floor(Number(filters.page) || 1), 1);

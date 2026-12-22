@@ -1,4 +1,5 @@
 import type { BaseRepository } from './base.repository';
+import { containsText } from './search';
 import type { IProductRepository } from '../../types/repositories';
 import type { Product, ProductFilters, PaginatedResult, CreateProductInput, UpdateProductInput, BulkCreateProductInput } from '../../types/models';
 import { Money } from '../../common/money';
@@ -48,10 +49,9 @@ export class ProductRepository implements IProductRepository {
     const params: unknown[] = [];
 
     if (filters.search) {
-      const escaped = filters.search.replace(/[%_\\]/g, '\\$&');
-      const like = `%${escaped}%`;
-      conditions.push(`(p.name LIKE ? OR p.generic_name LIKE ? OR p.barcode LIKE ?)`);
-      params.push(like, like, like);
+      const match = containsText(['p.name', 'p.generic_name', 'p.barcode'], filters.search);
+      conditions.push(match.sql);
+      params.push(...match.params);
     }
     if (filters.category_id) {
       conditions.push('p.category_id = ?');
@@ -98,18 +98,17 @@ export class ProductRepository implements IProductRepository {
   }
 
   async search(query: string): Promise<Product[]> {
-    const escaped = query.replace(/[%_\\]/g, '\\$&');
-    const like = `%${escaped}%`;
+    const match = containsText(['p.name', 'p.generic_name', 'p.barcode'], query);
     return await this.base.getAll<Product>(
       `SELECT p.*, c.name as category_name, ${ProductRepository.STOCK_SUBQUERY},
               ${ProductRepository.SELL_PRICE_SUBQUERY}
        FROM products p
        LEFT JOIN categories c ON p.category_id = c.id
        WHERE p.is_active = 1
-         AND (p.name LIKE ? OR p.generic_name LIKE ? OR p.barcode LIKE ?)
+         AND ${match.sql}
        ORDER BY p.name
        LIMIT 100`,
-      [like, like, like]
+      match.params
     );
   }
 

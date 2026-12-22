@@ -1,4 +1,5 @@
 import type { BaseRepository } from './base.repository';
+import { containsText } from './search';
 import type { IBatchRepository, IFIFOBatch } from '../../types/repositories';
 import type {
   Batch, BatchStatus, CreateBatchInput, UpdateBatchInput,
@@ -98,9 +99,9 @@ export class BatchRepository implements IBatchRepository {
     }
 
     if (filters.search) {
-      const term = `%${filters.search.replace(/[%_\\]/g, '\\$&')}%`;
-      sql += ' AND (p.name LIKE ? ESCAPE "\\" OR p.generic_name LIKE ? ESCAPE "\\" OR p.barcode LIKE ? ESCAPE "\\" OR b.batch_number LIKE ? ESCAPE "\\")';
-      params.push(term, term, term, term);
+      const match = containsText(['p.name', 'p.generic_name', 'p.barcode', 'b.batch_number'], filters.search);
+      sql += ` AND ${match.sql}`;
+      params.push(...match.params);
     }
 
     sql += ' ORDER BY p.name ASC, b.expiry_date ASC';
@@ -115,9 +116,9 @@ export class BatchRepository implements IBatchRepository {
     if (filters.status) { conditions.push('b.status = ?');              params.push(filters.status); }
     if (filters.category_id) { conditions.push('p.category_id = ?');   params.push(filters.category_id); }
     if (filters.search) {
-      const like = `%${filters.search.replace(/[%_\\]/g, '\\$&')}%`;
-      conditions.push('(p.name LIKE ? OR b.batch_number LIKE ?)');
-      params.push(like, like);
+      const match = containsText(['p.name', 'b.batch_number'], filters.search);
+      conditions.push(match.sql);
+      params.push(...match.params);
     }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -283,9 +284,9 @@ export class BatchRepository implements IBatchRepository {
     if (filters.start_date) { conditions.push("ia.created_at >= ?"); params.push(filters.start_date + ' 00:00:00'); }
     if (filters.end_date)   { conditions.push("ia.created_at <= ?"); params.push(filters.end_date + ' 23:59:59'); }
     if (filters.search?.trim()) {
-      conditions.push(`(p.name LIKE ? ESCAPE '\\' OR b.batch_number LIKE ? ESCAPE '\\' OR ia.reason LIKE ? ESCAPE '\\')`);
-      const like = `%${filters.search.trim()}%`;
-      params.push(like, like, like);
+      const match = containsText(['p.name', 'b.batch_number', 'ia.reason'], filters.search);
+      conditions.push(match.sql);
+      params.push(...match.params);
     }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
