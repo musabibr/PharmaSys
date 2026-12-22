@@ -81,8 +81,9 @@ export function createApp(services: ServiceContainer): Application {
     message: { error: 'Too many requests. Please try again later.', code: 'RATE_LIMIT_EXCEEDED' },
   });
 
-  // Prune expired sessions periodically
-  setInterval(pruneExpiredSessions, 5 * 60 * 1000);
+  // Prune expired sessions periodically. unref(): housekeeping must not keep the
+  // process (or a test run) alive on its own.
+  setInterval(pruneExpiredSessions, 5 * 60 * 1000).unref();
 
   // ─── Health Check ────────────────────────────────────────────────────────────
   app.get('/health', (_req, res) => {
