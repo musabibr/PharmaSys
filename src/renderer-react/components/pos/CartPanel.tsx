@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { formatCurrency } from '@/lib/utils';
+import { lineAmounts } from '../../../core/common/sale-math';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -90,9 +91,7 @@ export function CartPanel({ onCheckout, onHold, onRetrieveHeld, shiftOpen }: Car
           <div className="divide-y">
             {items.map((item, index) => {
               const unitLabel = item.unit_type === 'parent' ? item.parent_unit : item.child_unit;
-              const lineGross = item.unit_price * item.quantity;
-              const lineDiscount = Math.floor(lineGross * (item.discount_percent / 100));
-              const lineTotal = lineGross - lineDiscount;
+              const lineTotal = lineAmounts(item.unit_price, item.quantity, item.discount_percent).net;
 
               return (
                 <div key={`${item.product_id}-${item.unit_type}-${index}`} className="px-4 py-3">

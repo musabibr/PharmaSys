@@ -614,9 +614,12 @@ export interface UpdateBatchInput {
 
 export interface CreateTransactionInput {
   transaction_type: TransactionType;
+  /** Sum of the lines after their own discounts. */
   subtotal: number;
+  /** Discount on the whole sale only; line discounts are already in the lines. */
   discount_amount?: number;
   tax_amount?: number;
+  /** What the till showed. A sale that doesn't add up to it is refused. */
   total_amount: number;
   payment_method: PaymentMethod;
   bank_name?: string;
@@ -638,7 +641,7 @@ export interface CreateTransactionItemInput {
   batch_id?: number; // Optional — FIFO auto-selects if not provided
   quantity: number; // Display units (not base)
   unit_type: UnitType;
-  unit_price: number;
+  unit_price?: number; // Optional — the batch's own price if not provided
   discount_percent?: number;
 }
 

@@ -2,7 +2,7 @@ import type { HeldSaleRepository } from '../repositories/sql/held-sale.repositor
 import type { EventBus }            from '../events/event-bus';
 import type { HeldSale }            from '../types/models';
 import { Validate }                 from '../common/validation';
-import { Money }                     from '../common/money';
+import { lineAmounts }               from '../common/sale-math';
 import { NotFoundError, ValidationError, InternalError, PermissionError } from '../types/errors';
 
 export class HeldSaleService {
@@ -24,11 +24,8 @@ export class HeldSaleService {
       throw new ValidationError('Cart cannot be empty', 'items');
     }
 
-    // Calculate total from items (matches legacy saveHeldSale)
-    const totalAmount = (items as Array<{ quantity?: unknown; unit_price?: unknown }>).reduce(
-      (s, i) => s + Money.round((Number(i.quantity) || 0) * (Number(i.unit_price) || 0)),
-      0
-    );
+    const totalAmount = (items as Array<{ quantity?: unknown; unit_price?: unknown; discount_percent?: unknown }>)
+      .reduce((s, i) => s + lineAmounts(Number(i.unit_price), Number(i.quantity), Number(i.discount_percent)).net, 0);
 
     const result = await this.repo.save({
       user_id: userId,

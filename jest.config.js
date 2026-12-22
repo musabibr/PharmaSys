@@ -15,6 +15,7 @@ module.exports = {
     '^@core/(.*)$': '<rootDir>/src/core/$1',
     '^@transport/(.*)$': '<rootDir>/src/transport/$1',
     '^@platform/(.*)$': '<rootDir>/src/platform/$1',
+    '^@/(.*)$': '<rootDir>/src/renderer-react/$1',
   },
   collectCoverageFrom: [
     'src/core/**/*.ts',

@@ -4,7 +4,13 @@
     "baseUrl": "../src",
     "rootDir": "..",
     "noEmit": true,
-    "types": ["jest", "node"]
+    "types": ["jest", "node"],
+    "paths": {
+      "@core/*": ["core/*"],
+      "@transport/*": ["transport/*"],
+      "@platform/*": ["platform/*"],
+      "@/*": ["renderer-react/*"]
+    }
   },
   "include": [
     "../src/core/**/*.ts",

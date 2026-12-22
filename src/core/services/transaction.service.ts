@@ -17,6 +17,7 @@ import type {
 import type { IFIFOBatch } from '../types/repositories';
 import { Validate }        from '../common/validation';
 import { Money }           from '../common/money';
+import { lineAmounts, splitAmount } from '../common/sale-math';
 import { todayLocalISO }   from '../common/expiry';
 import { NotFoundError, ValidationError, ConflictError, BusinessRuleError, InternalError } from '../types/errors';
 
@@ -72,11 +73,16 @@ export class TransactionService {
     return txn;
   }
 
-  async createSale(data: CreateTransactionInput, userId: number, userRole?: string): Promise<Transaction> {
+  async createSale(input: CreateTransactionInput, userId: number, userRole?: string): Promise<Transaction> {
     Validate.id(userId, 'User');
-    if (!data.items || data.items.length === 0) {
+    if (!input.items || input.items.length === 0) {
       throw new ValidationError('Sale must contain at least one item', 'items');
     }
+    const data = this._checkedPayment({
+      ...input,
+      transaction_type: 'sale',
+      items: input.items.map((item) => this._checkedItem(item)),
+    });
 
     const shiftsOn = await this._shiftsEnabled();
     let shiftId: number | null = null;
@@ -91,8 +97,6 @@ export class TransactionService {
       const shift = await this.shiftRepo.findOpenByUser(userId);
       if (shift) shiftId = shift.id;
     }
-
-    await this._validatePayment(data);
 
     const MAX_RETRIES = 3;
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
@@ -719,24 +723,38 @@ export class TransactionService {
 
   // ─── Private Helpers ────────────────────────────────────────────────────────
 
-  private async _validatePayment(data: CreateTransactionInput): Promise<void> {
-    const { payment_method, cash_tendered, total_amount } = data;
+  /** One line of a sale with its numbers checked; an omitted price falls back to the batch's. */
+  private _checkedItem(item: CreateTransactionItemInput): CreateTransactionItemInput {
+    return {
+      ...item,
+      product_id: Validate.id(item.product_id, 'Product'),
+      quantity: Validate.positiveInteger(item.quantity, 'Quantity'),
+      unit_type: Validate.enum(item.unit_type, ['parent', 'child'] as const, 'Unit type'),
+      unit_price: item.unit_price == null ? undefined : Validate.wholeAmount(item.unit_price, 'Unit price'),
+      discount_percent: Validate.percent(item.discount_percent ?? 0, 'Line discount'),
+    };
+  }
+
+  /**
+   * Check the payment against the total the till showed. `_commitTransaction`
+   * then refuses the sale if that total isn't the one the stock adds up to, so
+   * every check here also holds for the amount that gets recorded.
+   */
+  private _checkedPayment(data: CreateTransactionInput): CreateTransactionInput {
+    const { payment_method } = data;
+    const total_amount = Validate.wholeAmount(data.total_amount, 'Total amount');
 
     if (!['cash', 'bank_transfer', 'mixed'].includes(payment_method)) {
       throw new ValidationError(`Invalid payment method: ${payment_method}`, 'payment_method');
     }
 
     if (payment_method === 'cash') {
-      const tendered = cash_tendered ?? 0;
+      const tendered = Validate.wholeAmount(data.cash_tendered ?? 0, 'Cash tendered');
       if (tendered < total_amount) {
         throw new ValidationError(
           'Cash tendered must be ≥ total amount', 'cash_tendered'
         );
       }
-    }
-
-    if (payment_method === 'bank_transfer' && !data.bank_name && !data.reference_number) {
-      // Soft warn only — some transfers may not have a ref yet
     }
 
     if (payment_method === 'bank_transfer' && data.bank_received_amount !== undefined) {
@@ -772,25 +790,24 @@ export class TransactionService {
       }
     }
 
-    if (payment_method === 'mixed') {
-      if (!data.payment) {
-        throw new ValidationError('Mixed payment requires a payment breakdown', 'payment');
-      }
-      try {
-        const parsed = typeof data.payment === 'string' ? JSON.parse(data.payment) : data.payment;
-        const cashPart = parsed.cash ?? 0;
-        const bankPart = parsed.bank ?? 0;
-        if (!Number.isInteger(cashPart) || !Number.isInteger(bankPart)) {
-          throw new ValidationError('Payment amounts must be whole numbers', 'payment');
-        }
-        if (cashPart + bankPart !== total_amount) {
-          throw new ValidationError('Mixed payment parts must equal total amount exactly', 'payment');
-        }
-      } catch (e) {
-        if (e instanceof ValidationError) throw e;
-        throw new ValidationError('Invalid payment breakdown JSON', 'payment');
-      }
+    if (payment_method !== 'mixed') return { ...data, total_amount };
+
+    if (!data.payment) {
+      throw new ValidationError('Mixed payment requires a payment breakdown', 'payment');
     }
+    let parts: { cash?: unknown; bank?: unknown };
+    try {
+      parts = typeof data.payment === 'string' ? JSON.parse(data.payment) : data.payment;
+    } catch {
+      throw new ValidationError('Invalid payment breakdown JSON', 'payment');
+    }
+    const cash = Validate.wholeAmount(parts?.cash ?? 0, 'Cash part');
+    const bank = Validate.wholeAmount(parts?.bank ?? 0, 'Bank part');
+    if (cash + bank !== total_amount) {
+      throw new ValidationError('Mixed payment parts must equal total amount exactly', 'payment');
+    }
+    // The drawer gets the cash part, whatever else the caller sent.
+    return { ...data, total_amount, cash_tendered: cash, payment: { cash, bank } };
   }
 
   /**
@@ -805,16 +822,12 @@ export class TransactionService {
     const lines: DeductedLine[] = [];
 
     for (const item of items) {
-      Validate.id(item.product_id, 'Product');
-      Validate.positiveInteger(item.quantity, 'Quantity');
-
       const product = await this.productRepo.getById(item.product_id);
       if (!product) throw new NotFoundError('Product', item.product_id);
 
       const cf = product.conversion_factor ?? 1;
-      let remainingBase = item.unit_type === 'parent'
-        ? item.quantity * cf
-        : item.quantity;
+      const basePerUnit = item.unit_type === 'parent' ? cf : 1;
+      let remainingBase = item.quantity * basePerUnit;
 
       // If caller specified a batch, use only that one; otherwise FIFO all batches.
       // A stale/malformed batch_id (cart line captured before the product was
@@ -854,9 +867,6 @@ export class TransactionService {
       }
 
       // First pass: deduct stock and pin down each fragment's price/cost.
-      // Splitting the FIFO line into per-batch fragments doesn't change how
-      // much is charged — the line total is computed from the combined
-      // fragments below, not per fragment (C3).
       const discountPct = item.discount_percent ?? 0;
       const fragments: Array<{ batchId: number; take: number; unitPrice: number; costPrice: number }> = [];
 
@@ -894,53 +904,19 @@ export class TransactionService {
         );
       }
 
-      // C3: for a parent-unit sale split across multiple batches at the SAME
-      // price (the common case — either an explicit item.unit_price override,
-      // which is identical for every fragment by construction, or batches
-      // that just happen to share a selling price), each fragment used to be
-      // rounded independently: round(price*take1/cf) + round(price*take2/cf)
-      // can be 1 SDG more or less than round(price*(take1+take2)/cf) — the
-      // customer is charged a different total than quantity × the price shown
-      // at the till. Round the combined total once and distribute it across
-      // fragments (last fragment absorbs the remainder), the same
-      // last-item-gets-the-remainder pattern used for checkout_discount_allocation
-      // below. Child-unit sales don't have this problem — Money.multiply is a
-      // plain multiply, which distributes over addition with no rounding step.
-      // A split across batches with genuinely different prices (no override,
-      // and the batches disagree) has no single total to reconcile against,
-      // so it keeps the old independent-per-fragment rounding.
-      const allSamePrice = item.unit_type === 'parent' && fragments.length > 1
-        && fragments.every(f => f.unitPrice === fragments[0].unitPrice);
+      // C3: the line is priced once, exactly as the till shows it, and that
+      // amount is divided over the batches it was filled from. Pricing each
+      // batch's share by itself rounds more than once and can end up 1 SDG off
+      // the quoted price. Only when no price was given and the batches disagree
+      // is there no single quoted total; each share then has its own price.
+      const samePrice = fragments.every((f) => f.unitPrice === fragments[0].unitPrice);
+      const lineTotals = samePrice
+        ? splitAmount(lineAmounts(fragments[0].unitPrice, item.quantity, discountPct).net, fragments.map((f) => f.take))
+        : fragments.map((f) => lineAmounts(f.unitPrice, f.take / basePerUnit, discountPct).net);
 
-      let sharedLineTotal = 0;
-      if (allSamePrice) {
-        const effectivePrice = Money.percent(fragments[0].unitPrice, 100 - discountPct);
-        const totalTake = fragments.reduce((s, f) => s + f.take, 0);
-        sharedLineTotal = Math.round((effectivePrice * totalTake) / cf);
-      }
-
-      let lineTotalRemaining = sharedLineTotal;
       fragments.forEach((f, idx) => {
-        const effectivePrice = Money.percent(f.unitPrice, 100 - discountPct);
-        let lineTotal: number;
-        if (allSamePrice) {
-          if (idx === fragments.length - 1) {
-            lineTotal = lineTotalRemaining;
-          } else {
-            lineTotal = Math.round((effectivePrice * f.take) / cf);
-            lineTotalRemaining -= lineTotal;
-          }
-        } else {
-          lineTotal = item.unit_type === 'parent'
-            ? Math.round((effectivePrice * f.take) / cf)
-            : Money.multiply(effectivePrice, f.take);
-        }
-
-        const costTotal = item.unit_type === 'parent'
-          ? Math.round((f.costPrice * f.take) / cf)
-          : Money.multiply(f.costPrice, f.take);
-        const grossProfit = Money.subtract(lineTotal, costTotal);
-
+        // Unit costs can have decimals; only the total is rounded.
+        const costTotal = Math.round((f.costPrice * f.take) / basePerUnit);
         lines.push({
           batchId:      f.batchId,
           productId:    item.product_id,
@@ -949,8 +925,8 @@ export class TransactionService {
           unitPrice:    f.unitPrice,
           costPrice:    f.costPrice,
           discountPct,
-          lineTotal,
-          grossProfit,
+          lineTotal:    lineTotals[idx],
+          grossProfit:  lineTotals[idx] - costTotal,
           cfSnapshot:   cf,
         });
       });
@@ -965,7 +941,6 @@ export class TransactionService {
     userId:         number,
     shiftId:        number | null,
     parentTxnId:    number | null,
-    createdAt?:     string | null
   ): Promise<Transaction> {
     const txnNumber  = await this.repo.getNextNumber(
       data.transaction_type === 'sale' ? 'TXN' : 'RTN'
@@ -989,18 +964,15 @@ export class TransactionService {
 
     const total      = subtotal - discount + tax;
 
-    // The cashier confirms a bank amount before stock/FIFO is committed. If
-    // the authoritative server total changed meanwhile, reject instead of
-    // recording an exchange that no longer equals the transfer excess.
-    if (data.transaction_type === 'sale' && data.cash_exchange) {
-      const bankReceived = Money.round(Validate.positiveNumber(data.bank_received_amount, 'Bank amount received'));
-      const exchangeAmount = Money.round(Validate.positiveNumber(data.cash_exchange.cash_amount, 'Cash exchange amount'));
-      if (bankReceived - total !== exchangeAmount) {
-        throw new ValidationError(
-          `The order total changed while checking out (was ${data.total_amount}, is now ${total}) — please review and retry.`,
-          'cash_exchange',
-        );
-      }
+    // The till's total is what the customer agreed to and what the payment was
+    // checked against. If the stock adds up to anything else, record nothing:
+    // this throws inside the caller's transaction, so the deduction above rolls
+    // back too.
+    if (data.transaction_type === 'sale' && data.total_amount !== total) {
+      throw new ValidationError(
+        `The order total changed while checking out (was ${data.total_amount}, is now ${total}) — please review and retry.`,
+        'total_amount',
+      );
     }
 
     // `data.cash_tendered` for a cash sale is the raw amount the cashier typed
@@ -1019,38 +991,6 @@ export class TransactionService {
     const cashTendered = data.payment_method === 'cash'
       ? Math.min(rawCashTendered, total)
       : rawCashTendered;
-
-    // Post-FIFO cash validation: ensure cash tendered covers the ACTUAL total
-    // (pre-FIFO validation used the frontend estimate which may differ)
-    if (data.transaction_type === 'sale' && data.payment_method === 'cash' && rawCashTendered < total) {
-      throw new ValidationError(
-        `Cash tendered (${rawCashTendered}) is less than the total (${total})`,
-        'cash_tendered'
-      );
-    }
-
-    // Post-FIFO mixed-payment validation (C4): _validatePayment already
-    // checked cashPart + bankPart === total_amount, but against the
-    // CLIENT-supplied total_amount, before FIFO ran. If the server total
-    // differs (price changed between grid load and checkout, or the C3
-    // multi-batch rounding case), a mixed payment could otherwise commit
-    // with a breakdown that doesn't add up to the stored total — and
-    // cash_tendered derived from it would be wrong, feeding straight back
-    // into the A1 cash-shortage bug. Re-validate against the real computed
-    // `total` and reject rather than silently mis-split; this throws inside
-    // the same inTransaction() as the FIFO deduction above, so the stock
-    // change rolls back with it.
-    if (data.transaction_type === 'sale' && data.payment_method === 'mixed') {
-      const parsed = typeof data.payment === 'string' ? JSON.parse(data.payment) : data.payment;
-      const cashPart = parsed?.cash ?? 0;
-      const bankPart = parsed?.bank ?? 0;
-      if (cashPart + bankPart !== total) {
-        throw new ValidationError(
-          `The order total changed while checking out (was ${data.total_amount}, is now ${total}) — please review and retry.`,
-          'payment'
-        );
-      }
-    }
 
     // Serialize payment breakdown to JSON string for storage (IPC delivers it as an object)
     const paymentJson: string | null = data.payment == null
@@ -1076,24 +1016,11 @@ export class TransactionService {
       customer_phone:        data.customer_phone ?? null,
       notes:                 data.notes ?? null,
       parent_transaction_id: parentTxnId,
-      created_at: createdAt ?? null,
+      created_at: null,
     });
 
-    let discountRemaining = discount;
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      let allocation = 0;
-      if (line.checkoutDiscountAllocation !== undefined) {
-        allocation = line.checkoutDiscountAllocation;
-      } else if (subtotal > 0) {
-        if (i === lines.length - 1) {
-          allocation = discountRemaining;
-        } else {
-          allocation = Math.round((line.lineTotal / subtotal) * discount);
-          discountRemaining -= allocation;
-        }
-      }
-
+    const discountShares = splitAmount(discount, lines.map((l) => l.lineTotal));
+    for (const [i, line] of lines.entries()) {
       await this.repo.insertItem({
         transaction_id:             txnId,
         product_id:                 line.productId,
@@ -1105,7 +1032,7 @@ export class TransactionService {
         discount_percent:           line.discountPct,
         line_total:                 line.lineTotal,
         gross_profit:               line.grossProfit,
-        checkout_discount_allocation: allocation,
+        checkout_discount_allocation: line.checkoutDiscountAllocation ?? discountShares[i],
         conversion_factor_snapshot: line.cfSnapshot,
       });
     }

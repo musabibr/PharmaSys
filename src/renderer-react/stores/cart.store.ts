@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { lineAmounts } from '../../core/common/sale-math';
 
 export interface CartItem {
   product_id: number;
@@ -48,19 +49,16 @@ interface CartState {
   getItemCount: () => number;
 }
 
-/** Rounded gross for a line (whole SDG). Single source of truth so subtotal, discount,
- *  and total can never disagree on how a line is rounded. */
-function lineGross(item: CartItem): number {
-  return Math.round(item.unit_price * item.quantity);
-}
-
-function lineDiscount(item: CartItem): number {
-  const pct = Math.min(100, Math.max(0, item.discount_percent));
-  return Math.floor(lineGross(item) * pct / 100);
-}
-
-function calcLineTotal(item: CartItem): number {
-  return Math.max(0, lineGross(item) - lineDiscount(item));
+/** What the cart adds up to: before discounts, the line discounts, and after them. */
+export function cartTotals(items: CartItem[]): { gross: number; discount: number; net: number } {
+  const totals = { gross: 0, discount: 0, net: 0 };
+  for (const item of items) {
+    const line = lineAmounts(item.unit_price, item.quantity, item.discount_percent);
+    totals.gross += line.gross;
+    totals.discount += line.discount;
+    totals.net += line.net;
+  }
+  return totals;
 }
 
 /**
@@ -153,11 +151,11 @@ export const useCartStore = create<CartState>((set, get) => ({
 
   clear: () => set({ items: [] }),
 
-  getSubtotal: () => get().items.reduce((s, i) => s + lineGross(i), 0),
+  getSubtotal: () => cartTotals(get().items).gross,
 
-  getDiscountTotal: () => get().items.reduce((s, i) => s + lineDiscount(i), 0),
+  getDiscountTotal: () => cartTotals(get().items).discount,
 
-  getTotal: () => get().items.reduce((s, i) => s + calcLineTotal(i), 0),
+  getTotal: () => cartTotals(get().items).net,
 
   getItemCount: () => get().items.length,
 }));

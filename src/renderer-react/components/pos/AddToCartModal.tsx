@@ -18,6 +18,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { formatCurrency, formatQuantity } from '@/lib/utils';
 import { usePermission } from '@/hooks/usePermission';
+import { lineAmounts } from '../../../core/common/sale-math';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -141,9 +142,7 @@ export function AddToCartModal({ productId, open, onOpenChange }: AddToCartModal
   const remainingInUnit = Math.max(0, availableInUnit - inCartInUnit);
 
   // Line total calculation
-  const lineGross = unitPrice * quantity;
-  const lineDiscount = Math.floor(lineGross * (discountPercent / 100));
-  const lineTotal = lineGross - lineDiscount;
+  const { gross: lineGross, discount: lineDiscount, net: lineTotal } = lineAmounts(unitPrice, quantity, discountPercent);
 
   // ── Submit handler ────────────────────────────────────────────────────────
 
