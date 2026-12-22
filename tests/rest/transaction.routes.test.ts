@@ -43,10 +43,13 @@ describe('GET /api/v1/transactions', () => {
     expect(paginated.data).toBeInstanceOf(Array);
   });
 
-  it('rejects cashier (no perm_finance)', async () => {
-    await authRequest(ctx.app, ctx.tokens.cashier)
-      .get('/api/v1/transactions')
-      .expect(403);
+  it('shows a cashier only their own transactions (view_own)', async () => {
+    // Asking for someone else's by id must not widen the result.
+    const res = await authRequest(ctx.app, ctx.tokens.cashier)
+      .get(`/api/v1/transactions?user_id=${ctx.users.admin.id}`)
+      .expect(200);
+
+    for (const t of res.body.data.data) expect(t.user_id).toBe(ctx.users.cashier.id);
   });
 
   it('rejects without token', async () => {

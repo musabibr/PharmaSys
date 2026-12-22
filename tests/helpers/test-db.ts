@@ -1,15 +1,9 @@
 /**
- * Test database helper — boots an in-memory better-sqlite3 database
- * with full schema and seed data for integration tests.
+ * Test database helper — boots an in-memory SQLite database with the full
+ * schema and seed data for integration tests.
  *
- * NOTE (issues.md #40): the better-sqlite3 native binding in node_modules is
- * built for Electron's ABI (postinstall runs electron-builder install-app-deps),
- * so Node-based Jest cannot load it. The integration/REST suites that use this
- * helper are excluded from the default `npm test` run via
- * `testPathIgnorePatterns` in jest.config.js until a dual-ABI build exists.
- * To run them: rebuild better-sqlite3 for the local Node ABI
- * (`npm rebuild better-sqlite3`), run the suites, then restore the Electron
- * build (`npx electron-builder install-app-deps`).
+ * Under Jest, `better-sqlite3` resolves to tests/helpers/better-sqlite3-node.ts
+ * (see jest.config.js), so no native build is needed.
  *
  * Usage:
  *   const ctx = await createTestContext();

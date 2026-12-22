@@ -1,6 +1,6 @@
 /**
  * REST test helper — creates an Express app backed by a real
- * in-memory sql.js database with schema + demo data.
+ * in-memory SQLite database with schema + demo data.
  *
  * Usage:
  *   const ctx = await createRestTestContext();
@@ -36,7 +36,7 @@ export interface RestTestContext {
 
 /**
  * Boots a full REST test context:
- * 1. Creates in-memory sql.js with schema + demo data
+ * 1. Creates an in-memory database with schema + demo data
  * 2. Creates Express app with real ServiceContainer
  * 3. Logs in all 3 demo users and captures session tokens
  */

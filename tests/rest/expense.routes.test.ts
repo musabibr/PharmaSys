@@ -180,9 +180,16 @@ describe('DELETE /api/v1/expenses/:id', () => {
     deleteTargetId = res.body.data.id;
   });
 
+  it('requires a reason', async () => {
+    await authRequest(ctx.app, ctx.tokens.admin)
+      .delete(`/api/v1/expenses/${deleteTargetId}`)
+      .expect(400);
+  });
+
   it('deletes expense', async () => {
     const res = await authRequest(ctx.app, ctx.tokens.admin)
       .delete(`/api/v1/expenses/${deleteTargetId}`)
+      .send({ reason: 'Entered twice' })
       .expect(200);
 
     expect(res.body.data).toEqual({ ok: true });

@@ -87,10 +87,12 @@ describe('GET /api/v1/shifts', () => {
     expect(paginated.data[0]).toHaveProperty('status');
   });
 
-  it('rejects cashier (no perm_finance)', async () => {
-    await authRequest(ctx.app, ctx.tokens.cashier)
-      .get('/api/v1/shifts')
-      .expect(403);
+  it('shows a cashier only their own shifts (view_own)', async () => {
+    const res = await authRequest(ctx.app, ctx.tokens.cashier)
+      .get(`/api/v1/shifts?user_id=${ctx.users.admin.id}`)
+      .expect(200);
+
+    for (const s of res.body.data.data) expect(s.user_id).toBe(ctx.users.cashier.id);
   });
 
   it('rejects without token', async () => {
