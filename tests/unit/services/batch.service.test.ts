@@ -95,7 +95,7 @@ describe('BatchService', () => {
     it('throws ValidationError for invalid expiry date format', async () => {
       const { svc, productRepo } = createService();
       productRepo.getById.mockResolvedValue(sampleProduct);
-      await expect(svc.create({ ...createInput, expiry_date: '12-31-2027' }, 1)).rejects.toThrow(ValidationError);
+      await expect(svc.create({ ...createInput, expiry_date: '13/27' }, 1)).rejects.toThrow(ValidationError);
     });
 
     it('throws ValidationError for zero quantity', async () => {

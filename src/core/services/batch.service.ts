@@ -12,7 +12,7 @@ import { diffValues }             from '../common/audit-diff';
 import { NotFoundError, ValidationError, ConflictError, BusinessRuleError } from '../types/errors';
 import { translateSqlError }     from '../common/sql-errors';
 import { Money }                  from '../common/money';
-import { normalizeExpiry, NO_EXPIRY_SENTINEL, todayLocalISO } from '../common/expiry';
+import { batchExpiry, todayLocalISO } from '../common/expiry';
 
 export class BatchService {
   constructor(
@@ -50,14 +50,7 @@ export class BatchService {
     const product = await this.productRepo.getById(data.product_id);
     if (!product) throw new NotFoundError('Product', data.product_id);
 
-    // Expiry is optional (a product can be flagged as non-expiring). When
-    // provided, normalize to end-of-month ISO; when blank, use the no-expiry
-    // sentinel so the NOT NULL column and date comparisons keep working.
-    let expiryDate = NO_EXPIRY_SENTINEL;
-    if (data.expiry_date && data.expiry_date.trim()) {
-      expiryDate = normalizeExpiry(data.expiry_date);
-      if (!expiryDate) throw new ValidationError('Invalid expiry date', 'expiry_date');
-    }
+    const expiryDate = batchExpiry(data.expiry_date);
     Validate.positiveInteger(data.quantity_base, 'Quantity');
 
     // Cost may be fractional (up to 3 dp); selling prices stay whole SDG.
@@ -163,10 +156,6 @@ export class BatchService {
       }
     }
 
-    if (data.expiry_date !== undefined) {
-      Validate.dateString(data.expiry_date, 'Expiry date');
-    }
-
     // Validate quantity_base is non-negative if provided
     if (data.quantity_base !== undefined && data.quantity_base < 0) {
       throw new ValidationError('Quantity cannot be negative', 'quantity_base');
@@ -202,16 +191,7 @@ export class BatchService {
       throw new ValidationError('Cost price cannot be negative', 'cost_per_parent');
     }
 
-    // Normalize expiry on edit: end-of-month ISO when provided, no-expiry sentinel when blank.
-    if (data.expiry_date !== undefined) {
-      if (data.expiry_date && data.expiry_date.trim()) {
-        const norm = normalizeExpiry(data.expiry_date);
-        if (!norm) throw new ValidationError('Invalid expiry date', 'expiry_date');
-        data.expiry_date = norm;
-      } else {
-        data.expiry_date = NO_EXPIRY_SENTINEL;
-      }
-    }
+    if (data.expiry_date !== undefined) data.expiry_date = batchExpiry(data.expiry_date);
 
     // NOTE: cost edits are allowed even after sales. Past sales snapshot their own
     // cost_price into transaction_items, so editing the batch cost only affects future

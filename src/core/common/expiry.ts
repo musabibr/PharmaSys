@@ -12,6 +12,9 @@
  * never expire and sort last in FIFO.
  */
 
+import { ValidationError } from '../types/errors';
+import { parseCalendarDate, toAsciiDigits } from './dates';
+
 /** Far-future sentinel meaning "never expires". */
 export const NO_EXPIRY_SENTINEL = '2099-12-31';
 
@@ -54,9 +57,9 @@ export function isNoExpiry(iso: string | null | undefined): boolean {
 
 /**
  * Normalize any accepted expiry input to an end-of-month ISO date (YYYY-MM-DD).
- * Accepts: MM/YY, MM/YYYY, YYYY-MM, YYYY-MM-DD, or a Date. Returns '' if the
- * input is blank or cannot be parsed (caller decides whether to treat '' as
- * "no expiry" → NO_EXPIRY_SENTINEL).
+ * Accepts: MM/YY, MM/YYYY, YYYY-MM, YYYY-MM-DD, a full date in day/month/year
+ * order (31-12-2027), or a Date. Returns '' if the input is blank or cannot be
+ * parsed; to store an expiry use `batchExpiry`, which tells the two apart.
  */
 export function normalizeExpiry(input: string | Date | null | undefined): string {
   if (input == null) return '';
@@ -64,7 +67,7 @@ export function normalizeExpiry(input: string | Date | null | undefined): string
     if (isNaN(input.getTime())) return '';
     return endOfMonthISO(input.getFullYear(), input.getMonth() + 1);
   }
-  const s = String(input).trim();
+  const s = toAsciiDigits(String(input)).trim();
   if (!s) return '';
 
   // MM/YY or MM/YYYY  (also tolerates '-' or '.' separators)
@@ -92,7 +95,29 @@ export function normalizeExpiry(input: string | Date | null | undefined): string
     if (month < 1 || month > 12) return '';
     return endOfMonthISO(year, month);
   }
+  // Full date, day first; month first only where day first isn't a real date.
+  for (const order of ['dmy', 'mdy'] as const) {
+    const full = parseCalendarDate(s, order);
+    if (full.ok) return endOfMonthISO(Number(full.iso.slice(0, 4)), Number(full.iso.slice(5, 7)));
+  }
   return '';
+}
+
+/**
+ * The expiry to store on a batch. Blank means the product doesn't expire. Text
+ * that can't be read is an error: storing it as "never expires" would keep the
+ * stock on sale for good and out of every expiry report.
+ */
+export function batchExpiry(input: string | null | undefined, product?: string): string {
+  if (!input?.trim()) return NO_EXPIRY_SENTINEL;
+  const iso = normalizeExpiry(input);
+  if (!iso) {
+    throw new ValidationError(
+      `Cannot read the expiry date "${input.trim()}"${product ? ` of "${product}"` : ''}. Use month/year, for example 06/27.`,
+      'expiry_date',
+    );
+  }
+  return iso;
 }
 
 /** End-of-month ISO date for a 1-based month. */

@@ -2,6 +2,7 @@ import type { BaseRepository } from './base.repository';
 import type { IProductRepository } from '../../types/repositories';
 import type { Product, ProductFilters, PaginatedResult, CreateProductInput, UpdateProductInput, BulkCreateProductInput } from '../../types/models';
 import { Money } from '../../common/money';
+import { batchExpiry, todayLocalISO } from '../../common/expiry';
 import { PAGINATION } from '../../common/constants';
 import { TODAY_SQL } from '../../common/expiry';
 
@@ -236,6 +237,9 @@ export class ProductRepository implements IProductRepository {
     await this.base.inTransaction(async () => {
       for (const item of items) {
         try {
+          // Checked before anything is written for this row.
+          const expiry = batchExpiry(item.expiry_date);
+
           // BUG 6 FIX: Case-insensitive category lookup
           let categoryId: number | null = null;
           if (item.category_name) {
@@ -325,42 +329,42 @@ export class ProductRepository implements IProductRepository {
           }
 
           // BUG 7 FIX: Only create batch when there's actual stock data
-          const hasBatchData = item.quantity_base > 0 && item.expiry_date && item.expiry_date.trim() !== '';
-
-          if (hasBatchData) {
+          if (item.quantity_base > 0) {
+            const costParent = Money.roundCost(item.cost_per_parent);
             // BUG 2 FIX: Ensure selling price is positive (markup fallback from settings)
             const sellParent = item.selling_price_parent > 0
-              ? item.selling_price_parent
-              : Money.markup(item.cost_per_parent, markupPct);
+              ? Money.round(item.selling_price_parent)
+              : Money.markup(costParent, markupPct);
 
             // Use existing product's CF for matched products (BUG 10 backend counterpart)
             const cf = existingProductId ? existingCf : (item.conversion_factor ?? 1);
             const costChild = item.cost_per_child && item.cost_per_child > 0
-              ? item.cost_per_child
-              : Money.divideToChild(item.cost_per_parent, cf);
+              ? Money.roundCost(item.cost_per_child)
+              : Money.costPerChild(costParent, cf);
             const sellChild = item.selling_price_child && item.selling_price_child > 0
-              ? item.selling_price_child
+              ? Money.round(item.selling_price_child)
               : Money.divideToChild(sellParent, cf);
+            const status = expiry <= todayLocalISO() ? 'quarantine' : 'active';
 
-            // BUG 9 FIX: Explicitly set status = 'active'
             const batchResult = await this.base.run(
               `INSERT INTO batches (product_id, batch_number, expiry_date, quantity_base,
                cost_per_parent, cost_per_child, cost_per_child_override,
                selling_price_parent, selling_price_child,
                selling_price_parent_override, selling_price_child_override, status, version)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 1)`,
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
               [
                 productId,
                 item.batch_number ?? null,
-                item.expiry_date,
+                expiry,
                 item.quantity_base,
-                item.cost_per_parent,
+                costParent,
                 costChild,
                 costChild,
                 sellParent,
                 sellChild,
                 sellParent,
                 sellChild,
+                status,
               ]
             );
 
@@ -378,7 +382,8 @@ export class ProductRepository implements IProductRepository {
                    selling_price_child_override = ?,
                    version = version + 1,
                    updated_at = datetime('now', 'localtime')
-                 WHERE product_id = ? AND id != ? AND status = 'active'`,
+                 WHERE product_id = ? AND id != ? AND status = 'active'
+                   AND price_manually_set_at IS NULL`,
                 [sellParent, sellChild, sellParent, sellChild, productId, newBatchId]
               );
             }

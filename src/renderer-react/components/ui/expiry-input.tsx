@@ -1,8 +1,7 @@
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Input } from '@/components/ui/input';
-import { formatExpiryMMYY, parseExpiryToISO } from '@/lib/utils';
-import { cn } from '@/lib/utils';
+import { cn, formatExpiryMMYY, normalizeExpiry } from '@/lib/utils';
 
 interface ExpiryInputProps {
   /** Stored ISO value (YYYY-MM-DD) or '' for no expiry. */
@@ -36,7 +35,7 @@ export function ExpiryInput({ value, onChange, id, disabled, className, placehol
     setText(raw);
 
     if (!raw.trim()) { onChange(''); return; }
-    const iso = parseExpiryToISO(raw);
+    const iso = normalizeExpiry(raw);
     if (iso) onChange(iso);   // only propagate a complete, valid value
   };
 

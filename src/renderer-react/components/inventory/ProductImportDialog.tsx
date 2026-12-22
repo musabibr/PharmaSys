@@ -33,6 +33,9 @@ import { cn } from '@/lib/utils';
 import {
   TEMPLATE_HEADERS, TEMPLATE_EXAMPLE_ROW, resolveImportRow,
 } from './productIeSchema';
+import { expiryFromCell } from '@/lib/spreadsheet';
+import { isCanonicalISODate } from '../../../core/common/dates';
+import { todayLocalISO } from '../../../core/common/expiry';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -93,57 +96,6 @@ type Step = 'options' | 'preview' | 'importing';
 // Validation helpers
 // ---------------------------------------------------------------------------
 
-function isValidDate(dateStr: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
-  const d = new Date(dateStr + 'T00:00:00');
-  return !isNaN(d.getTime());
-}
-
-function isPastDate(dateStr: string): boolean {
-  const d = new Date(dateStr + 'T00:00:00');
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return d < today;
-}
-
-const pad2 = (n: number) => String(n).padStart(2, '0');
-
-/**
- * Normalize a spreadsheet date value to YYYY-MM-DD. Handles JS Date objects,
- * Excel serial numbers, ISO strings, and common DD/MM/YYYY or M/D/YYYY inputs
- * (separators - . or /). Day-first is assumed when the first part is > 12.
- */
-function normalizeDate(val: unknown): string {
-  if (!val) return '';
-  if (val instanceof Date) {
-    return `${val.getFullYear()}-${pad2(val.getMonth() + 1)}-${pad2(val.getDate())}`;
-  }
-  const s = String(val).trim();
-  if (!s) return '';
-  // Excel serial number (date stored as a number).
-  if (/^\d{5}$/.test(s)) {
-    const d = new Date((Number(s) - 25569) * 86400 * 1000);
-    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-  }
-  // Already ISO (optionally with a time component).
-  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (iso) return `${iso[1]}-${pad2(Number(iso[2]))}-${pad2(Number(iso[3]))}`;
-  // D/M/Y or M/D/Y with - . or / separators.
-  const dmy = s.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})$/);
-  if (dmy) {
-    let [, a, b, y] = dmy;
-    let yr = Number(y);
-    if (yr < 100) yr += 2000;
-    let first = Number(a);
-    let second = Number(b);
-    // If the first field can't be a month, treat it as the day (day-first).
-    const day = first > 12 ? first : (second > 12 ? second : first);
-    const month = first > 12 ? second : (second > 12 ? first : second);
-    return `${yr}-${pad2(month)}-${pad2(day)}`;
-  }
-  return s;
-}
-
 function toStr(val: unknown): string {
   if (val == null) return '';
   return String(val).trim();
@@ -182,7 +134,7 @@ function mapRow(
   const convFactor         = toInt(cell.conversion_factor, 1);
   const minStock           = toInt(cell.min_stock_level, 0);
   const batchNumber        = toStr(cell.batch_number);
-  const expiryDate         = normalizeDate(cell.expiry_date);
+  const expiryDate         = expiryFromCell(cell.expiry_date);
   const quantity           = toNum(cell.quantity, 0);
   const quantitySmall      = toInt(cell.quantity_small, 0);
   const costPerParent      = toNum(cell.cost_per_parent, 0);
@@ -201,9 +153,9 @@ function mapRow(
   if (hasStock) {
     if (!expiryDate) {
       errors.push(t('Expiry date is required for stock'));
-    } else if (!isValidDate(expiryDate)) {
+    } else if (!isCanonicalISODate(expiryDate)) {
       errors.push(t('Invalid date format (use YYYY-MM-DD)'));
-    } else if (isPastDate(expiryDate)) {
+    } else if (expiryDate < todayLocalISO()) {
       errors.push(t('Expiry date is in the past'));
     }
     if (costPerParent <= 0) errors.push(t('Cost is required for stock'));

@@ -710,7 +710,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                                     cost_per_parent: parsed.costPerParent,
                                     selling_price_parent: parsed.sellPrice,
                                     selling_price_child: parsed.sellPriceChild || undefined,
-                                    expiry_date: parsed.expiryDate || new Date().toISOString().slice(0, 10),
+                                    expiry_date: parsed.expiryDate,
                                     batch_number: parsed.batchNumber || undefined,
                                     new_product: {
                                       name: parsed.name,

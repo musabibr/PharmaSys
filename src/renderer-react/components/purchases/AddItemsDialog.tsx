@@ -9,7 +9,7 @@ import { api, throwIfError } from '@/api';
 import { loadProducts } from '@/stores/products.store';
 import type { Product, Category } from '@/api/types';
 import { useSettingsStore } from '@/stores/settings.store';
-import { formatCurrency, parseCost, cn } from '@/lib/utils';
+import { formatCurrency, normalizeExpiry, parseCost, cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -89,18 +89,10 @@ function fuzzyMatch(itemName: string, productName: string): boolean {
   return a === b || b.includes(a) || a.includes(b);
 }
 
-function isValidDate(dateStr: string): boolean {
-  if (!/^\d{4}-\d{2}(-\d{2})?$/.test(dateStr)) return false;
-  const d = dateStr.length === 7
-    ? new Date(dateStr + '-01T00:00:00')
-    : new Date(dateStr + 'T00:00:00');
-  return !isNaN(d.getTime());
-}
-
 function getItemErrors(item: ImportItem, t: (k: string) => string): string[] {
   const errors: string[] = [];
   if (!item.name.trim()) errors.push(t('Name is required'));
-  if (item.expiryDate && !isValidDate(item.expiryDate)) errors.push(t('Invalid date format'));
+  if (item.expiryDate && !normalizeExpiry(item.expiryDate)) errors.push(t('Invalid date format'));
   if (item.quantity <= 0) errors.push(t('Quantity must be greater than 0'));
   if (item.costPerParent <= 0) errors.push(t('Cost must be greater than 0'));
   return errors;
@@ -721,7 +713,7 @@ export function AddItemsDialog({ purchaseId, purchaseNumber, open, onOpenChange,
                             type="text"
                             value={item.expiryDate}
                             onChange={e => updateItem(item._key, 'expiryDate', e.target.value)}
-                            className={`h-8 text-xs w-28 ${item.expiryDate && !isValidDate(item.expiryDate) ? 'ring-1 ring-destructive' : ''}`}
+                            className={`h-8 text-xs w-28 ${item.expiryDate && !normalizeExpiry(item.expiryDate) ? 'ring-1 ring-destructive' : ''}`}
                             placeholder="YYYY-MM-DD"
                           />
                         </TableCell>

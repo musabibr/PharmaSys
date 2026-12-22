@@ -16,7 +16,7 @@ import type {
 } from '../types/models';
 import { Validate } from '../common/validation';
 import { Money } from '../common/money';
-import { normalizeExpiry, NO_EXPIRY_SENTINEL, todayLocalISO } from '../common/expiry';
+import { batchExpiry, isNoExpiry, todayLocalISO } from '../common/expiry';
 import { NotFoundError, ValidationError, BusinessRuleError, InternalError } from '../types/errors';
 import { diffValues } from '../common/audit-diff';
 
@@ -992,7 +992,8 @@ export class PurchaseService {
         }
 
         const cf = product.conversion_factor || 1;
-        const batchId = await this._createBatch(item.product_id, cf, item);
+        const expiry = batchExpiry(item.expiry_date, product.name);
+        const batchId = await this._createBatch(item.product_id, cf, { ...item, expiry_date: expiry });
 
         // Propagate the new batch's selling price to all OTHER active batches of
         // this product. Without this, POS sells from the oldest-expiry batch first
@@ -1009,7 +1010,7 @@ export class PurchaseService {
           cost_per_parent: Money.roundCost(item.cost_per_parent),
           selling_price_parent: Money.round(item.selling_price_parent),
           line_total: lineTotal,
-          expiry_date: item.expiry_date,
+          expiry_date: isNoExpiry(expiry) ? null : expiry,
           batch_number: item.batch_number ?? null,
           conversion_factor_snapshot: cf,
         });
@@ -1080,7 +1081,8 @@ export class PurchaseService {
         }
 
         const cf = existingProduct ? (existingProduct.conversion_factor || 1) : (np.conversion_factor ?? 1);
-        const batchId = await this._createBatch(productId, cf, item);
+        const expiry = batchExpiry(item.expiry_date, np.name);
+        const batchId = await this._createBatch(productId, cf, { ...item, expiry_date: expiry });
 
         // For barcode-matched existing products, propagate the new selling price
         // to other active batches (same rationale as the existing-product path).
@@ -1097,7 +1099,7 @@ export class PurchaseService {
           cost_per_parent: Money.roundCost(item.cost_per_parent),
           selling_price_parent: Money.round(item.selling_price_parent),
           line_total: lineTotal,
-          expiry_date: item.expiry_date,
+          expiry_date: isNoExpiry(expiry) ? null : expiry,
           batch_number: item.batch_number ?? null,
           conversion_factor_snapshot: cf,
         });
@@ -1246,7 +1248,7 @@ export class PurchaseService {
   private async _createBatch(
     productId: number,
     conversionFactor: number,
-    item: { expiry_date: string; quantity: number; cost_per_parent: number;
+    item: { /** From batchExpiry(). */ expiry_date: string; quantity: number; cost_per_parent: number;
             selling_price_parent: number; selling_price_child?: number; batch_number?: string },
   ): Promise<number> {
     const costParent = Money.roundCost(item.cost_per_parent);
@@ -1262,13 +1264,7 @@ export class PurchaseService {
     // Bound the free-text batch number (length + trim); null when empty.
     const batchNumber = Validate.optionalString(item.batch_number, 'Batch number', 60);
 
-    // Expiry is optional: normalize to end-of-month ISO when provided, else use
-    // the no-expiry sentinel (batches.expiry_date is NOT NULL).
-    const expiryDate = item.expiry_date && item.expiry_date.trim()
-      ? (normalizeExpiry(item.expiry_date) || NO_EXPIRY_SENTINEL)
-      : NO_EXPIRY_SENTINEL;
-
-    Validate.dateString(expiryDate, 'Expiry date');
+    const expiryDate = item.expiry_date;
 
     // B7: importing an invoice for already-expired stock must not create a
     // silently active/sellable batch — the INSERT used to omit the status

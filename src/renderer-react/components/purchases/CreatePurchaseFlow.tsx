@@ -10,7 +10,7 @@ import { api, throwIfError } from '@/api';
 import { loadProducts } from '@/stores/products.store';
 import type { ExpensePaymentMethod, Product, Category, CreatePurchaseItemInput, PurchaseMatchContext } from '@/api/types';
 import { useSettingsStore } from '@/stores/settings.store';
-import { formatCurrency, formatCost, formatDate, formatQuantity, parseCost, cn } from '@/lib/utils';
+import { formatCurrency, formatCost, formatDate, formatQuantity, normalizeExpiry, parseCost, cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -161,15 +161,9 @@ function isValidDate(dateStr: string): boolean {
   return !isNaN(d.getTime());
 }
 
-/** Normalize dates to YYYY-MM-DD so SQLite date() comparisons work. */
-function normalizeExpiry(dateStr: string): string {
-  if (!dateStr) return '';
-  // DD/MM/YYYY → YYYY-MM-DD
-  const dmy = dateStr.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
-  // YYYY-MM → YYYY-MM-01
-  if (/^\d{4}-\d{2}$/.test(dateStr)) return dateStr + '-01';
-  return dateStr;
+/** An expiry as stored, or the text itself when it can't be read, so the line is flagged. */
+function readExpiry(text: string): string {
+  return normalizeExpiry(text) || text.trim();
 }
 
 function isoToDisplay(iso: string): string {
@@ -220,7 +214,7 @@ function getItemErrors(item: ImportItem, t: (k: string) => string): string[] {
   const errors: string[] = [];
   if (!item.name.trim()) errors.push(t('Name is required'));
   // Expiry is optional — price lists often don't include it
-  if (item.expiryDate && !isValidDate(item.expiryDate)) errors.push(t('Invalid date format'));
+  if (item.expiryDate && !normalizeExpiry(item.expiryDate)) errors.push(t('Invalid date format'));
   if (item.quantity <= 0) errors.push(t('Quantity must be greater than 0'));
   if (item.costPerParent <= 0) errors.push(t('Cost must be greater than 0'));
   return errors;
@@ -607,7 +601,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
         _key: `item-${row.row_number}-${Date.now()}`,
         name: row.name || '',
         genericName: row.generic_name || '',
-        expiryDate: normalizeExpiry(row.expiry_date || ''),
+        expiryDate: readExpiry(row.expiry_date || ''),
         parentUnit: row.parent_unit || 'Unit',
         childUnit: row.child_unit || '',
         convFactor: row.conversion_factor || 1,
@@ -689,7 +683,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
           _key: `item-${idx}-${Date.now()}`,
           name: item.product_name ?? '',
           genericName: item.generic_name ?? '',
-          expiryDate: normalizeExpiry(item.expiry_date ?? ''),
+          expiryDate: readExpiry(item.expiry_date ?? ''),
           parentUnit: item.parent_unit ?? 'Unit',
           childUnit: item.child_unit ?? '',
           convFactor: item.conversion_factor ?? 1,
@@ -1315,7 +1309,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
               generic_name: item.genericName || undefined,
               category_name: item.invoiceCategory || undefined,
               ...received,
-              expiry_date: normalizeExpiry(item.expiryDate),
+              expiry_date: readExpiry(item.expiryDate),
               batch_number: item.batchNumber || undefined,
               product_units: r && d && r.unitsChange
                 ? { parent_unit: r.units.parentUnit, child_unit: r.units.childUnit || null, conversion_factor: r.units.convFactor, rescale_stock: d.pick.rescale }
@@ -1335,7 +1329,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
               conversion_factor: units.convFactor || 1,
             },
             ...received,
-            expiry_date: normalizeExpiry(item.expiryDate),
+            expiry_date: readExpiry(item.expiryDate),
             batch_number: item.batchNumber || undefined,
           };
         });
@@ -1349,7 +1343,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
               cost_per_parent: item.costPerParent,
               selling_price_parent: item.sellPrice,
               selling_price_child: item.sellPriceChild || undefined,
-              expiry_date: normalizeExpiry(item.expiryDate),
+              expiry_date: readExpiry(item.expiryDate),
               batch_number: item.batchNumber || undefined,
             };
           } else {
@@ -1366,7 +1360,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
               cost_per_parent: item.costPerParent,
               selling_price_parent: item.sellPrice,
               selling_price_child: item.sellPriceChild || undefined,
-              expiry_date: normalizeExpiry(item.expiryDate),
+              expiry_date: readExpiry(item.expiryDate),
               batch_number: item.batchNumber || undefined,
             };
           }
@@ -1703,7 +1697,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
                             type="text"
                             value={item.expiryDate}
                             onChange={e => updateItem(item._key, 'expiryDate', e.target.value)}
-                            className={`h-8 text-xs w-28 ${item.expiryDate && !isValidDate(item.expiryDate) ? 'ring-1 ring-destructive' : ''}`}
+                            className={`h-8 text-xs w-28 ${item.expiryDate && !normalizeExpiry(item.expiryDate) ? 'ring-1 ring-destructive' : ''}`}
                             placeholder="YYYY-MM-DD"
                           />
                         </TableCell>
