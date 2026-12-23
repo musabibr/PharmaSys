@@ -202,7 +202,7 @@ export function CartPanel({ onCheckout, onHold, onRetrieveHeld, shiftOpen }: Car
               <Button
                 data-tour="pos-hold"
                 variant="outline"
-                className="flex-1"
+                className="flex-1 px-2"
                 disabled={isEmpty || !shiftOpen}
                 onClick={onHold}
               >
@@ -210,7 +210,7 @@ export function CartPanel({ onCheckout, onHold, onRetrieveHeld, shiftOpen }: Car
               </Button>
               <Button
                 variant="outline"
-                className="flex-1"
+                className="flex-1 px-2"
                 onClick={onRetrieveHeld}
               >
                 {t('Retrieve Held')}
