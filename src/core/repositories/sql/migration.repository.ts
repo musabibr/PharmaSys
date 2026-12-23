@@ -46,7 +46,6 @@ export class MigrationRepository {
     }
     await this._checkFreshInstall();
     await this._unlockAdminAccounts();
-    this.base.save();
 
     // Housekeeping — routine audit rows (logins, ...) older than a year
     await new AuditRepository(this.base).purgeOlderThan(365);
@@ -733,7 +732,6 @@ export class MigrationRepository {
     // Purchase orders (L4): orders to suppliers, received by invoices.
     await applyPurchaseOrderSchema(this.base);
 
-    this.base.save();
   }
 
   /** Populate usage_instructions on existing demo products (idempotent). */
@@ -815,7 +813,6 @@ export class MigrationRepository {
         await this.base.rawRun(`CREATE INDEX IF NOT EXISTS idx_inventory_adjustments_batch ON inventory_adjustments(batch_id);`);
         await this.base.rawRun('PRAGMA foreign_keys=on;');
         console.log('[Migration] Removed CHECK constraint from inventory_adjustments');
-        this.base.save();
       }
     } catch (err: any) {
       console.error('[Migration] Failed to migrate inventory_adjustments constraint:', err.message);
@@ -842,7 +839,6 @@ export class MigrationRepository {
           await this.base.rawRun(`RELEASE ${sp}`);
         } catch {}
       }
-      this.base.save();
     }
   }
 
@@ -862,7 +858,6 @@ export class MigrationRepository {
             SELECT COALESCE(p.conversion_factor, 1) FROM products p WHERE p.id = batches.product_id
           )
         `);
-        this.base.save();
       }
     }
 
@@ -879,13 +874,11 @@ export class MigrationRepository {
                  ELSE quantity * conversion_factor_snapshot END
         `);
       } catch {}
-      this.base.save();
     }
 
     // Legacy quantity column on fresh installs
     try { await this.base.rawRun('SELECT quantity FROM transaction_items LIMIT 0'); } catch {
       await this.base.rawRun('ALTER TABLE transaction_items ADD COLUMN quantity INTEGER NOT NULL DEFAULT 0');
-      this.base.save();
     }
   }
 
@@ -896,7 +889,6 @@ export class MigrationRepository {
         UPDATE transactions SET cash_tendered =
           CASE WHEN payment_method = 'cash' THEN total_amount ELSE 0 END
       `);
-      this.base.save();
     }
   }
 
@@ -925,7 +917,6 @@ export class MigrationRepository {
         UPDATE transactions SET cash_tendered = total_amount
         WHERE transaction_type = 'sale' AND payment_method = 'cash' AND cash_tendered > total_amount
       `);
-      this.base.save();
       console.log('[Migration] Added cash_received and clamped historical cash_tendered to total_amount');
     }
   }
@@ -939,7 +930,6 @@ export class MigrationRepository {
         await this.base.rawRun(
           "UPDATE transactions SET payment_method = 'bank_transfer' WHERE payment_method IN ('card', 'mobile', 'credit')"
         );
-        this.base.save();
       }
     } catch {}
   }
@@ -951,7 +941,6 @@ export class MigrationRepository {
         UPDATE cash_drops SET user_id = (SELECT user_id FROM shifts WHERE shifts.id = cash_drops.shift_id)
       `);
       await this.base.rawRun('UPDATE cash_drops SET user_id = 1 WHERE user_id IS NULL');
-      this.base.save();
     }
   }
 
@@ -959,7 +948,6 @@ export class MigrationRepository {
     try { await this.base.rawRun('SELECT status FROM batches LIMIT 0'); } catch {
       await this.base.rawRun("ALTER TABLE batches ADD COLUMN status TEXT DEFAULT 'active'");
       await this.base.rawRun("UPDATE batches SET status = 'sold_out' WHERE quantity_base = 0");
-      this.base.save();
     }
   }
 
@@ -2110,7 +2098,6 @@ export class MigrationRepository {
       }
     }
 
-    this.base.save();
     console.log(`[Demo] Seeded ${saleSeq} sales, ${rtnSeq} returns across ${day} working days`);
     console.log(`[Demo] Includes: voids, damage reports, held sales, varied expenses, cash drops`);
     console.log(`[Demo] Includes: ${supplierData.length} suppliers, ${purSeq} purchases (full + installments)`);

@@ -395,7 +395,6 @@ export class ProductRepository implements IProductRepository {
       }
     });
 
-    this.base.save();
     return results;
   }
 }

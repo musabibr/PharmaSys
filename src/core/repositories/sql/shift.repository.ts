@@ -82,7 +82,6 @@ export class ShiftRepository implements IShiftRepository {
       `UPDATE shifts SET opening_amount = ? WHERE id = ?`,
       [newAmount, id]
     );
-    this.base.save();
   }
 
   async close(id: number, data: {

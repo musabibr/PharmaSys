@@ -301,10 +301,9 @@ export function createMockBaseRepo() {
     runImmediate: jest.fn().mockResolvedValue(runResult()),
     rawRun: jest.fn().mockResolvedValue(undefined),
     exec: jest.fn().mockResolvedValue(undefined),
-    save: jest.fn(),
     db: { run: jest.fn(), exec: jest.fn().mockReturnValue([]) },
     inTransaction: jest.fn().mockImplementation(async (fn: () => Promise<any>) => fn()),
-    runAfterCommit: jest.fn().mockImplementation((cb: () => void | Promise<void>) => cb()),
+    atCommit: jest.fn().mockImplementation((cb: () => void | Promise<void>) => cb()),
   };
 }
 

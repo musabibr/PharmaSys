@@ -1,180 +1,156 @@
 /**
- * BaseRepository transaction-concurrency tests (audit F1/F2).
- *
- * These exercise pure control flow (the serial queue + AsyncLocalStorage
- * re-entrancy tracking), not real SQL — better-sqlite3 is mocked out
- * entirely so this can run under plain Node/Jest (the real native binding
- * is built for Electron's ABI and can't load here; see
- * tests/helpers/test-db.ts and jest.config.js).
+ * Transactions run one at a time, all or nothing, and no write ever ends up in
+ * someone else's. On a real SQLite database (see helpers/better-sqlite3-node.ts).
  */
-
-// A minimal fake standing in for better-sqlite3's Database. It doesn't
-// interpret SQL at all — every call is just recorded in `calls` so tests can
-// assert ordering.
-class FakeStatement {
-  constructor(private readonly db: FakeDatabase, private readonly sql: string) {}
-  run(...params: unknown[]) {
-    this.db.calls.push({ type: 'run', sql: this.sql, params });
-    return { lastInsertRowid: 1, changes: 1 };
-  }
-  get(..._params: unknown[]) { return undefined; }
-  all(..._params: unknown[]) { return []; }
-}
-
-class FakeDatabase {
-  calls: Array<{ type: string; sql: string; params?: unknown[] }> = [];
-  prepare(sql: string) { return new FakeStatement(this, sql); }
-  exec(sql: string) { this.calls.push({ type: 'exec', sql }); }
-  pragma(_s: string) { /* no-op */ }
-  close() { /* no-op */ }
-}
-
-jest.mock('better-sqlite3', () => {
-  return jest.fn().mockImplementation(() => new FakeDatabase());
-});
-
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { BaseRepository } from '@core/repositories/sql/base.repository';
 
-function createRepo(): BaseRepository {
-  return new BaseRepository(':memory:');
-}
+let base: BaseRepository;
+let dir: string;
 
-describe('BaseRepository transaction concurrency', () => {
-  it('runs sequential inTransaction calls one after another, never interleaved', async () => {
-    const repo = createRepo();
+beforeEach(async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'base-repository-'));
+  base = new BaseRepository(path.join(dir, 'test.db'));
+  await base.exec('CREATE TABLE t (who TEXT PRIMARY KEY)');
+});
+afterEach(() => {
+  jest.restoreAllMocks();
+  base.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const write = (who: string) => base.run('INSERT INTO t VALUES (?)', [who]);
+const rows = async (from = base) => (await from.getAll<{ who: string }>('SELECT who FROM t ORDER BY rowid')).map((r) => r.who);
+const tick = () => new Promise((resolve) => { setImmediate(resolve); });
+const fail = () => { throw new Error('no'); };
+
+describe('inTransaction', () => {
+  it('runs transactions one after another, never interleaved', async () => {
     const order: string[] = [];
-
-    const t1 = repo.inTransaction(async () => {
-      order.push('t1-start');
-      await new Promise((r) => setTimeout(r, 20));
-      order.push('t1-end');
-      return 1;
+    const slow = (name: string) => base.inTransaction(async () => {
+      order.push(`${name} starts`);
+      await tick();
+      order.push(`${name} ends`);
+      return name;
     });
-    const t2 = repo.inTransaction(async () => {
-      order.push('t2-start');
-      await new Promise((r) => setTimeout(r, 5));
-      order.push('t2-end');
-      return 2;
-    });
-
-    const [r1, r2] = await Promise.all([t1, t2]);
-    expect(r1).toBe(1);
-    expect(r2).toBe(2);
-    expect(order).toEqual(['t1-start', 't1-end', 't2-start', 't2-end']);
+    expect(await Promise.all([slow('a'), slow('b')])).toEqual(['a', 'b']);
+    expect(order).toEqual(['a starts', 'a ends', 'b starts', 'b ends']);
   });
 
-  it('does not deadlock on a nested inTransaction call — joins the outer transaction (F2)', async () => {
-    const repo = createRepo();
-    const order: string[] = [];
-
-    const outer = repo.inTransaction(async () => {
-      order.push('outer-start');
-      const innerResult = await repo.inTransaction(async () => {
-        order.push('inner');
-        return 'inner-result';
-      });
-      order.push('outer-end');
-      return innerResult;
-    });
-
-    // Previously this would hang forever — race against a short timeout so a
-    // regression fails fast instead of hanging the whole suite. Clear the
-    // timer either way so it doesn't keep the process alive after the test.
-    let timeoutHandle!: ReturnType<typeof setTimeout>;
-    const timeout = new Promise((_, reject) => {
-      timeoutHandle = setTimeout(() => reject(new Error('deadlock timeout')), 2000);
-    });
-    const result = await Promise.race([outer, timeout]);
-    clearTimeout(timeoutHandle);
-
-    expect(result).toBe('inner-result');
-    expect(order).toEqual(['outer-start', 'inner', 'outer-end']);
+  it('makes a nested call part of the outer transaction', async () => {
+    await expect(base.inTransaction(async () => {
+      await write('outer');
+      await base.inTransaction(() => write('nested'));
+      fail();
+    })).rejects.toThrow('no');
+    expect(await rows()).toEqual([]);
   });
 
-  it('a write from inside the transaction executes immediately, without waiting on itself', async () => {
-    const repo = createRepo();
-    const result = await repo.inTransaction(async () => {
-      return await repo.run('INSERT INTO x VALUES (1)');
-    });
-    expect(result.changes).toBe(1);
+  it('keeps a write from elsewhere out of an open transaction', async () => {
+    const open = base.inTransaction(async () => { await write('mine'); await tick(); await tick(); fail(); });
+    await tick();
+    const other = write('other');
+    await expect(open).rejects.toThrow('no');
+    await other;
+    expect(await rows()).toEqual(['other']);
   });
 
-  it('a foreign write waits for the open transaction to finish instead of joining it (F1)', async () => {
-    const repo = createRepo();
-    const order: string[] = [];
-    let releaseTx!: () => void;
-    const holdOpen = new Promise<void>((resolve) => { releaseTx = resolve; });
+  it('keeps it out of the transactions that are waiting, too', async () => {
+    const first = base.inTransaction(async () => { await tick(); await tick(); });
+    await tick();
+    const other = write('other'); // waits for the first
+    const second = base.inTransaction(async () => { await tick(); await tick(); fail(); });
+    await first;
+    await expect(second).rejects.toThrow('no');
+    await other;
+    expect(await rows()).toEqual(['other']);
+  });
 
-    const txPromise = repo.inTransaction(async () => {
-      order.push('tx-start');
-      await holdOpen;
-      order.push('tx-end');
-      return 'tx-result';
+  it('does not count work that outlived its transaction as part of the next one', async () => {
+    let late!: Promise<unknown>;
+    await base.inTransaction(async () => {
+      late = tick().then(tick).then(async () => { await write('late'); await base.inTransaction(() => write('later')); });
     });
+    await expect(base.inTransaction(async () => { for (let i = 0; i < 5; i++) await tick(); fail(); })).rejects.toThrow('no');
+    await late;
+    expect(await rows()).toEqual(['late', 'later']);
+  });
 
-    // Let inTransaction actually acquire the queue and call BEGIN.
-    await new Promise((r) => setImmediate(r));
-    expect(order).toEqual(['tx-start']);
+  it('goes on working after a transaction that could not even start', async () => {
+    base.db.exec('BEGIN');
+    await expect(base.inTransaction(() => write('a'))).rejects.toThrow(/transaction/);
+    base.db.exec('ROLLBACK');
+    await write('b');
+    await base.inTransaction(() => write('c'));
+    expect(await rows()).toEqual(['b', 'c']);
+  });
 
-    const foreignWrite = repo.run('INSERT INTO y VALUES (1)').then(() => {
-      order.push('foreign-write');
+  it('reports the real error if SQLite has already rolled back by itself, as it does when the disk is full', async () => {
+    await expect(base.inTransaction(async () => {
+      await write('a');
+      base.atCommit(() => write('log of a').then(() => undefined));
+      base.db.exec('ROLLBACK');
+      throw new Error('disk full');
+    })).rejects.toThrow(/^disk full$/);
+    await base.inTransaction(() => write('b'));
+    expect(await rows()).toEqual(['b']);
+  });
+
+  it('never leaves a transaction open: later writes would silently be part of it', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const exec = base.db.exec.bind(base.db);
+    jest.spyOn(base.db, 'exec').mockImplementation((sql: string) => {
+      if (sql === 'ROLLBACK') throw new Error('disk I/O error');
+      return exec(sql) as never;
     });
+    await expect(base.inTransaction(async () => { await write('a'); fail(); })).rejects.toThrow('no');
+    await write('b');
+    const elsewhere = new BaseRepository(path.join(dir, 'test.db'));
+    expect(await rows(elsewhere)).toEqual(['b']);
+    elsewhere.close();
+  });
 
-    // The foreign write must not have run yet — the transaction is still open.
-    await new Promise((r) => setImmediate(r));
-    expect(order).toEqual(['tx-start']);
-
-    releaseTx();
-    await Promise.all([txPromise, foreignWrite]);
-
-    expect(order).toEqual(['tx-start', 'tx-end', 'foreign-write']);
+  it('is on the disk once it returns, even if the power goes out', () => {
+    expect(base.db.pragma('journal_mode', { simple: true })).toBe('wal');
+    expect(base.db.pragma('synchronous', { simple: true })).toBe(2); // FULL
   });
 });
 
-describe('BaseRepository.runAfterCommit (F3)', () => {
-  it('runs immediately when no transaction is open', () => {
-    const repo = createRepo();
-    const calls: string[] = [];
-    repo.runAfterCommit(() => { calls.push('ran'); });
-    expect(calls).toEqual(['ran']);
-  });
-
-  it('defers the callback until the transaction commits, after the transaction\'s own writes', async () => {
-    const repo = createRepo();
-    const order: string[] = [];
-
-    await repo.inTransaction(async () => {
-      order.push('tx-write-1');
-      repo.runAfterCommit(() => { order.push('deferred'); });
-      order.push('tx-write-2');
+describe('atCommit', () => {
+  it('is the last thing in the same commit', async () => {
+    await base.inTransaction(async () => {
+      base.atCommit(async () => { expect(base.db.inTransaction).toBe(true); await write('log 1'); });
+      base.atCommit(async () => { await write('log 2'); });
+      await tick();
+      await write('work');
     });
-
-    // The deferred callback must run after both of the transaction's own
-    // writes, i.e. after COMMIT — never spliced in between them.
-    expect(order).toEqual(['tx-write-1', 'tx-write-2', 'deferred']);
+    expect(await rows()).toEqual(['work', 'log 1', 'log 2']);
   });
 
-  it('discards the callback if the transaction rolls back — it never runs', async () => {
-    const repo = createRepo();
-    const calls: string[] = [];
-
-    await expect(repo.inTransaction(async () => {
-      repo.runAfterCommit(() => { calls.push('should not run'); });
-      throw new Error('boom');
-    })).rejects.toThrow('boom');
-
-    expect(calls).toEqual([]);
+  it('runs at once if no transaction is open', () => {
+    const ran = jest.fn();
+    base.atCommit(ran);
+    expect(ran).toHaveBeenCalled();
   });
 
-  it('flushes all queued callbacks in order, even when several are queued', async () => {
-    const repo = createRepo();
-    const order: string[] = [];
+  it('never runs if the transaction fails', async () => {
+    const ran = jest.fn();
+    await expect(base.inTransaction(async () => { base.atCommit(ran); fail(); })).rejects.toThrow('no');
+    await base.inTransaction(() => write('b'));
+    expect(ran).not.toHaveBeenCalled();
+  });
 
-    await repo.inTransaction(async () => {
-      repo.runAfterCommit(() => { order.push('first'); });
-      repo.runAfterCommit(() => { order.push('second'); });
+  it('cannot undo the work by failing', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    await base.inTransaction(async () => {
+      base.atCommit(fail);
+      base.atCommit(async () => { await write('work'); }); // a duplicate
+      base.atCommit(async () => { await write('log'); });
+      await write('work');
     });
-
-    expect(order).toEqual(['first', 'second']);
+    expect(await rows()).toEqual(['work', 'log']);
+    expect(error).toHaveBeenCalledTimes(2);
   });
 });

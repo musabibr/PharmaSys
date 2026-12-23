@@ -24,7 +24,6 @@ export class AuthRepository implements IAuthRepository {
       'UPDATE users SET failed_login_attempts = ? WHERE id = ?',
       [newCount, userId]
     );
-    this.base.save();
   }
 
   async lockAccount(userId: number, lockedUntil: string, attempts: number): Promise<void> {
@@ -32,7 +31,6 @@ export class AuthRepository implements IAuthRepository {
       `UPDATE users SET locked_until = ?, failed_login_attempts = ? WHERE id = ?`,
       [lockedUntil, attempts, userId]
     );
-    this.base.save();
   }
 
   async resetFailedAttempts(userId: number): Promise<void> {
@@ -41,7 +39,6 @@ export class AuthRepository implements IAuthRepository {
        updated_at = datetime('now', 'localtime') WHERE id = ?`,
       [userId]
     );
-    this.base.save();
   }
 
   async updatePassword(userId: number, hash: string, mustChange = false): Promise<void> {
@@ -50,7 +47,6 @@ export class AuthRepository implements IAuthRepository {
        updated_at = datetime('now', 'localtime') WHERE id = ?`,
       [hash, mustChange ? 1 : 0, userId]
     );
-    this.base.save();
   }
 
   async isFirstLaunch(): Promise<boolean> {
@@ -87,7 +83,6 @@ export class AuthRepository implements IAuthRepository {
        security_answer_locked_until = ? WHERE id = ?`,
       [attempts, lockedUntil, userId]
     );
-    this.base.save();
   }
 
   async setSecurityQuestion(userId: number, question: string, answerHash: string): Promise<void> {
@@ -97,7 +92,6 @@ export class AuthRepository implements IAuthRepository {
        updated_at = datetime('now', 'localtime') WHERE id = ?`,
       [question, answerHash, userId]
     );
-    this.base.save();
   }
 
   async clearSecurityAnswerLock(userId: number): Promise<void> {
@@ -106,7 +100,6 @@ export class AuthRepository implements IAuthRepository {
        security_answer_failed_attempts = 0 WHERE id = ?`,
       [userId]
     );
-    this.base.save();
   }
 
   async unlockAccount(userId: number): Promise<void> {
@@ -115,6 +108,5 @@ export class AuthRepository implements IAuthRepository {
        updated_at = datetime('now', 'localtime') WHERE id = ?`,
       [userId]
     );
-    this.base.save();
   }
 }

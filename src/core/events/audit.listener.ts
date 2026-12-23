@@ -3,18 +3,10 @@
  * and auto-writes audit log entries. This replaces the 40+ manual
  * logAudit() calls scattered throughout the original database.js.
  *
- * Since auditRepo.log() is async, we fire-and-forget with .catch()
- * to avoid blocking the service layer.
- *
- * Mutating events are frequently emitted from inside a service's
- * inTransaction() callback — synchronously firing the audit write right
- * there would race the transaction's own remaining writes for COMMIT
- * (whether the audit row lands inside or outside the BEGIN is
- * non-deterministic), and if the transaction later rolls back, an audit row
- * describing it can still have already been written (audit finding F3).
- * When `base` is supplied, the write is deferred via runAfterCommit() —
- * queued while a transaction is open, flushed once it commits, discarded if
- * it rolls back — instead of racing it.
+ * Services usually emit inside a transaction. With `base` the entry is then
+ * written as the last step of that transaction (atCommit): what happened and
+ * the record of it are saved together, and neither is if it fails. An entry
+ * that can't be written is reported and never holds up the work itself.
  */
 
 import type { EventBus } from './event-bus';
@@ -32,25 +24,22 @@ export class AuditListener {
   }
 
   private _logSafe(fn: () => Promise<void>, eventType: string): void {
-    const write = () => {
-      fn().then(() => {
+    const write = async () => {
+      try {
+        await fn();
         this._failureCount = 0;
-      }).catch((error) => {
+      } catch (error) {
         this._failureCount++;
-        const err = error instanceof Error ? error : new Error(String(error));
         console.error('[AuditListener] Failed to log event', {
           type: eventType,
           failure: this._failureCount,
-          reason: err.message,
+          reason: error instanceof Error ? error.message : String(error),
         });
-      });
+      }
     };
 
-    if (this.base) {
-      this.base.runAfterCommit(write);
-    } else {
-      write();
-    }
+    if (this.base) this.base.atCommit(write);
+    else void write();
   }
 
   private _subscribe(): void {

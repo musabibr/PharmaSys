@@ -72,6 +72,8 @@ export default class Database {
 
   pragma(source: string, options: { simple?: boolean } = {}): unknown {
     const rows = this.db.prepare(`PRAGMA ${source}`).all() as Array<Record<string, unknown>>;
+    // better-sqlite3 is compiled with SQLITE_DEFAULT_WAL_SYNCHRONOUS=1 (NORMAL).
+    if (/^journal_mode\s*=\s*wal$/i.test(source)) this.db.exec('PRAGMA synchronous = NORMAL');
     if (!options.simple) return rows;
     return rows.length > 0 ? Object.values(rows[0])[0] : undefined;
   }
