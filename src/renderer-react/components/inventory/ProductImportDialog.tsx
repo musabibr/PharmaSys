@@ -34,6 +34,7 @@ import {
 } from './productIeSchema';
 import { expiryFromCell, readSheet, saveSheet } from '@/lib/spreadsheet';
 import { isCanonicalISODate, todayLocalISO } from '../../../core/common/dates';
+import { lineTotal } from '../../../core/common/purchase-lines';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -464,7 +465,7 @@ export function ProductImportDialog({ open, onOpenChange, onImported }: ProductI
     if (purchaseItems.length > 0) {
       if (assignPurchaseId === 'new') {
         // Create a new invoice with all purchase items
-        const total = purchaseItems.reduce((s, it) => s + it.cost_per_parent * it.quantity, 0);
+        const total = purchaseItems.reduce((s, it) => s + lineTotal(it.quantity, it.cost_per_parent), 0);
         try {
           await api.purchases.create({
             purchase_date:     newInvDate,
