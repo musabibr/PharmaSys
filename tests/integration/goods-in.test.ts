@@ -62,3 +62,53 @@ it('a line without quantity or cost is refused with a message that names the pro
   await expect(invoice(good, { product_id: product.id, quantity: 0 })).rejects.toThrow('Item quantity must be greater than 0 for "Panadol"');
   await expect(invoice(good, { product_id: product.id, cost_per_parent: 0 })).rejects.toThrow('Item cost must be greater than 0 for "Panadol"');
 });
+
+describe('a selling price corrected on the invoice', () => {
+  async function delivered(line: Partial<CreatePurchaseItemInput> = {}) {
+    const { product, batch } = await productInStock();
+    const { id } = await invoice({ product_id: product.id, selling_price_parent: 1800, ...line });
+    const [item] = (await ctx.services.purchase.getById(id)).items!;
+    return { product, batch, item };
+  }
+
+  it('reaches the till, which sells the older stock first', async () => {
+    const { product, item } = await delivered();
+    expect(await prices(product.id)).toEqual([[1800, 600], [1800, 600]]);
+    await ctx.services.purchase.updatePurchaseItem(item.id, { selling_price_parent: 2100 }, ADMIN);
+    expect(await prices(product.id)).toEqual([[2100, 700], [2100, 700]]);
+  });
+
+  it('stays with its own batch once there is a newer delivery', async () => {
+    const { product, item } = await delivered();
+    await invoice({ product_id: product.id, selling_price_parent: 2400 });
+    await ctx.services.purchase.updatePurchaseItem(item.id, { selling_price_parent: 2100 }, ADMIN);
+    expect(await prices(product.id)).toEqual([[2400, 800], [2100, 700], [2400, 800]]);
+  });
+
+  it('cannot be emptied', async () => {
+    const { product, item } = await delivered();
+    await expect(ctx.services.purchase.updatePurchaseItem(item.id, { selling_price_parent: 0 }, ADMIN)).rejects.toThrow('Selling price must be a positive number');
+    expect(await prices(product.id)).toEqual([[1800, 600], [1800, 600]]);
+  });
+
+  it('is refused when the pack has another size by now, because the line still counts in the old one', async () => {
+    const { product, item } = await delivered();
+    await ctx.services.product.update(product.id, { conversion_factor: 10 }, ADMIN);
+    const before = await prices(product.id);
+    expect(before).toEqual([[6000, 600], [6000, 600]]);
+    for (const change of [{ selling_price_parent: 2100 }, { cost_per_parent: 1200 }]) {
+      await expect(ctx.services.purchase.updatePurchaseItem(item.id, change, ADMIN)).rejects.toMatchObject({
+        message: 'The pack size of "Panadol" has changed since this delivery. Change the price or cost on the batch instead.', statusCode: 422,
+      });
+    }
+    expect(await prices(product.id)).toEqual(before);
+  });
+
+  it('changes the cost of its own batch only', async () => {
+    const { product, item } = await delivered();
+    await ctx.services.purchase.updatePurchaseItem(item.id, { cost_per_parent: 1200 }, ADMIN);
+    const batches = (await ctx.services.batch.getByProduct(product.id)).sort((a, b) => a.id - b.id);
+    expect(batches.map((b) => [b.cost_per_parent, b.cost_per_child_override])).toEqual([[1000, 333.333], [1200, 400]]);
+    expect(await prices(product.id)).toEqual([[1800, 600], [1800, 600]]);
+  });
+});

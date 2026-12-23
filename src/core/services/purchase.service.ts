@@ -1235,30 +1235,24 @@ export class PurchaseService {
     const item = await this.purchaseRepo.getItemById(itemId);
     if (!item) throw new NotFoundError('PurchaseItem', itemId);
 
-    const updateData: Record<string, unknown> = {};
+    const updateData: { quantity_received?: number; cost_per_parent?: number; selling_price_parent?: number; line_total?: number } = {};
     if (data.quantity_received !== undefined) updateData.quantity_received = Validate.positiveInteger(data.quantity_received, 'Quantity');
     if (data.cost_per_parent !== undefined && data.cost_per_parent !== item.cost_per_parent) {
-      if (item.batch_id) {
-        const batchInfo = await this.base.getOne<{ txn_count: number; adj_count: number }>(
-          `SELECT
-             (SELECT COUNT(*) FROM transaction_items WHERE batch_id = ?) as txn_count,
-             (SELECT COUNT(*) FROM inventory_adjustments WHERE batch_id = ?) as adj_count
-           FROM batches WHERE id = ?`,
-          [item.batch_id, item.batch_id, item.batch_id]
-        );
-        if (batchInfo && (batchInfo.txn_count > 0 || batchInfo.adj_count > 0)) {
-          throw new BusinessRuleError('Cannot edit cost of a purchase item whose batch has transaction or adjustment history');
-        }
+      const history = item.batch_id ? await this.batches.getBatchDeleteInfo(item.batch_id) : undefined;
+      if (history && (history.txn_count > 0 || history.adj_count > 0)) {
+        throw new BusinessRuleError('Cannot edit cost of a purchase item whose batch has transaction or adjustment history');
       }
       updateData.cost_per_parent = Money.roundCost(Validate.positiveNumber(data.cost_per_parent, 'Cost'));
     }
-    if (data.selling_price_parent !== undefined) updateData.selling_price_parent = Money.round(data.selling_price_parent);
+    if (data.selling_price_parent !== undefined && data.selling_price_parent !== item.selling_price_parent) {
+      updateData.selling_price_parent = Money.round(Validate.positiveNumber(data.selling_price_parent, 'Selling price'));
+    }
 
     // Recalculate line_total
-    const qty = (updateData.quantity_received ?? item.quantity_received) as number;
-    const cost = (updateData.cost_per_parent ?? item.cost_per_parent) as number;
-    const oldLineTotal = item.line_total ?? Money.round(item.quantity_received * item.cost_per_parent);
-    const newLineTotal = Money.round(qty * cost);
+    const qty = updateData.quantity_received ?? item.quantity_received;
+    const cost = updateData.cost_per_parent ?? item.cost_per_parent;
+    const oldLineTotal = item.line_total ?? lineTotal(item.quantity_received, item.cost_per_parent);
+    const newLineTotal = lineTotal(qty, cost);
     updateData.line_total = newLineTotal;
 
     // Wrap all writes (item, batch, purchase totals) in a single transaction so a
@@ -1266,66 +1260,27 @@ export class PurchaseService {
     await this.base.inTransaction(async () => {
       await this.purchaseRepo.updateItem(itemId, updateData);
 
-      // Update associated batch if it exists
-      // BUG 3 FIX: Update _override fields (POS uses override > 0 ? override : base)
       if (item.batch_id) {
-        const product = await this.productRepo.getById(item.product_id);
-        const cf = product?.conversion_factor ?? 1;
-        const sets: string[] = [];
-        const params: unknown[] = [];
-        if (updateData.cost_per_parent !== undefined) {
-          sets.push('cost_per_parent = ?');
-          params.push(updateData.cost_per_parent);
-          // Recalculate child cost from parent cost using CF
-          if (cf > 1) {
-            const childCost = Money.costPerChild(updateData.cost_per_parent as number, cf);
-            sets.push('cost_per_child = ?', 'cost_per_child_override = ?');
-            params.push(childCost, childCost);
-          }
+        const batch = await this.batches.getById(item.batch_id);
+        // The pack size is the one the line was received in, as in the stock ledger.
+        const packSize = item.conversion_factor_snapshot || 1;
+        if (packSize !== (batch.conversion_factor || 1) && (updateData.cost_per_parent !== undefined || updateData.selling_price_parent !== undefined)) {
+          throw new BusinessRuleError(`The pack size of "${item.product_name}" has changed since this delivery. Change the price or cost on the batch instead.`);
         }
-        if (data.selling_price_parent !== undefined) {
-          sets.push('selling_price_parent = ?', 'selling_price_parent_override = ?');
-          params.push(updateData.selling_price_parent, updateData.selling_price_parent);
-          // Recalculate child selling price from parent price using CF
-          if (cf > 1) {
-            const childSell = Money.divideToChild(updateData.selling_price_parent as number, cf);
-            sets.push('selling_price_child = ?', 'selling_price_child_override = ?');
-            params.push(childSell, childSell);
-          }
-        }
-        if (data.quantity_received !== undefined) {
-          // INTEGRITY FIX: apply the DELTA in base units, never reset to qty*cf — resetting
-          // would wipe out units already sold/adjusted from this batch and inflate stock
-          // (system shows more than actual). Re-derive status from the resulting quantity.
-          // The pack size is the one the line was received in, as in the stock ledger.
-          const packSize = item.conversion_factor_snapshot || 1;
-          const received = Math.round(item.quantity_received * packSize);
-          const deltaBase = Math.round(qty * packSize) - received;
-          if (deltaBase !== 0) {
-            const b = await this.base.getOne<{ quantity_base: number; status: string }>(
-              'SELECT quantity_base, status FROM batches WHERE id = ?', [item.batch_id]
-            );
-            if (b) {
-              const newQty = b.quantity_base + deltaBase;
-              if (newQty < 0) {
-                const gone = Math.ceil((received - b.quantity_base) / packSize);
-                throw new BusinessRuleError(
-                  `${gone} of "${item.product_name}" on this invoice are already sold or removed from stock, so the quantity cannot be lower than that.`
-                );
-              }
-              const newStatus = newQty === 0 ? 'sold_out'
-                : (b.status === 'sold_out' ? 'active' : b.status);
-              sets.push('quantity_base = ?', 'status = ?');
-              params.push(newQty, newStatus);
-            }
-          }
-        }
-        if (sets.length > 0) {
-          await this.base.run(
-            `UPDATE batches SET ${sets.join(', ')}, version = version + 1, updated_at = datetime('now', 'localtime') WHERE id = ?`,
-            [...params, item.batch_id]
+        // Only the difference, so what was sold or adjusted since stays gone.
+        const received = Math.round(item.quantity_received * packSize);
+        const quantityChange = Math.round(qty * packSize) - received;
+        if (batch.quantity_base + quantityChange < 0) {
+          const gone = Math.ceil((received - batch.quantity_base) / packSize);
+          throw new BusinessRuleError(
+            `${gone} of "${item.product_name}" on this invoice are already sold or removed from stock, so the quantity cannot be lower than that.`
           );
         }
+        await this.batches.correctReceived(item.batch_id, {
+          quantityChange,
+          cost_per_parent: updateData.cost_per_parent,
+          selling_price_parent: updateData.selling_price_parent,
+        }, userId);
       }
 
       // BUG 6 FIX: Use delta to preserve pending item cost in total

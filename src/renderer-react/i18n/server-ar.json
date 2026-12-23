@@ -204,6 +204,7 @@
   "Cannot change the amount or due date of a paid payment. Unmark it as paid first.": "لا يمكن تغيير مبلغ دفعة مسددة أو تاريخها. ألغِ علامة السداد أولاً.",
   "Cannot delete a paid payment. Unmark it as paid first to preserve the record of the money transfer.": "لا يمكن حذف دفعة مسددة. ألغِ علامة السداد أولاً حتى يبقى سجل التحويل.",
   "Payment is already unpaid": "الدفعة المالية غير مسددة أصلاً",
+  "The pack size of \"{{1}}\" has changed since this delivery. Change the price or cost on the batch instead.": "تغيّر معامل التحويل للصنف «{{1}}» بعد هذا الاستلام. غيّر السعر أو التكلفة في الدفعة نفسها.",
   "Cannot edit cost of a purchase item whose batch has transaction or adjustment history": "لا يمكن تعديل تكلفة صنف بيع من دفعته أو سُوّيت كميتها",
   "{{1}} of \"{{2}}\" on this invoice are already sold or removed from stock, so the quantity cannot be lower than that.": "بيع أو أُخرج من المخزون {{1}} من «{{2}}» في هذه الفاتورة، لذلك لا يمكن أن تقل الكمية عن ذلك.",
   "raw_data is required": "بيانات الصنف غير مكتملة",

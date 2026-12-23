@@ -132,6 +132,33 @@ export class BatchService {
     return batch;
   }
 
+  /**
+   * An invoice line was corrected, and with it the batch it brought in. A new
+   * price also goes to the rest of the stock while this is the latest delivery,
+   * as if it had been entered like that. Part of the caller's transaction.
+   */
+  async correctReceived(
+    id: number,
+    change: { quantityChange?: number; cost_per_parent?: number; selling_price_parent?: number },
+    userId: number,
+  ): Promise<void> {
+    const batch = await this.getById(id);
+    const { columns, newPrice } = editedPrices(batch, change, batch.conversion_factor || 1);
+    const data: Partial<UpdateBatchInput> = { ...columns };
+    if (change.quantityChange) {
+      const quantity = batch.quantity_base + change.quantityChange;
+      data.quantity_base = quantity;
+      data.status = quantity === 0 ? 'sold_out' : batch.status === 'sold_out' ? 'active' : batch.status;
+    }
+    if (Object.values(data).every((value) => value === undefined)) return;
+    if (!(await this.repo.update(id, batch.version, data))) {
+      throw new ConflictError('Batch was modified by another operation. Please refresh and try again.');
+    }
+    if (newPrice && await this.repo.getLatestBatchId(batch.product_id) === id) {
+      await this.passOnPrice(await this.getById(id), userId);
+    }
+  }
+
   private async _usualMarkup(): Promise<number> {
     return numberSetting('default_markup_percent', await this.settingsRepo?.get('default_markup_percent'));
   }
