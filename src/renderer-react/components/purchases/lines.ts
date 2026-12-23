@@ -49,6 +49,16 @@ export function newLine(values: Partial<ImportItem> = {}): ImportItem {
   return { ...BLANK, _key: crypto.randomUUID(), ...values };
 }
 
+/** What a product brings to a line of its own: details, units and today's prices. */
+export function productDetails(p: Partial<Product>): Partial<ImportItem> {
+  return {
+    name: p.name ?? '', genericName: p.generic_name ?? '', barcode: p.barcode ?? '',
+    categoryName: p.category_name ?? '', usageInstructions: p.usage_instructions ?? '',
+    parentUnit: p.parent_unit ?? 'Box', childUnit: p.child_unit ?? '', convFactor: p.conversion_factor ?? 1,
+    sellPrice: p.selling_price ?? 0, sellPriceChild: p.selling_price_child ?? 0,
+  };
+}
+
 /** The line as a batch of `product`, or as a new product. Decisions made for another product don't apply to it. */
 export function matchLine(line: ImportItem, product: Pick<Product, 'id' | 'name' | 'category_name'> | undefined): MatchedItem {
   const invoiceCategory = (line as Partial<MatchedItem>).invoiceCategory ?? line.categoryName;
@@ -61,6 +71,18 @@ export function matchLine(line: ImportItem, product: Pick<Product, 'id' | 'name'
     invoiceCategory,
     pick: undefined,
   };
+}
+
+/** A line typed by hand after its form was saved; its category is the one chosen there. */
+export function typedLine(line: ImportItem, product: Pick<Product, 'id' | 'name'> | undefined): MatchedItem {
+  return { ...matchLine({ ...line, invoiceCategory: line.categoryName } as ImportItem, product), categoryName: line.categoryName };
+}
+
+/** Hand-typed lines of a held invoice. Earlier versions kept fewer fields, under other names. */
+export function readTypedLines(stored: Array<Partial<MatchedItem> & { productId?: number | null; productName?: string }>): MatchedItem[] {
+  return stored.map(({ productId, productName, ...line }) => (line.matchType
+    ? line as MatchedItem
+    : typedLine(newLine({ ...line, name: productName ?? '' }), productId ? { id: productId, name: productName ?? '' } : undefined)));
 }
 
 /** An expiry as stored, or the text itself when it can't be read, so the line is flagged. */

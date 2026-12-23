@@ -34,7 +34,10 @@ import {
 } from '@/components/ui/dialog';
 import { Separator } from '@/components/ui/separator';
 import { SupplierSelect } from './SupplierSelect';
-import { asDecided, changeLine, matchLine, parkedLineToRaw, readExpiry, toPurchaseItem, type ImportItem, type MatchedItem } from './lines';
+import {
+  asDecided, changeLine, matchLine, newLine, parkedLineToRaw, productDetails, readExpiry, readTypedLines, toPurchaseItem, typedLine,
+  type ImportItem, type MatchedItem,
+} from './lines';
 import { ProductForm } from '@/components/inventory/ProductForm';
 import { LineDialog } from './LineDialog';
 import { usePermission } from '@/hooks/usePermission';
@@ -77,24 +80,6 @@ interface Installment {
   _key: string;
   dueDate: string;
   amount: number;
-}
-
-/** Manual item entry (separate from PDF-imported items) */
-interface ManualItem {
-  _key: string;
-  productId: number | null;
-  productName: string;
-  quantity: number;
-  costPerParent: number;
-  sellPrice: number;
-  sellPriceChild: number;
-  expiryDate: string;
-  batchNumber: string;
-  barcode: string;
-  parentUnit: string;
-  childUnit: string;
-  convFactor: number;
-  categoryName: string;
 }
 
 interface CreatePurchaseFlowProps {
@@ -298,12 +283,12 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
   const [confirmMismatch, setConfirmMismatch] = useState(false);
 
   // Manual items mode (separate from PDF import)
-  const [manualItems, setManualItems] = useState<ManualItem[]>([]);
+  const [manualItems, setManualItems] = useState<MatchedItem[]>([]);
   const [showManualProductForm, setShowManualProductForm] = useState(false);
   const [manualProductQuery, setManualProductQuery] = useState('');
   const [manualSearchOpen, setManualSearchOpen] = useState(false);
   const [manualMode, setManualMode] = useState<'items' | 'total'>('total');
-  // Edit dialog state for manual items — uses ImportItem to reuse LineDialog
+  // Edit dialog state for manual items
   const [manualEditItem, setManualEditItem] = useState<ImportItem | null>(null);
   const [manualEditKey, setManualEditKey] = useState<string | null>(null); // null = adding new, string = editing existing
 
@@ -409,7 +394,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
       if (d.deferInstallments !== undefined) setDeferInstallments(d.deferInstallments);
       if (d.initialPayMethod) setInitialPayMethod(d.initialPayMethod);
       if (d.initialPayRef !== undefined) setInitialPayRef(d.initialPayRef);
-      if (d.manualItems) setManualItems(d.manualItems);
+      if (d.manualItems) setManualItems(readTypedLines(d.manualItems));
       if (d.manualMode) setManualMode(d.manualMode);
       if (Number(d.matchMarkup) >= 0) setMatchMarkup(Number(d.matchMarkup));
       // Load products/categories needed for match/details steps
@@ -484,50 +469,24 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
       setStep('details');
       loadProducts().then(p => {
         setAllProducts(p);
-        // Pre-fill a single ManualItem from initialProductId once products are loaded
+        // Start with the lines of the purchase order, or with the product to reorder
         if (purchaseOrder) {
           const byId = new Map(p.map(x => [x.id, x]));
           setManualItems(purchaseOrder.items.flatMap(line => {
             const product = byId.get(line.product_id);
             if (!product) return [];
-            const row: ManualItem = {
-              _key: crypto.randomUUID(),
-              productId: product.id,
-              productName: product.name,
-              quantity: line.quantity,
-              costPerParent: line.cost_parent && line.cost_parent > 0 ? line.cost_parent : 0,
-              sellPrice: product.selling_price ?? 0,
-              sellPriceChild: product.selling_price_child ?? 0,
-              expiryDate: '',
-              batchNumber: '',
-              barcode: product.barcode ?? '',
-              parentUnit: product.parent_unit ?? 'Box',
-              childUnit: product.child_unit ?? '',
-              convFactor: product.conversion_factor ?? 1,
-              categoryName: '',
-            };
-            return [row];
+            const costPerParent = line.cost_parent && line.cost_parent > 0 ? line.cost_parent : 0;
+            return [matchLine(newLine({ ...productDetails(product), quantity: line.quantity, costPerParent }), product)];
           }));
         } else if (initialProductId != null) {
           const product = p.find(x => x.id === initialProductId);
           if (product) {
-            const seeded: ManualItem = {
-              _key: crypto.randomUUID(),
-              productId: product.id,
-              productName: product.name,
-              quantity: 0,
+            setManualItems([matchLine(newLine({
+              ...productDetails(product),
               costPerParent: initialCost && initialCost > 0 ? initialCost : 0,
               sellPrice: initialSellPrice && initialSellPrice > 0 ? initialSellPrice : 0,
               sellPriceChild: 0,
-              expiryDate: '',
-              batchNumber: '',
-              barcode: product.barcode ?? '',
-              parentUnit: product.parent_unit ?? 'Box',
-              childUnit: product.child_unit ?? '',
-              convFactor: product.conversion_factor ?? 1,
-              categoryName: '',
-            };
-            setManualItems([seeded]);
+            }), product)]);
           }
         }
       }).catch(() => {});
@@ -696,83 +655,23 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
 
   // ─── Manual Items handlers ──────────────────────────────────────────────────
 
-  /** Open the LineDialog pre-populated from a product (or blank) to add a manual item */
-  function openManualItemDialog(product?: Product) {
-    const importItem: ImportItem = {
-      _key: `manual-${Date.now()}`,
-      name: product?.name ?? '',
-      genericName: product?.generic_name ?? '',
-      expiryDate: '',
-      parentUnit: product?.parent_unit ?? 'Box',
-      childUnit: product?.child_unit ?? '',
-      convFactor: product?.conversion_factor ?? 1,
-      quantity: 1,
-      costPerParent: 0,
-      sellPrice: product?.selling_price ?? 0,
-      sellPriceChild: product?.selling_price_child ?? 0,
-      batchNumber: generateBatchNumber(),
-      barcode: product?.barcode ?? '',
-      categoryName: product?.category_name ?? '',
-      usageInstructions: product?.usage_instructions ?? '',
-    };
+  /** Add an item by hand, starting from a product or blank. */
+  function openManualItemDialog(product: Partial<Product> = {}) {
     setManualEditKey(null); // null = adding new
-    setManualEditItem(importItem);
+    setManualEditItem(newLine({ ...productDetails(product), quantity: 1, batchNumber: generateBatchNumber() }));
     setManualProductQuery('');
     setManualSearchOpen(false);
   }
 
-  /** Open the LineDialog to edit an existing manual item */
-  function editManualItem(item: ManualItem) {
-    const importItem: ImportItem = {
-      _key: item._key,
-      name: item.productName,
-      genericName: '',
-      expiryDate: item.expiryDate,
-      parentUnit: item.parentUnit,
-      childUnit: item.childUnit,
-      convFactor: item.convFactor,
-      quantity: item.quantity,
-      costPerParent: item.costPerParent,
-      sellPrice: item.sellPrice,
-      sellPriceChild: item.sellPriceChild,
-      batchNumber: item.batchNumber,
-      barcode: item.barcode ?? '',
-      categoryName: item.categoryName,
-      usageInstructions: '',
-    };
+  function editManualItem(item: MatchedItem) {
     setManualEditKey(item._key); // editing existing
-    setManualEditItem(importItem);
+    setManualEditItem(item);
   }
 
-  /** Save from the LineDialog back into manual items list */
+  /** Save from the LineDialog back into the list; the product with its barcode or name gets the batch. */
   function saveManualEditItem(updated: ImportItem) {
-    const manual: ManualItem = {
-      _key: updated._key,
-      productId: null, // will be resolved on submit if product exists
-      productName: updated.name,
-      quantity: updated.quantity,
-      costPerParent: updated.costPerParent,
-      sellPrice: updated.sellPrice,
-      sellPriceChild: updated.sellPriceChild,
-      expiryDate: updated.expiryDate,
-      batchNumber: updated.batchNumber,
-      barcode: updated.barcode,
-      parentUnit: updated.parentUnit,
-      childUnit: updated.childUnit,
-      convFactor: updated.convFactor,
-      categoryName: updated.categoryName,
-    };
-    // Try to match to an existing product by name
-    const matched = allProducts.find(p => p.name.toLowerCase() === updated.name.toLowerCase());
-    if (matched) manual.productId = matched.id;
-
-    if (manualEditKey) {
-      // Editing existing item — replace
-      setManualItems(prev => prev.map(m => m._key === manualEditKey ? manual : m));
-    } else {
-      // Adding new
-      setManualItems(prev => [...prev, manual]);
-    }
+    const manual = typedLine(updated, productFinder(allProducts).exact(updated));
+    setManualItems(prev => (manualEditKey ? prev.map(m => (m._key === manualEditKey ? manual : m)) : [...prev, manual]));
     setManualEditItem(null);
     setManualEditKey(null);
   }
@@ -1126,7 +1025,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
     // Validate manual items
     if (hasManualItems) {
       for (let i = 0; i < manualItems.length; i++) {
-        if (!manualItems[i].productName.trim()) {
+        if (!manualItems[i].name.trim()) {
           toast.error(t('Item {{n}} is missing a product name', { n: i + 1 }));
           return;
         }
@@ -1214,37 +1113,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
           });
         }
       } else if (hasManualItems) {
-        purchaseItems = manualItems.map(item => {
-          if (item.productId) {
-            return {
-              product_id: item.productId,
-              barcode: item.barcode || undefined,
-              quantity: item.quantity,
-              cost_per_parent: item.costPerParent,
-              selling_price_parent: item.sellPrice,
-              selling_price_child: item.sellPriceChild || undefined,
-              expiry_date: readExpiry(item.expiryDate),
-              batch_number: item.batchNumber || undefined,
-            };
-          } else {
-            return {
-              new_product: {
-                name: item.productName,
-                barcode: item.barcode || undefined,
-                category_name: item.categoryName || undefined,
-                parent_unit: item.parentUnit || 'Unit',
-                child_unit: item.childUnit || undefined,
-                conversion_factor: item.convFactor || 1,
-              },
-              quantity: item.quantity,
-              cost_per_parent: item.costPerParent,
-              selling_price_parent: item.sellPrice,
-              selling_price_child: item.sellPriceChild || undefined,
-              expiry_date: readExpiry(item.expiryDate),
-              batch_number: item.batchNumber || undefined,
-            };
-          }
-        });
+        purchaseItems = manualItems.map(toPurchaseItem);
       }
 
       // Build installment plan — prepend initial payment if specified
@@ -2298,7 +2167,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
                                 className="gap-1"
                                 onClick={() => {
                                   setManualSearchOpen(false);
-                                  openManualItemDialog({ name: manualProductQuery.trim() } as Product);
+                                  openManualItemDialog({ name: manualProductQuery.trim() });
                                 }}
                               >
                                 <Plus className="h-3 w-3" />
@@ -2314,7 +2183,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
                     {manualItems.length > 0 && (
                       <div className="space-y-2">
                         {manualItems.map((item, idx) => {
-                          const hasError = !item.productName || item.quantity <= 0 || item.costPerParent <= 0;
+                          const hasError = !item.name || item.quantity <= 0 || item.costPerParent <= 0;
                           return (
                             <div
                               key={item._key}
@@ -2327,8 +2196,8 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
                               <span className="text-xs text-muted-foreground w-5 shrink-0">{idx + 1}</span>
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-2">
-                                  <span className="text-sm font-medium truncate">{item.productName || t('Unnamed')}</span>
-                                  {item.productId ? (
+                                  <span className="text-sm font-medium truncate">{item.name || t('Unnamed')}</span>
+                                  {item.matchedProductId ? (
                                     <Badge variant="outline" className="text-[10px] shrink-0">{t('Existing')}</Badge>
                                   ) : (
                                     <Badge variant="secondary" className="text-[10px] shrink-0">{t('New')}</Badge>

@@ -1,6 +1,6 @@
 import {
-  applyMarkup, categoryNames, changeLine, changeWithMarkup, editedParkedLine, matchLine, newLine, parkedLineToRaw,
-  readParkedLine, toPurchaseItem, withMarkup,
+  applyMarkup, categoryNames, changeLine, changeWithMarkup, editedParkedLine, matchLine, newLine, parkedLineToRaw, productDetails,
+  readParkedLine, readTypedLines, toPurchaseItem, typedLine, withMarkup,
   type ImportItem, type MatchedItem,
 } from '@/components/purchases/lines';
 
@@ -99,5 +99,28 @@ describe('matching a line', () => {
   it('gives the invoice\'s category back when it becomes a new product after all', () => {
     const decided = { ...matchLine(fromInvoice, product), pick: { countsIn: 'child' } as never };
     expect(matchLine(decided, undefined)).toMatchObject({ matchType: 'new', matchedProductId: null, matchedProductName: '', categoryName: 'Vitamins', pick: undefined });
+  });
+});
+
+describe('a line typed by hand', () => {
+  const typed = newLine({ name: 'Zinc Forte', genericName: 'Zinc', usageInstructions: 'after food', categoryName: 'Vitamins', quantity: 2, costPerParent: 100, sellPrice: 150 });
+
+  it('sends everything that was typed, for a new product and for an existing one', () => {
+    expect(toPurchaseItem(typedLine(typed, undefined)).new_product).toMatchObject({ name: 'Zinc Forte', generic_name: 'Zinc', usage_instructions: 'after food', category_name: 'Vitamins' });
+    expect(toPurchaseItem(typedLine(typed, { id: 7, name: 'Zinc Forte' }))).toMatchObject({ product_id: 7, generic_name: 'Zinc', category_name: 'Vitamins' });
+  });
+
+  it('starts from the product it is for', () => {
+    expect(newLine({ ...productDetails({ name: 'Zinc', parent_unit: 'Box', child_unit: 'Strip', conversion_factor: 3, selling_price: 900, selling_price_child: 300 }), quantity: 1 }))
+      .toMatchObject({ name: 'Zinc', childUnit: 'Strip', convFactor: 3, sellPrice: 900, sellPriceChild: 300, quantity: 1, batchNumber: '' });
+    expect(newLine({ ...productDetails({ name: 'New thing' }) })).toMatchObject({ name: 'New thing', parentUnit: 'Box', childUnit: '', convFactor: 1, sellPrice: 0 });
+  });
+
+  it('is read from an invoice held by an earlier version', () => {
+    const old = { _key: 'm1', productId: 7, productName: 'Zinc Forte', quantity: 2, costPerParent: 100, sellPrice: 150, sellPriceChild: 0, expiryDate: '2028-05', batchNumber: 'B1', barcode: '622', parentUnit: 'Box', childUnit: '', convFactor: 1, categoryName: '' };
+    const [existing, fresh, current] = readTypedLines([old, { ...old, _key: 'm2', productId: null }, typedLine(typed, undefined)]);
+    expect(existing).toMatchObject({ _key: 'm1', name: 'Zinc Forte', matchType: 'existing', matchedProductId: 7, quantity: 2, batchNumber: 'B1', genericName: '' });
+    expect(fresh).toMatchObject({ _key: 'm2', name: 'Zinc Forte', matchType: 'new', matchedProductId: null });
+    expect(current).toEqual(typedLine(typed, undefined));
   });
 });

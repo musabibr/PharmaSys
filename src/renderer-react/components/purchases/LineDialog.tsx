@@ -135,7 +135,7 @@ function LineForm<T extends ImportItem>({ line, title, categories, onClose, onSa
             </div>
             {draft.childUnit && draft.convFactor > 1 && (
               <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
-                1 {draft.parentUnit || t('Base Unit')} = {draft.convFactor} {draft.childUnit}
+                <bdi>1 {draft.parentUnit || t('Base Unit')} = {draft.convFactor} {draft.childUnit}</bdi>
               </p>
             )}
 
