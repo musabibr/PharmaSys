@@ -20,7 +20,7 @@ export function registerExpenseHandlers(router: IpcRouter, services: ServiceCont
   }, { permission: 'finance.expenses.manage' });
 
   router.handle('expenses:update', async (user, payload: { id: number; data: Partial<CreateExpenseInput> }) => {
-    return await services.expense.update(payload.id, payload.data, user!.id);
+    return await services.expense.update(payload.id, payload.data, user!.id, user!.role);
   }, { permission: 'finance.expenses.manage' });
 
   // Frontend sends { id, reason }

@@ -32,7 +32,7 @@ export function expenseRoutes(services: ServiceContainer): Router {
   }));
 
   router.put('/:id', requireMicroPerm('finance.expenses.manage'), handle(async (req, res) => {
-    res.json({ data: await services.expense.update(Number(req.params.id), req.body, req.user!.id) });
+    res.json({ data: await services.expense.update(Number(req.params.id), req.body, req.user!.id, req.user!.role) });
   }));
 
   router.delete('/:id', requireMicroPerm('finance.expenses.delete'), handle(async (req, res) => {
