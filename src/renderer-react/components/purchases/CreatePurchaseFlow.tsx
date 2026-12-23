@@ -215,7 +215,8 @@ export function CreatePurchaseFlow({
   const cancelButton = (size?: 'sm') => (
     <Button variant="destructive" size={size} onClick={() => setLeaving(true)}>{t('Cancel')}</Button>
   );
-  const holdButton = (size?: 'sm') => (
+  /** An order is received in one go: it isn't kept, and stays open until then. */
+  const holdButton = (size?: 'sm') => !purchaseOrder && (
     <Button variant="outline" size={size} onClick={hold} className="gap-1.5" title={t('Save and resume later')}>
       <Bookmark className={size ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
       {t('Hold')}
@@ -367,15 +368,21 @@ export function CreatePurchaseFlow({
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle>{t('Leave this purchase?')}</DialogTitle>
-            <DialogDescription>{t('Hold it to finish later, or discard to lose your progress.')}</DialogDescription>
+            <DialogDescription>
+              {purchaseOrder
+                ? t('What you entered here will be lost. The order stays open.')
+                : t('Hold it to finish later, or discard to lose your progress.')}
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 sm:gap-0">
             <Button variant="outline" onClick={() => setLeaving(false)}>{t('Keep editing')}</Button>
             <Button variant="destructive" onClick={() => { forget(); onComplete(); }}>{t('Discard')}</Button>
-            <Button onClick={hold} className="gap-1.5">
-              <Bookmark className="h-4 w-4" />
-              {t('Hold & resume later')}
-            </Button>
+            {!purchaseOrder && (
+              <Button onClick={hold} className="gap-1.5">
+                <Bookmark className="h-4 w-4" />
+                {t('Hold & resume later')}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
