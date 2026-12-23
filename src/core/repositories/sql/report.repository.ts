@@ -48,6 +48,21 @@ const SELLABLE_BATCH_SQL = `b.status = 'active' AND b.expiry_date >= ${TODAY_SQL
  */
 const RECEIVED_BASE = 'ROUND(pi.quantity_received * COALESCE(NULLIF(pi.conversion_factor_snapshot, 0), 1))';
 
+/**
+ * What a line adds to net sales and to the cost of goods; a return takes both
+ * back. Every report builds profit from these two, so they all show the same
+ * one. The cost is the one booked with the line: line_total − gross_profit for
+ * a sale, line_total + gross_profit for a return (stored as cost − refund).
+ */
+const LINE_NET_SQL = `(CASE t.transaction_type WHEN 'return' THEN -1 ELSE 1 END
+  * (ti.line_total - COALESCE(ti.checkout_discount_allocation, 0)))`;
+const LINE_COST_SQL = `(CASE t.transaction_type WHEN 'return' THEN -(ti.line_total + ti.gross_profit)
+  ELSE ti.line_total - ti.gross_profit END)`;
+
+/** Expenses that count: not deleted ones, nor payments to suppliers, which are already in the cost of goods. */
+const COUNTED_EXPENSE_SQL = `e.is_revoked = 0
+  AND e.id NOT IN (SELECT expense_id FROM purchase_payments WHERE expense_id IS NOT NULL)`;
+
 export class ReportRepository implements IReportRepository {
   constructor(
     private readonly base: BaseRepository,
@@ -211,11 +226,10 @@ export class ReportRepository implements IReportRepository {
 
   async getCashFlow(startDate: string, endDate: string): Promise<CashFlowReport> {
     // CTE 1: Transaction totals (from transactions table only — no JOIN inflation)
-    // CTE 2: COGS totals — fix unit mismatch: cost_price is per-display-unit,
-    //   so for parent sales divide quantity_base by CF to get display qty.
+    // CTE 2: cost of goods, from the lines
     const txn = await this.base.getOne<{
       sale_total: number; return_total: number; cash_sales: number;
-      cash_returns: number; bank_sales: number; sale_cogs: number; return_cogs: number;
+      cash_returns: number; bank_sales: number; cogs: number;
     }>(
       `WITH txn_totals AS (
         SELECT
@@ -231,17 +245,7 @@ export class ReportRepository implements IReportRepository {
           AND DATE(created_at) BETWEEN ? AND ?
       ),
       cogs_totals AS (
-        SELECT
-          COALESCE(SUM(CASE WHEN t.transaction_type='sale' THEN
-            CASE WHEN ti.unit_type='parent'
-              THEN ti.cost_price * ti.quantity_base / ti.conversion_factor_snapshot
-              ELSE ti.cost_price * ti.quantity_base END
-          ELSE 0 END), 0) as sale_cogs,
-          COALESCE(SUM(CASE WHEN t.transaction_type='return' THEN
-            CASE WHEN ti.unit_type='parent'
-              THEN ti.cost_price * ti.quantity_base / ti.conversion_factor_snapshot
-              ELSE ti.cost_price * ti.quantity_base END
-          ELSE 0 END), 0) as return_cogs
+        SELECT COALESCE(SUM(${LINE_COST_SQL}), 0) as cogs
         FROM transaction_items ti
         JOIN transactions t ON ti.transaction_id = t.id
         WHERE t.is_voided = 0
@@ -251,17 +255,16 @@ export class ReportRepository implements IReportRepository {
       [startDate, endDate, startDate, endDate]
     );
 
-    // Expense totals (excluding purchase-linked expenses)
     const exp = await this.base.getOne<{
       total_expenses: number; cash_expenses: number; bank_expenses: number;
     }>(
       `SELECT
-        COALESCE(SUM(amount), 0) as total_expenses,
-        COALESCE(SUM(CASE WHEN payment_method = 'cash' OR payment_method IS NULL THEN amount ELSE 0 END), 0) as cash_expenses,
-        COALESCE(SUM(CASE WHEN payment_method = 'bank_transfer' THEN amount ELSE 0 END), 0) as bank_expenses
-       FROM expenses
-       WHERE expense_date BETWEEN ? AND ?
-         AND id NOT IN (SELECT expense_id FROM purchase_payments WHERE expense_id IS NOT NULL)`,
+        COALESCE(SUM(e.amount), 0) as total_expenses,
+        COALESCE(SUM(CASE WHEN e.payment_method = 'cash' OR e.payment_method IS NULL THEN e.amount ELSE 0 END), 0) as cash_expenses,
+        COALESCE(SUM(CASE WHEN e.payment_method = 'bank_transfer' THEN e.amount ELSE 0 END), 0) as bank_expenses
+       FROM expenses e
+       WHERE e.expense_date BETWEEN ? AND ?
+         AND ${COUNTED_EXPENSE_SQL}`,
       [startDate, endDate]
     );
 
@@ -277,7 +280,7 @@ export class ReportRepository implements IReportRepository {
     const totalSales      = Math.round(txn?.sale_total   ?? 0);
     const totalReturns    = Math.round(txn?.return_total  ?? 0);
     const netSales        = Math.round(totalSales - totalReturns);
-    const totalCogs       = Math.round((txn?.sale_cogs ?? 0) - (txn?.return_cogs ?? 0));
+    const totalCogs       = Math.round(txn?.cogs ?? 0);
     const grossProfit     = Math.round(netSales - totalCogs);
     const totalExp        = Math.round(exp?.total_expenses ?? 0);
     const netProfit       = Math.round(grossProfit - totalExp);
@@ -303,63 +306,53 @@ export class ReportRepository implements IReportRepository {
   }
 
   async getProfitLoss(startDate: string, endDate: string): Promise<ProfitLossReport> {
-    // Use two sub-selects to avoid JOIN inflation:
-    // - sales/returns come from transactions (1 row per txn)
-    // - profit comes from transaction_items (1 row per item, SUM is correct)
+    // Sales and returns come from the transactions (one row each), the cost of
+    // goods from their lines; joining the two directly would count totals twice.
     const dailyData = await this.base.getAll<{
       date: string; sales: number; returns: number; profit: number;
     }>(
-      `SELECT
-         d.date,
-         COALESCE(txn.sales, 0) as sales,
-         COALESCE(txn.returns, 0) as returns,
-         COALESCE(items.profit, 0) as profit
+      `SELECT txn.date, txn.sales, txn.returns,
+              txn.sales - txn.returns - COALESCE(cost.cogs, 0) as profit
        FROM (
-         SELECT DISTINCT DATE(created_at) as date
-         FROM transactions
-         WHERE is_voided = 0 AND DATE(created_at) BETWEEN ? AND ?
-       ) d
-       LEFT JOIN (
          SELECT DATE(created_at) as date,
            SUM(CASE WHEN transaction_type='sale' THEN total_amount ELSE 0 END) as sales,
            SUM(CASE WHEN transaction_type='return' THEN total_amount ELSE 0 END) as returns
          FROM transactions
          WHERE is_voided = 0 AND DATE(created_at) BETWEEN ? AND ?
          GROUP BY DATE(created_at)
-       ) txn ON d.date = txn.date
+       ) txn
        LEFT JOIN (
-         SELECT DATE(t.created_at) as date, SUM(ti.gross_profit) as profit
+         SELECT DATE(t.created_at) as date, SUM(${LINE_COST_SQL}) as cogs
          FROM transaction_items ti
          JOIN transactions t ON ti.transaction_id = t.id
          WHERE t.is_voided = 0 AND DATE(t.created_at) BETWEEN ? AND ?
          GROUP BY DATE(t.created_at)
-       ) items ON d.date = items.date
-       ORDER BY d.date`,
-      [startDate, endDate, startDate, endDate, startDate, endDate]
+       ) cost ON cost.date = txn.date
+       ORDER BY txn.date`,
+      [startDate, endDate, startDate, endDate]
     );
 
     const expensesByCategory = await this.base.getAll<{ category: string; total: number }>(
       `SELECT ec.name as category, SUM(e.amount) as total
        FROM expenses e JOIN expense_categories ec ON e.category_id = ec.id
        WHERE e.expense_date BETWEEN ? AND ?
-         AND e.id NOT IN (SELECT expense_id FROM purchase_payments WHERE expense_id IS NOT NULL)
+         AND ${COUNTED_EXPENSE_SQL}
        GROUP BY e.category_id ORDER BY total DESC`,
       [startDate, endDate]
     );
 
-    // E4: line_total/gross_profit are the PRE-checkout-discount figures.
-    // checkout_discount_allocation exists precisely to attribute the
-    // order-level discount back to each line and wasn't being subtracted —
-    // a product sold mostly in heavily-discounted baskets looked more
-    // profitable than it actually was.
+    // E4: the discount on the whole sale is taken off each line's share, and
+    // what was returned is taken off again — or a product that mostly sells in
+    // discounted baskets, or comes back, looks better than it is.
     const topProducts = await this.base.getAll<{ name: string; total_sold: number; revenue: number; profit: number }>(
-      `SELECT p.name, SUM(ti.quantity_base) as total_sold,
-              SUM(ti.line_total - COALESCE(ti.checkout_discount_allocation, 0)) as revenue,
-              SUM(ti.gross_profit - COALESCE(ti.checkout_discount_allocation, 0)) as profit
+      `SELECT p.name,
+              SUM(CASE t.transaction_type WHEN 'return' THEN -ti.quantity_base ELSE ti.quantity_base END) as total_sold,
+              SUM(${LINE_NET_SQL}) as revenue,
+              SUM(${LINE_NET_SQL} - ${LINE_COST_SQL}) as profit
        FROM transaction_items ti
        JOIN products p ON ti.product_id = p.id
        JOIN transactions t ON ti.transaction_id = t.id
-       WHERE DATE(t.created_at) BETWEEN ? AND ? AND t.is_voided = 0 AND t.transaction_type = 'sale'
+       WHERE DATE(t.created_at) BETWEEN ? AND ? AND t.is_voided = 0
        GROUP BY ti.product_id ORDER BY revenue DESC LIMIT 20`,
       [startDate, endDate]
     );
