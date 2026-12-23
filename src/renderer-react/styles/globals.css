@@ -663,7 +663,8 @@ html[dir="rtl"] [dir="ltr"]:not(input):not(textarea):not(pre):not(code) {
   }
 }
 
-/* ── Directional icon transforms (chevrons, arrows, diagonal arrows) ────── */
+/* ── Directional icons (chevrons, arrows, diagonal arrows) are mirrored here.
+      Components use the left-to-right one and don't swap it themselves. ────── */
 [dir="rtl"] .lucide-chevron-right,
 [dir="rtl"] .lucide-chevron-left,
 [dir="rtl"] .lucide-arrow-right,

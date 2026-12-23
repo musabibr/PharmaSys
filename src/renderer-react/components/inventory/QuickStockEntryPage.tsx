@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Search, Plus, Trash2, Check, Loader2, PackagePlus, ArrowLeft, ArrowRight } from 'lucide-react';
+import { Search, Plus, Trash2, Check, Loader2, PackagePlus, ArrowLeft } from 'lucide-react';
 import type { Product } from '@/api/types';
 import { api } from '@/api';
 import { loadProducts } from '@/stores/products.store';
@@ -47,10 +47,8 @@ let _seq = 0;
 const newKey = () => `qse-${Date.now()}-${_seq++}`;
 
 export function QuickStockEntryPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const navigate = useNavigate();
-  const isRtl = i18n.dir() === 'rtl';
-  const BackIcon = isRtl ? ArrowRight : ArrowLeft;
   const defaultMarkup = useNumberSetting('default_markup_percent');
 
   const [allProducts, setAllProducts] = useState<Product[]>([]);
@@ -246,7 +244,7 @@ export function QuickStockEntryPage() {
       {/* Header */}
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="ghost" size="icon" onClick={() => navigate('/inventory')} title={t('Back to Inventory')}>
-          <BackIcon className="h-5 w-5" />
+          <ArrowLeft className="h-5 w-5" />
         </Button>
         <div className="flex-1 min-w-48">
           <h1 className="text-2xl font-bold flex items-center gap-2">

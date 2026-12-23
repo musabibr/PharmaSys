@@ -72,9 +72,8 @@ interface HeaderProps {
 
 export function Header({ onChangePassword }: HeaderProps) {
   const { pathname } = useLocation();
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const confirm = useConfirm();
-  const isRtl = i18n.dir() === 'rtl';
   const currentUser = useAuthStore((s) => s.currentUser);
   const logout = useAuthStore((s) => s.logout);
   const { theme, toggleTheme, sidebarCollapsed, toggleSidebar, density, cycleDensity } = useUiStore();
@@ -114,10 +113,7 @@ export function Header({ onChangePassword }: HeaderProps) {
           onClick={toggleSidebar}
           aria-label={sidebarCollapsed ? t('Expand sidebar') : t('Collapse sidebar')}
         >
-          {sidebarCollapsed
-            ? (isRtl ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />)
-            : (isRtl ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />)
-          }
+          {sidebarCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
         </Button>
 
         <Separator orientation="vertical" className="h-6" />

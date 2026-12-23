@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  Search, Loader2, TrendingUp, ArrowUp, ArrowDown, ArrowLeft, ArrowRight,
+  Search, Loader2, TrendingUp, ArrowUp, ArrowDown, ArrowLeft,
   Calculator, AlertTriangle, RefreshCw,
 } from 'lucide-react';
 import type { Product, BulkPriceUpdatePreviewRow } from '@/api/types';
@@ -59,11 +59,9 @@ function marginPct(cost: number, sell: number): number | null {
 }
 
 export function BulkPriceUpdatePage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const confirm = useConfirm();
-  const isRtl = i18n.dir() === 'rtl';
-  const BackIcon = isRtl ? ArrowRight : ArrowLeft;
   const defaultMarkup = useNumberSetting('default_markup_percent');
 
   // Formula controls
@@ -233,7 +231,7 @@ export function BulkPriceUpdatePage() {
       {/* Header */}
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="ghost" size="icon" onClick={() => navigate('/inventory')} title={t('Back to Inventory')}>
-          <BackIcon className="h-5 w-5" />
+          <ArrowLeft className="h-5 w-5" />
         </Button>
         <div className="flex-1 min-w-48">
           <h1 className="text-2xl font-bold flex items-center gap-2">

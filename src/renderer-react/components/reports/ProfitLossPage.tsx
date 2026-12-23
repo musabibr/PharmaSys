@@ -175,8 +175,7 @@ function marginBgClass(margin: number): string {
 const ROWS_PER_PAGE = 5;
 
 export function ProfitLossPage() {
-  const { t, i18n } = useTranslation();
-  const isRtl = i18n.dir() === 'rtl';
+  const { t } = useTranslation();
 
   // ── Date range state ────────────────────────────────────────────────────
   const [startDate, setStartDate] = useState(firstOfMonth);
@@ -655,7 +654,7 @@ export function ProfitLossPage() {
                           disabled={productsPage === 0}
                           onClick={() => setProductsPage(p => p - 1)}
                         >
-                          {isRtl ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+                          <ChevronLeft className="h-4 w-4" />
                         </Button>
                         {Array.from({ length: Math.ceil(topProducts.length / ROWS_PER_PAGE) }).map((_, i) => (
                           <Button
@@ -675,7 +674,7 @@ export function ProfitLossPage() {
                           disabled={productsPage >= Math.ceil(topProducts.length / ROWS_PER_PAGE) - 1}
                           onClick={() => setProductsPage(p => p + 1)}
                         >
-                          {isRtl ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                          <ChevronRight className="h-4 w-4" />
                         </Button>
                       </div>
                     )}
@@ -771,7 +770,7 @@ export function ProfitLossPage() {
                           disabled={expensesPage === 0}
                           onClick={() => setExpensesPage(p => p - 1)}
                         >
-                          {isRtl ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+                          <ChevronLeft className="h-4 w-4" />
                         </Button>
                         {Array.from({ length: Math.ceil(expensesByCategory.length / ROWS_PER_PAGE) }).map((_, i) => (
                           <Button
@@ -791,7 +790,7 @@ export function ProfitLossPage() {
                           disabled={expensesPage >= Math.ceil(expensesByCategory.length / ROWS_PER_PAGE) - 1}
                           onClick={() => setExpensesPage(p => p + 1)}
                         >
-                          {isRtl ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                          <ChevronRight className="h-4 w-4" />
                         </Button>
                       </div>
                     )}
