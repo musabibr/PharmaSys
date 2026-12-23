@@ -32,7 +32,7 @@ except ImportError:
     sys.exit(1)
 
 
-# ─── Unit normalisation map (mirrors pdf-import.ts UNIT_MAP) ─────────────────
+# ─── Unit normalisation map ──────────────────────────────────────────────────
 
 UNIT_MAP = {
     # English (uppercased for case-insensitive match)
