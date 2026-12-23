@@ -430,9 +430,8 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
         <AddItemsDialog
           purchaseId={addItemsTarget.id}
           purchaseNumber={addItemsTarget.purchase_number}
-          open={!!addItemsTarget}
-          onOpenChange={(o) => { if (!o) setAddItemsTarget(null); }}
-          onSuccess={() => { setAddItemsTarget(null); fetchData(); }}
+          onClose={() => setAddItemsTarget(null)}
+          onAdded={() => { setAddItemsTarget(null); fetchData(); }}
         />
       )}
     </div>

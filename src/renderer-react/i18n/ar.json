@@ -2212,6 +2212,8 @@
   "Purchase count": "عدد المشتريات",
   "Suppliers for: {{name}}": "الموردون لـ: {{name}}",
   "Leave this purchase?": "مغادرة هذه الفاتورة؟",
+  "Discard these items?": "تجاهل هذه الأصناف؟",
+  "Entered, but not added to the purchase yet: {{n}}": "أُدخلت ولم تُضف إلى الفاتورة بعد: {{n}}",
   "Hold it to finish later, or discard to lose your progress.": "احفظها مؤقتاً لإكمالها لاحقاً، أو تجاهلها لفقدان تقدمك.",
   "What you entered here will be lost. The order stays open.": "سيُفقد ما أدخلته هنا. يبقى الطلب مفتوحاً.",
   "Hold & resume later": "حفظ مؤقت ومتابعة لاحقاً",
