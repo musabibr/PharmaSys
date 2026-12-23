@@ -259,6 +259,22 @@ export function suggestSellChoice(p: { currentPrice: number | null | undefined; 
 }
 
 /**
+ * What goods sell for when they come without a price: the same as now while
+ * that earns the usual markup on their cost, otherwise the cost plus that
+ * markup. The small-unit price is null when it follows from the pack's.
+ */
+export function usualPrices(
+  now: { pack: number | null | undefined; unit: number | null | undefined },
+  cost: number,
+  markup: number,
+): { pack: number; unit: number | null } {
+  const { choice } = suggestSellChoice({ currentPrice: now.pack, cost, defaultMarkupPct: markup });
+  return choice === 'product'
+    ? { pack: Number(now.pack), unit: Number(now.unit) || null }
+    : { pack: priceFromMarkup(cost, markup), unit: null };
+}
+
+/**
  * What existing stock keeps when a product's units change. The stored count
  * is in the smallest unit; when that unit itself changes meaning (a small unit
  * added or removed, or a different one) the pack count is what stays true,

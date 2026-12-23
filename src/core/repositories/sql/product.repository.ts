@@ -23,18 +23,15 @@ export class ProductRepository implements IProductRepository {
       WHERE b.product_id = p.id AND b.quantity_base > 0
         AND b.status = 'active' AND b.expiry_date >= ${TODAY_SQL}), 0) as total_stock_base`;
 
-  /** Effective parent selling price from the first FIFO (oldest-expiry) active batch. */
-  private static readonly SELL_PRICE_SUBQUERY =
-    `COALESCE((SELECT ${packPriceSql('b')}
-              FROM batches b
-              WHERE b.product_id = p.id AND b.status = 'active' AND b.quantity_base > 0
-                AND b.expiry_date >= ${TODAY_SQL}
-              ORDER BY b.expiry_date ASC, b.id ASC LIMIT 1), 0) as selling_price,
-     COALESCE((SELECT ${unitPriceSql('b')}
-              FROM batches b
-              WHERE b.product_id = p.id AND b.status = 'active' AND b.quantity_base > 0
-                AND b.expiry_date >= ${TODAY_SQL}
-              ORDER BY b.expiry_date ASC, b.id ASC LIMIT 1), 0) as selling_price_child`;
+  /** What the till charges now (for the batch that expires first), or charged last when nothing is on sale. */
+  private static readonly SELL_PRICE_SUBQUERY = [[packPriceSql('b'), 'selling_price'], [unitPriceSql('b'), 'selling_price_child']]
+    .map(([price, column]) => `COALESCE(
+      (SELECT ${price} FROM batches b
+        WHERE b.product_id = p.id AND b.status = 'active' AND b.quantity_base > 0 AND b.expiry_date >= ${TODAY_SQL}
+        ORDER BY b.expiry_date ASC, b.id ASC LIMIT 1),
+      (SELECT ${price} FROM batches b WHERE b.product_id = p.id ORDER BY b.created_at DESC, b.id DESC LIMIT 1),
+      0) as ${column}`)
+    .join(', ');
 
   async getAll(search?: string): Promise<Product[]> {
     if (search) return this.search(search);

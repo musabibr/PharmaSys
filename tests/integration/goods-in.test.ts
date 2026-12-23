@@ -10,10 +10,10 @@ afterEach(() => ctx.destroy());
 
 const day = (days: number) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
 
-async function productInStock(price = 1500) {
+async function productInStock(price = 1500, unit?: number) {
   const product = await ctx.services.product.create({ name: 'Panadol', parent_unit: 'Box', child_unit: 'Strip', conversion_factor: 3 }, ADMIN);
   const batch = await ctx.services.batch.create({
-    product_id: product.id, expiry_date: day(300), quantity_base: 30, cost_per_parent: 1000, selling_price_parent: price,
+    product_id: product.id, expiry_date: day(300), quantity_base: 30, cost_per_parent: 1000, selling_price_parent: price, selling_price_child: unit,
   }, ADMIN);
   return { product, batch };
 }
@@ -26,8 +26,22 @@ const prices = async (productId: number) => (await ctx.services.batch.getByProdu
   .sort((a, b) => a.id - b.id).map((b) => [packPrice(b), unitPrice(b)]);
 
 describe('an invoice line without a selling price', () => {
-  it.each([['left out', undefined], ['0', 0]])('(%s) gets the cost plus the usual markup', async (_, selling_price_parent) => {
-    const { product } = await productInStock();
+  it('keeps the price of today while that earns the usual markup, also for small units', async () => {
+    const { product } = await productInStock(1500, 520);
+    await invoice({ product_id: product.id });
+    expect(await prices(product.id)).toEqual([[1500, 520], [1500, 520]]);
+  });
+
+  it('keeps the last price when the product is sold out', async () => {
+    const { product, batch } = await productInStock(1500, 520);
+    await ctx.repos.base.run("UPDATE batches SET quantity_base = 0, status = 'sold_out' WHERE id = ?", [batch.id]);
+    expect(await ctx.services.product.getById(product.id)).toMatchObject({ selling_price: 1500, selling_price_child: 520, total_stock_base: 0 });
+    await invoice({ product_id: product.id });
+    expect((await prices(product.id))[1]).toEqual([1500, 520]);
+  });
+
+  it.each([['left out', undefined], ['0', 0]])('(%s) otherwise gets the cost plus the usual markup', async (_, selling_price_parent) => {
+    const { product } = await productInStock(1200);
     const { id } = await invoice({ product_id: product.id, selling_price_parent });
     expect(await prices(product.id)).toEqual([[1320, 440], [1320, 440]]);
     const [line] = (await ctx.services.purchase.getById(id)).items!;

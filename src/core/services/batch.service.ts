@@ -13,7 +13,8 @@ import { diffValues }             from '../common/audit-diff';
 import { NotFoundError, ValidationError, ConflictError, BusinessRuleError } from '../types/errors';
 import { translateSqlError }     from '../common/sql-errors';
 import { Money }                  from '../common/money';
-import { editedPrices, packPrice, priceColumns, priceFromMarkup, unitPrice } from '../common/batch-prices';
+import { editedPrices, packPrice, priceColumns, unitPrice } from '../common/batch-prices';
+import { usualPrices }            from '../common/purchase-match';
 import { nowLocal }               from '../common/dates';
 import { numberSetting }          from '../common/number-settings';
 import { batchExpiry, isExpired } from '../common/expiry';
@@ -92,8 +93,9 @@ export class BatchService {
   /**
    * Goods coming in, however they were entered: batch form, invoice, quick
    * entry or file. Makes the batch and gives the rest of the product's stock
-   * its price. Without a selling price that is the cost plus the usual markup.
-   * Part of the caller's transaction.
+   * its price. Goods without one sell for as much as the product does now, or
+   * for the cost plus the usual markup when that is more (usualPrices). Part of
+   * the caller's transaction.
    */
   async receive(
     product: Pick<Product, 'id' | 'name' | 'conversion_factor'>,
@@ -107,9 +109,10 @@ export class BatchService {
     // Cost may be fractional (up to 3 dp); selling prices stay whole SDG.
     const cost = Validate.positiveNumber(goods.cost_per_parent, 'Cost per base unit');
     const price = Money.round(Validate.nonNegativeNumber(goods.selling_price_parent ?? 0, 'Selling price'));
+    const usual = price ? { pack: price, unit: null } : await this._usualPrices(product.id, cost);
     const prices = priceColumns({
       cost, costPerUnit: goods.cost_per_child,
-      price: price || priceFromMarkup(cost, await this._usualMarkup()), pricePerUnit: goods.selling_price_child,
+      price: usual.pack, pricePerUnit: goods.selling_price_child || usual.unit,
     }, product.conversion_factor || 1);
 
     let id: number;
@@ -159,8 +162,10 @@ export class BatchService {
     }
   }
 
-  private async _usualMarkup(): Promise<number> {
-    return numberSetting('default_markup_percent', await this.settingsRepo?.get('default_markup_percent'));
+  private async _usualPrices(productId: number, cost: number) {
+    const markup = numberSetting('default_markup_percent', await this.settingsRepo?.get('default_markup_percent'));
+    const product = await this.productRepo.getById(productId);
+    return usualPrices({ pack: product?.selling_price, unit: product?.selling_price_child }, cost, markup);
   }
 
   async update(id: number, data: Partial<UpdateBatchInput>, userId: number): Promise<Batch> {
