@@ -25,7 +25,8 @@ import {
 } from '@/components/ui/dialog';
 import { ProductForm } from '@/components/inventory/ProductForm';
 import { LineDialog } from './LineDialog';
-import { changeLine, readExpiry, toPurchaseItem, type ImportItem, type MatchedItem } from './lines';
+import { nameKey, productFinder } from '../../../core/common/purchase-match';
+import { changeLine, matchLine, readExpiry, toPurchaseItem, type ImportItem, type MatchedItem } from './lines';
 
 // ─── Constants ─────────────────────────────────────────────────────────────
 
@@ -54,17 +55,6 @@ interface AddItemsDialogProps {
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
-
-function normalizeForMatch(s: string): string {
-  return s.toLowerCase().trim().replace(/\s+/g, ' ');
-}
-
-function fuzzyMatch(itemName: string, productName: string): boolean {
-  const a = normalizeForMatch(itemName);
-  const b = normalizeForMatch(productName);
-  if (!a || !b) return false;
-  return a === b || b.includes(a) || a.includes(b);
-}
 
 function getItemErrors(item: ImportItem, t: (k: string) => string): string[] {
   const errors: string[] = [];
@@ -273,28 +263,8 @@ export function AddItemsDialog({ purchaseId, purchaseNumber, open, onOpenChange,
       setAllProducts(products);
       setAllCategories(categories);
 
-      // Auto-match each item
-      const matched: MatchedItem[] = importItems.map(item => {
-        const found = products.find(p => fuzzyMatch(item.name, p.name));
-        if (found) {
-          return {
-            ...item,
-            matchType: 'existing' as const,
-            matchedProductId: found.id,
-            matchedProductName: found.name,
-            categoryName: found.category_name || item.categoryName || '',
-            invoiceCategory: item.categoryName,
-          };
-        }
-        return {
-          ...item,
-          matchType: 'new' as const,
-          matchedProductId: null,
-          matchedProductName: '',
-          // Preserve category chosen in review step, or empty
-          categoryName: item.categoryName || '',
-        };
-      });
+      const finder = productFinder(products);
+      const matched = importItems.map(item => matchLine(item, finder.closest(item)));
 
       setMatchedItems(matched);
       setMatchPage(0);
@@ -310,36 +280,19 @@ export function AddItemsDialog({ purchaseId, purchaseNumber, open, onOpenChange,
       const products = await loadProducts({ force: true });
       setAllProducts(products);
       // Re-match: update any "new" items that now match an existing product
+      const finder = productFinder(products);
       setMatchedItems(prev => prev.map(item => {
-        if (item.matchType !== 'new') return item;
-        const found = products.find(p => fuzzyMatch(item.name, p.name));
-        if (found) {
-          return {
-            ...item,
-            matchType: 'existing' as const,
-            matchedProductId: found.id,
-            matchedProductName: found.name,
-            categoryName: found.category_name || item.categoryName || '',
-            invoiceCategory: item.categoryName,
-          };
-        }
-        return item;
+        const found = item.matchType === 'new' ? finder.closest(item) : undefined;
+        return found ? matchLine(item, found) : item;
       }));
     } catch {
       // Non-critical — user can still manually match
     }
   }
 
-  function setMatchType(key: string, type: 'new' | 'existing', productId?: number, productName?: string, catName?: string) {
-    setMatchedItems(prev => prev.map(item =>
-      item._key === key ? {
-        ...item,
-        matchType: type,
-        matchedProductId: type === 'existing' ? (productId ?? null) : null,
-        matchedProductName: type === 'existing' ? (productName ?? '') : '',
-        categoryName: type === 'existing' ? (catName ?? '') : item.categoryName,
-      } : item
-    ));
+  /** The user's choice: a batch of this product, or a new one. */
+  function setMatch(key: string, product?: Product) {
+    setMatchedItems(prev => prev.map(item => (item._key === key ? matchLine(item, product) : item)));
   }
 
   function setItemCategory(key: string, catName: string) {
@@ -1107,8 +1060,8 @@ export function AddItemsDialog({ purchaseId, purchaseNumber, open, onOpenChange,
               {allProducts
                 .filter(p =>
                   searchDialogQuery
-                    ? normalizeForMatch(p.name).includes(normalizeForMatch(searchDialogQuery)) ||
-                      (p.generic_name && normalizeForMatch(p.generic_name).includes(normalizeForMatch(searchDialogQuery)))
+                    ? nameKey(p.name).includes(nameKey(searchDialogQuery)) ||
+                      (p.generic_name && nameKey(p.generic_name).includes(nameKey(searchDialogQuery)))
                     : true
                 )
                 .slice(0, 15)
@@ -1118,7 +1071,7 @@ export function AddItemsDialog({ purchaseId, purchaseNumber, open, onOpenChange,
                     className="w-full text-start px-3 py-2 hover:bg-accent rounded-md text-sm flex items-center justify-between"
                     onClick={() => {
                       if (searchDialogKey) {
-                        setMatchType(searchDialogKey, 'existing', p.id, p.name, p.category_name || '');
+                        setMatch(searchDialogKey, p);
                       }
                       setSearchDialogKey(null);
                     }}
@@ -1129,8 +1082,8 @@ export function AddItemsDialog({ purchaseId, purchaseNumber, open, onOpenChange,
                 ))
               }
               {searchDialogQuery && allProducts.filter(p =>
-                normalizeForMatch(p.name).includes(normalizeForMatch(searchDialogQuery)) ||
-                (p.generic_name && normalizeForMatch(p.generic_name).includes(normalizeForMatch(searchDialogQuery)))
+                nameKey(p.name).includes(nameKey(searchDialogQuery)) ||
+                (p.generic_name && nameKey(p.generic_name).includes(nameKey(searchDialogQuery)))
               ).length === 0 && (
                 <p className="text-sm text-muted-foreground text-center py-3">
                   {t('No match found — will create new product')}
@@ -1143,7 +1096,7 @@ export function AddItemsDialog({ purchaseId, purchaseNumber, open, onOpenChange,
                 size="sm"
                 onClick={() => {
                   if (searchDialogKey) {
-                    setMatchType(searchDialogKey, 'new');
+                    setMatch(searchDialogKey);
                   }
                   setSearchDialogKey(null);
                 }}

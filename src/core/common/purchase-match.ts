@@ -40,6 +40,43 @@ export function sameUnit(a: string | null | undefined, b: string | null | undefi
   return ka !== '' && ka === unitKey(b);
 }
 
+/** A product name as compared: without case, and with single spaces. */
+export function nameKey(name: string | null | undefined): string {
+  return String(name ?? '').toLowerCase().trim().replace(/\s+/g, ' ');
+}
+
+/**
+ * Finds the product an invoice line is. `exact` takes the one with the line's
+ * barcode or name, like the server does. `closest` also takes a name that
+ * contains the line's or is part of it, the nearest in length first:
+ * "Panadol Extra 500" is "Panadol Extra" rather than "Panadol".
+ */
+export function productFinder<P extends { name: string; barcode?: string | null }>(products: P[]) {
+  type Line = { name: string; barcode?: string | null };
+  const keys = products.map(p => nameKey(p.name));
+  const byName = new Map<string, P>();
+  const byBarcode = new Map<string, P>();
+  products.forEach((p, i) => {
+    if (keys[i] && !byName.has(keys[i])) byName.set(keys[i], p);
+    const barcode = p.barcode?.trim();
+    if (barcode && !byBarcode.has(barcode)) byBarcode.set(barcode, p);
+  });
+  const exact = (line: Line): P | undefined => byBarcode.get(line.barcode?.trim() ?? '') ?? byName.get(nameKey(line.name));
+  const closest = (line: Line): P | undefined => {
+    const found = exact(line);
+    const name = nameKey(line.name);
+    if (found || !name) return found;
+    let best: P | undefined;
+    let distance = Infinity;
+    keys.forEach((key, i) => {
+      const d = Math.abs(key.length - name.length);
+      if (key && d < distance && (key.includes(name) || name.includes(key))) [best, distance] = [products[i], d];
+    });
+    return best;
+  };
+  return { exact, closest };
+}
+
 export interface Units {
   parentUnit: string;
   childUnit: string;

@@ -1,7 +1,7 @@
 import {
   unitKey, sameUnit, unitsDiffer, guessCountsIn, toReceivingUnits, markupPct, priceFromMarkup,
   suggestSellChoice, suggestRescale, stockAfter, priceInUnits, invoiceHasUnits,
-  pickForExisting, pickForNew, evaluatePick, lineBasis, restateLine,
+  pickForExisting, pickForNew, evaluatePick, lineBasis, restateLine, productFinder,
   type InvoiceLine, type ProductNow, type PriceRules,
 } from '@core/common/purchase-match';
 import { BUILT_IN_ROUNDING_RULES } from '@core/common/price-rounding';
@@ -174,5 +174,35 @@ describe('a line restated in the product\'s units', () => {
   it('takes units with nothing in common one for one, without their small-unit price', () => {
     expect(restateLine(line, { parentUnit: 'Unit', childUnit: '', convFactor: 1 }, box3)).toEqual({ ...line, sellPriceChild: 0 });
     expect(restateLine(line, box10, { parentUnit: 'Box', childUnit: 'Tablet', convFactor: 100 })).toEqual({ ...line, sellPriceChild: 0 });
+  });
+});
+
+describe('finding the product an invoice line is', () => {
+  const products = [
+    { id: 1, name: 'Panadol', barcode: null },
+    { id: 2, name: 'Panadol Extra', barcode: '622100' },
+    { id: 3, name: 'Panadol Extra Night', barcode: '' },
+    { id: 4, name: 'Zinc', barcode: '622400' },
+  ];
+  const { exact, closest } = productFinder(products);
+
+  it('goes by barcode first, like the server', () => {
+    expect(exact({ name: 'Panadol', barcode: ' 622400 ' })?.id).toBe(4);
+    expect(closest({ name: 'Something else', barcode: '622100' })?.id).toBe(2);
+  });
+
+  it('then by name, whatever the case and spaces', () => {
+    expect(exact({ name: '  panadol   EXTRA ' })?.id).toBe(2);
+    expect(exact({ name: 'Panadol Extra 500' })).toBeUndefined();
+    expect(exact({ name: '', barcode: '' })).toBeUndefined(); // products without a barcode are not "the same"
+  });
+
+  it('then takes the closest of the names that contain one another, not the first', () => {
+    expect(closest({ name: 'Panadol Extra 500mg' })?.id).toBe(2);
+    expect(closest({ name: 'Panadol 500' })?.id).toBe(1);
+    expect(closest({ name: 'Extra Night' })?.id).toBe(3);
+    expect(closest({ name: 'Zinc syrup' })?.id).toBe(4);
+    expect(closest({ name: 'Cataflam' })).toBeUndefined();
+    expect(closest({ name: ' ' })).toBeUndefined();
   });
 });

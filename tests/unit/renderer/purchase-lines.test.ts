@@ -1,5 +1,6 @@
 import {
-  applyMarkup, categoryNames, changeLine, changeWithMarkup, editedParkedLine, parkedLineToRaw, readParkedLine, toPurchaseItem, withMarkup,
+  applyMarkup, categoryNames, changeLine, changeWithMarkup, editedParkedLine, matchLine, newLine, parkedLineToRaw,
+  readParkedLine, toPurchaseItem, withMarkup,
   type ImportItem, type MatchedItem,
 } from '@/components/purchases/lines';
 
@@ -83,5 +84,20 @@ describe('changing a line by hand', () => {
 
   it('offers the categories that only the invoice knows', () => {
     expect(categoryNames([{ name: 'Syrups' }], [{ categoryName: 'Vitamins' }, { categoryName: 'Syrups' }, { categoryName: '' }])).toEqual(['Syrups', 'Vitamins']);
+  });
+});
+
+describe('matching a line', () => {
+  const product = { id: 7, name: 'Zinc Forte', category_name: 'Minerals' };
+  const fromInvoice = newLine({ name: 'ZN FRT 20s', categoryName: 'Vitamins' });
+
+  it('takes the product\'s category, and remembers the invoice\'s for a product without one', () => {
+    expect(matchLine(fromInvoice, product)).toMatchObject({ matchType: 'existing', matchedProductId: 7, matchedProductName: 'Zinc Forte', categoryName: 'Minerals', invoiceCategory: 'Vitamins' });
+    expect(matchLine(fromInvoice, { ...product, category_name: undefined }).categoryName).toBe('Vitamins');
+  });
+
+  it('gives the invoice\'s category back when it becomes a new product after all', () => {
+    const decided = { ...matchLine(fromInvoice, product), pick: { countsIn: 'child' } as never };
+    expect(matchLine(decided, undefined)).toMatchObject({ matchType: 'new', matchedProductId: null, matchedProductName: '', categoryName: 'Vitamins', pick: undefined });
   });
 });

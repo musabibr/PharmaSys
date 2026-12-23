@@ -34,7 +34,7 @@ import {
 } from '@/components/ui/dialog';
 import { Separator } from '@/components/ui/separator';
 import { SupplierSelect } from './SupplierSelect';
-import { asDecided, changeLine, parkedLineToRaw, readExpiry, toPurchaseItem, type ImportItem, type MatchedItem } from './lines';
+import { asDecided, changeLine, matchLine, parkedLineToRaw, readExpiry, toPurchaseItem, type ImportItem, type MatchedItem } from './lines';
 import { ProductForm } from '@/components/inventory/ProductForm';
 import { LineDialog } from './LineDialog';
 import { usePermission } from '@/hooks/usePermission';
@@ -44,7 +44,7 @@ import {
   contextFromProduct, nowFromContext, type MatchSummary,
 } from './MatchColumns';
 import {
-  evaluatePick, guessCountsIn, invoiceHasUnits, lineBasis, normalizeUnits, pickForExisting, pickForNew,
+  evaluatePick, guessCountsIn, invoiceHasUnits, lineBasis, nameKey, normalizeUnits, pickForExisting, pickForNew, productFinder,
   suggestRescale, suggestSellChoice,
   type InvoiceLine, type MatchPick, type PickResult, type PriceRules, type ProductNow, type Units,
 } from '../../../core/common/purchase-match';
@@ -113,17 +113,6 @@ interface CreatePurchaseFlowProps {
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
-
-function normalizeForMatch(s: string): string {
-  return s.toLowerCase().trim().replace(/\s+/g, ' ');
-}
-
-function fuzzyMatch(itemName: string, productName: string): boolean {
-  const a = normalizeForMatch(itemName);
-  const b = normalizeForMatch(productName);
-  if (!a || !b) return false;
-  return a === b || b.includes(a) || a.includes(b);
-}
 
 function isValidDate(dateStr: string): boolean {
   if (!/^\d{4}-\d{2}(-\d{2})?$/.test(dateStr)) return false;
@@ -811,9 +800,9 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
 
   const manualSearchResults = manualProductQuery.trim().length >= 2
     ? allProducts.filter(p => {
-        const q = normalizeForMatch(manualProductQuery);
-        return normalizeForMatch(p.name).includes(q) ||
-          (p.generic_name && normalizeForMatch(p.generic_name).includes(q)) ||
+        const q = nameKey(manualProductQuery);
+        return nameKey(p.name).includes(q) ||
+          (p.generic_name && nameKey(p.generic_name).includes(q)) ||
           (p.barcode && p.barcode.includes(manualProductQuery.trim()));
       }).slice(0, 8)
     : [];
@@ -882,7 +871,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
       // while the line is unchanged); new or renamed lines are matched afresh.
       const previous = new Map(matchedItems.map(m => [m._key, m]));
 
-      // Auto-match each item
+      const finder = productFinder(products);
       const matched: MatchedItem[] = importItems.map(item => {
         const before = previous.get(item._key);
         if (before && before.name === item.name
@@ -897,26 +886,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
             pick: before.pick,
           };
         }
-        const found = products.find(p => fuzzyMatch(item.name, p.name));
-        if (found) {
-          return {
-            ...item,
-            matchType: 'existing' as const,
-            matchedProductId: found.id,
-            matchedProductName: found.name,
-            categoryName: found.category_name || item.categoryName || '',
-            invoiceCategory: item.categoryName,
-          };
-        }
-        return {
-          ...item,
-          invoiceCategory: item.categoryName,
-          matchType: 'new' as const,
-          matchedProductId: null,
-          matchedProductName: '',
-          // Preserve category chosen in review step, or empty
-          categoryName: item.categoryName || '',
-        };
+        return matchLine(item, finder.closest(item));
       });
 
       setMatchedItems(matched);
@@ -933,37 +903,19 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
       const products = await loadProducts({ force: true });
       setAllProducts(products);
       // Re-match: update any "new" items that now match an existing product
+      const finder = productFinder(products);
       setMatchedItems(prev => prev.map(item => {
-        if (item.matchType !== 'new') return item;
-        const found = products.find(p => fuzzyMatch(item.name, p.name));
-        if (found) {
-          return {
-            ...item,
-            matchType: 'existing' as const,
-            matchedProductId: found.id,
-            matchedProductName: found.name,
-            categoryName: found.category_name || item.invoiceCategory || '',
-            pick: undefined,
-          };
-        }
-        return item;
+        const found = item.matchType === 'new' ? finder.closest(item) : undefined;
+        return found ? matchLine(item, found) : item;
       }));
     } catch {
       // Non-critical — user can still manually match
     }
   }
 
-  function setMatchType(key: string, type: 'new' | 'existing', productId?: number, productName?: string, catName?: string) {
-    setMatchedItems(prev => prev.map(item =>
-      item._key === key ? {
-        ...item,
-        matchType: type,
-        matchedProductId: type === 'existing' ? (productId ?? null) : null,
-        matchedProductName: type === 'existing' ? (productName ?? '') : '',
-        categoryName: type === 'existing' ? (catName || item.invoiceCategory || '') : (item.invoiceCategory ?? item.categoryName),
-        pick: undefined,
-      } : item
-    ));
+  /** The user's choice: a batch of this product, or a new one. */
+  function setMatch(key: string, product?: Product) {
+    setMatchedItems(prev => prev.map(item => (item._key === key ? matchLine(item, product) : item)));
   }
 
   function setItemCategory(key: string, catName: string) {
@@ -2124,8 +2076,8 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
               {allProducts
                 .filter(p =>
                   searchDialogQuery
-                    ? normalizeForMatch(p.name).includes(normalizeForMatch(searchDialogQuery)) ||
-                      (p.generic_name && normalizeForMatch(p.generic_name).includes(normalizeForMatch(searchDialogQuery)))
+                    ? nameKey(p.name).includes(nameKey(searchDialogQuery)) ||
+                      (p.generic_name && nameKey(p.generic_name).includes(nameKey(searchDialogQuery)))
                     : true
                 )
                 .slice(0, 15)
@@ -2135,7 +2087,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
                     className="w-full text-start px-3 py-2 hover:bg-accent rounded-md text-sm flex items-center justify-between"
                     onClick={() => {
                       if (searchDialogKey) {
-                        setMatchType(searchDialogKey, 'existing', p.id, p.name, p.category_name || '');
+                        setMatch(searchDialogKey, p);
                       }
                       setSearchDialogKey(null);
                     }}
@@ -2146,8 +2098,8 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
                 ))
               }
               {searchDialogQuery && allProducts.filter(p =>
-                normalizeForMatch(p.name).includes(normalizeForMatch(searchDialogQuery)) ||
-                (p.generic_name && normalizeForMatch(p.generic_name).includes(normalizeForMatch(searchDialogQuery)))
+                nameKey(p.name).includes(nameKey(searchDialogQuery)) ||
+                (p.generic_name && nameKey(p.generic_name).includes(nameKey(searchDialogQuery)))
               ).length === 0 && (
                 <p className="text-sm text-muted-foreground text-center py-3">
                   {t('No match found — will create new product')}
@@ -2160,7 +2112,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
                 size="sm"
                 onClick={() => {
                   if (searchDialogKey) {
-                    setMatchType(searchDialogKey, 'new');
+                    setMatch(searchDialogKey);
                   }
                   setSearchDialogKey(null);
                 }}

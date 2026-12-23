@@ -2,7 +2,7 @@
  * Invoice lines on the screens: read from a file, typed by hand, parked for
  * later, and sent. One shape and one set of rules for all of them.
  */
-import type { CreatePurchaseItemInput } from '@/api/types';
+import type { CreatePurchaseItemInput, Product } from '@/api/types';
 import { normalizeExpiry } from '@/lib/utils';
 import { priceFromMarkup, type MatchPick, type PickResult } from '../../../core/common/purchase-match';
 
@@ -38,6 +38,29 @@ export interface MatchedItem extends ImportItem {
 /** A line of a saved invoice that is not in stock yet. */
 export interface ParkedLine extends MatchedItem {
   notes: string;
+}
+
+const BLANK: Omit<ImportItem, '_key'> = {
+  name: '', genericName: '', expiryDate: '', parentUnit: 'Unit', childUnit: '', convFactor: 1, quantity: 0,
+  costPerParent: 0, sellPrice: 0, sellPriceChild: 0, batchNumber: '', barcode: '', categoryName: '', usageInstructions: '',
+};
+
+export function newLine(values: Partial<ImportItem> = {}): ImportItem {
+  return { ...BLANK, _key: crypto.randomUUID(), ...values };
+}
+
+/** The line as a batch of `product`, or as a new product. Decisions made for another product don't apply to it. */
+export function matchLine(line: ImportItem, product: Pick<Product, 'id' | 'name' | 'category_name'> | undefined): MatchedItem {
+  const invoiceCategory = (line as Partial<MatchedItem>).invoiceCategory ?? line.categoryName;
+  return {
+    ...line,
+    matchType: product ? 'existing' : 'new',
+    matchedProductId: product?.id ?? null,
+    matchedProductName: product?.name ?? '',
+    categoryName: product?.category_name || invoiceCategory,
+    invoiceCategory,
+    pick: undefined,
+  };
 }
 
 /** An expiry as stored, or the text itself when it can't be read, so the line is flagged. */
