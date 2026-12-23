@@ -94,7 +94,7 @@ export class ServiceContainer {
       this.repos.category,
       this.repos.batch,
       this.bus,
-      this.repos.settings
+      this.batch
     ));
   }
 
@@ -205,24 +205,11 @@ export class ServiceContainer {
       this.repos.supplier,
       this.repos.base,
       this.bus,
-      this.repos.product,
-      this.repos.category,
+      this.product,
       this.batch,
       {
         attach: (purchaseId, poId, supplierId) => this.purchaseOrder.attachInvoice(purchaseId, poId, supplierId),
         relink: async (purchaseId, poId) => { await this.repos.purchaseOrder.linkPurchase(purchaseId, poId); },
-      },
-      {
-        // The same update the product form makes: child prices follow the new
-        // pack size, and stock keeps its unit or pack count as chosen.
-        apply: async (productId, units, userId) => {
-          await this.product.update(productId, {
-            parent_unit: units.parent_unit,
-            child_unit: units.child_unit,
-            conversion_factor: units.conversion_factor,
-            rescaleStock: units.rescale_stock,
-          }, userId);
-        },
       },
     ));
   }

@@ -1,5 +1,5 @@
 import type { BaseRepository } from './base.repository';
-import type { ICategoryRepository, RunResult } from '../../types/repositories';
+import type { ICategoryRepository } from '../../types/repositories';
 import type { Category } from '../../types/models';
 
 export class CategoryRepository implements ICategoryRepository {
@@ -18,10 +18,11 @@ export class CategoryRepository implements ICategoryRepository {
     );
   }
 
+  /** Whatever its capitals; the one written the same way first. */
   async findByName(name: string): Promise<Category | undefined> {
     return await this.base.getOne<Category>(
-      `SELECT id, name, created_at FROM categories WHERE name = ?`,
-      [name]
+      `SELECT id, name, created_at FROM categories WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) ORDER BY name = ? DESC, id LIMIT 1`,
+      [name, name]
     );
   }
 

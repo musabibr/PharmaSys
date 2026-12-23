@@ -322,6 +322,7 @@
   "Reason for quantity change": "سبب تغيير الكمية",
   "Selling price": "سعر البيع",
   "Barcode": "الباركود",
+  "Min stock level": "الحد الأدنى للمخزون",
   "Supplier name": "اسم المورد",
   "Unit price": "سعر الوحدة"
 }

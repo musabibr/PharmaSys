@@ -676,11 +676,8 @@ export interface CreateCashDropInput {
   reason?: string;
 }
 
-export interface BulkCreateProductInput {
-  /** When set, add stock to this exact existing product (Quick Stock Entry) instead
-   *  of matching by barcode/name. Also triggers selling-price propagation to the
-   *  product's other active batches, keeping its shelf price consistent. */
-  product_id?: number;
+/** A product as an invoice line, a file or quick entry describes it. */
+export interface ProductDetails {
   name: string;
   generic_name?: string;
   usage_instructions?: string;
@@ -690,15 +687,35 @@ export interface BulkCreateProductInput {
   child_unit?: string;
   conversion_factor?: number;
   min_stock_level?: number;
+}
+
+export interface BulkCreateProductInput extends ProductDetails {
+  /** When set, add stock to this exact existing product (Quick Stock Entry) instead
+   *  of matching by barcode/name. Also triggers selling-price propagation to the
+   *  product's other active batches, keeping its shelf price consistent. */
+  product_id?: number;
   batch_number?: string;
-  expiry_date: string;
-  quantity_base: number;
-  cost_per_parent: number;
+  expiry_date?: string;
+  /** In small units of the row's own packs. 0 or left out: the product only. */
+  quantity_base?: number;
+  cost_per_parent?: number;
   /** Optional explicit small-unit cost; derived from the parent cost when omitted. */
   cost_per_child?: number;
-  selling_price_parent: number;
+  /** Left out or 0: the cost plus the usual markup. */
+  selling_price_parent?: number;
   /** Optional explicit small-unit price; derived from the parent price when omitted. */
   selling_price_child?: number;
+}
+
+/** What became of a row, in the order the rows were sent. */
+export interface ImportedRow {
+  success: boolean;
+  name: string;
+  /** The product it went to. */
+  id?: number;
+  /** Whether there was no such product before. */
+  created?: boolean;
+  error?: string;
 }
 
 // ─── Bulk Price Update ───
@@ -1132,17 +1149,7 @@ export interface CreatePurchaseItemInput {
   /** Generic (scientific) name and category from the invoice: an existing product takes them only when it has none. */
   generic_name?: string;
   category_name?: string;
-  new_product?: {
-    name: string;
-    generic_name?: string;
-    usage_instructions?: string;
-    category_name?: string;
-    barcode?: string;
-    parent_unit?: string;
-    child_unit?: string;
-    conversion_factor?: number;
-    min_stock_level?: number;
-  };
+  new_product?: ProductDetails;
   quantity: number;             // in parent units
   cost_per_parent: number;
   selling_price_parent: number;

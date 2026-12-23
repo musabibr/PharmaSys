@@ -146,6 +146,56 @@ describe('inTransaction', () => {
   });
 });
 
+describe('savepoint', () => {
+  const failing = (work: () => Promise<unknown>) => base.savepoint(async () => { await work(); fail(); }).catch(() => {});
+
+  it('undoes the part that fails and keeps the rest', async () => {
+    await base.inTransaction(async () => {
+      await write('a');
+      await failing(() => write('b'));
+      await base.savepoint(() => write('c'));
+      await base.savepoint(async () => {
+        await write('d');
+        await failing(() => write('e'));
+      });
+    });
+    expect(await rows()).toEqual(['a', 'c', 'd']);
+  });
+
+  it('is undone with the transaction around it', async () => {
+    await base.inTransaction(async () => { await base.savepoint(() => write('a')); fail(); }).catch(() => {});
+    expect(await rows()).toEqual([]);
+  });
+
+  it('forgets what the failed part wanted to do at the commit', async () => {
+    const done: string[] = [];
+    const later = (what: string) => base.atCommit(() => { done.push(what); });
+    await base.inTransaction(async () => {
+      later('before');
+      await failing(async () => later('failed'));
+      await base.savepoint(async () => later('after'));
+    });
+    expect(done).toEqual(['before', 'after']);
+  });
+
+  it('is a transaction of its own when none is open', async () => {
+    await failing(() => write('a'));
+    await base.savepoint(() => write('b'));
+    expect(await rows()).toEqual(['b']);
+    expect(base.db.inTransaction).toBe(false);
+  });
+
+  it('does not go on after an error that ended the whole transaction', async () => {
+    const all = base.inTransaction(async () => {
+      await write('a');
+      await failing(async () => { base.db.exec('ROLLBACK'); await write('b').catch(() => {}); await write('b'); });
+      await write('c');
+    });
+    await expect(all).rejects.toThrow();
+    expect(base.db.inTransaction).toBe(false);
+  });
+});
+
 describe('atCommit', () => {
   it('is the last thing in the same commit', async () => {
     await base.inTransaction(async () => {

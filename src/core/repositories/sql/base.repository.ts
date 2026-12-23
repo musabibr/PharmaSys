@@ -179,6 +179,27 @@ export class BaseRepository implements IBaseRepository {
     }
   }
 
+  /**
+   * One part of a transaction, undone on its own when it fails: a row of an
+   * import, so the others can still be saved. After an error that made SQLite
+   * end the transaction there is nothing to go back to, and nothing more is
+   * written either.
+   */
+  async savepoint<T>(fn: () => Promise<T>): Promise<T> {
+    if (!this._isInside()) return await this.inTransaction(fn);
+    const callbacks = this._atCommit.length;
+    this._write(() => this.db.exec('SAVEPOINT part'));
+    try {
+      const result = await fn();
+      this._write(() => this.db.exec('RELEASE part'));
+      return result;
+    } catch (error) {
+      this._atCommit.length = callbacks;
+      if (!this._ended) this.db.exec('ROLLBACK TO part; RELEASE part');
+      throw error;
+    }
+  }
+
   private _rollback(): void {
     if (!this.db.open || !this.db.inTransaction) return;
     try {

@@ -1,15 +1,21 @@
 import type { ProductRepository }  from '../repositories/sql/product.repository';
 import type { CategoryRepository } from '../repositories/sql/category.repository';
 import type { BatchRepository }    from '../repositories/sql/batch.repository';
-import type { SettingsRepository } from '../repositories/sql/settings.repository';
+import type { BatchService }       from './batch.service';
 import type { EventBus }           from '../events/event-bus';
-import type { Product, ProductFilters, PaginatedResult, CreateProductInput, UpdateProductInput, BulkCreateProductInput } from '../types/models';
+import type {
+  Product, ProductDetails, ProductFilters, PaginatedResult, CreateProductInput, UpdateProductInput,
+  BulkCreateProductInput, ImportedRow,
+} from '../types/models';
 import { Validate }                from '../common/validation';
 import { diffValues }              from '../common/audit-diff';
 import { translateSqlError }       from '../common/sql-errors';
-import { NotFoundError, ValidationError } from '../types/errors';
-import { Money }                   from '../common/money';
-import { numberSetting }           from '../common/number-settings';
+import { batchExpiry }             from '../common/expiry';
+import { restateLine }             from '../common/purchase-match';
+import { NotFoundError, ValidationError, BusinessRuleError } from '../types/errors';
+
+/** What receiving goods needs to know about their product. */
+export type ReceivingProduct = Pick<Product, 'id' | 'name' | 'parent_unit' | 'child_unit' | 'conversion_factor'>;
 
 export class ProductService {
   constructor(
@@ -17,7 +23,7 @@ export class ProductService {
     private readonly catRepo:  CategoryRepository,
     private readonly batchRepo: BatchRepository,
     private readonly bus:      EventBus,
-    private readonly settingsRepo?: SettingsRepository
+    private readonly batches:  BatchService
   ) {}
 
   async getAll(search?: string): Promise<Product[]> {
@@ -205,25 +211,150 @@ export class ProductService {
     return { deleted, errors };
   }
 
-  async bulkCreate(
-    items: BulkCreateProductInput[],
-    userId: number
-  ): Promise<Array<{ success: boolean; name: string; error?: string; id?: number }>> {
+  /** A product that goods can be received for. */
+  async getForReceiving(id: number): Promise<Product> {
+    const product = await this.getById(id);
+    if (product.is_active === 0) {
+      throw new BusinessRuleError(`"${product.name}" has been deleted, so nothing can be received for it`);
+    }
+    return product;
+  }
+
+  /**
+   * The product that goods are: the one with their barcode, or else with their
+   * name, completed with what it lacks; otherwise a new one. Two active products
+   * can't share a name (there is a unique index), so goods named like an
+   * existing product belong to it. Part of the caller's transaction.
+   */
+  async findOrCreate(details: ProductDetails, userId: number): Promise<{ product: ReceivingProduct; matchedBy: 'barcode' | 'name' | null }> {
+    const name = Validate.requiredString(details.name, 'Product name', 200);
+    const barcode = Validate.optionalString(details.barcode, 'Barcode', 100) ?? undefined;
+    const sameBarcode = barcode ? await this.repo.findByBarcode(barcode) : undefined;
+    const existing = sameBarcode ?? await this.repo.findByName(name);
+    if (existing) {
+      await this.complete(existing, details, userId);
+      return { product: existing, matchedBy: sameBarcode ? 'barcode' : 'name' };
+    }
+
+    const packSize = Validate.positiveInteger(details.conversion_factor ?? 1, 'Conversion factor');
+    const product = {
+      name,
+      parent_unit: details.parent_unit || 'Box',
+      child_unit: details.child_unit || (packSize > 1 ? 'Strip' : ''),
+      conversion_factor: packSize,
+    };
+    const { lastInsertRowid: id } = await this.repo.create({
+      ...product, barcode,
+      generic_name: details.generic_name,
+      usage_instructions: details.usage_instructions,
+      min_stock_level: Validate.nonNegativeNumber(details.min_stock_level ?? 0, 'Min stock level'),
+    }, details.category_name?.trim() ? await this._categoryId(details.category_name) : null);
+    return { product: { id, ...product }, matchedBy: null };
+  }
+
+  /**
+   * Fill in what a product lacks: its generic (scientific) name, its category
+   * and its barcode, unless another product has that barcode. What is already
+   * set is never overwritten: the product record stays the authority.
+   */
+  async complete(product: Product, details: Pick<ProductDetails, 'generic_name' | 'category_name' | 'barcode'>, userId: number): Promise<void> {
+    const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+    const generic = text(details.generic_name).slice(0, 200);
+    const category = text(details.category_name);
+    const barcode = text(details.barcode);
+    const change: UpdateProductInput = {};
+    const oldValues: Record<string, unknown> = {};
+    const newValues: Record<string, unknown> = {};
+    if (generic && !text(product.generic_name)) {
+      change.generic_name = generic;
+      oldValues.generic_name = product.generic_name ?? null;
+      newValues.generic_name = generic;
+    }
+    if (category && !product.category_id) {
+      change.category_id = await this._categoryId(category);
+      oldValues.category_id = product.category_id ?? null;
+      newValues.category_name = category;
+    }
+    if (barcode && !text(product.barcode) && !(await this.repo.findByBarcode(barcode))) {
+      change.barcode = barcode;
+      oldValues.barcode = product.barcode ?? null;
+      newValues.barcode = barcode;
+    }
+    if (Object.keys(change).length === 0) return;
+    await this.repo.update(product.id, change);
+    this.bus.emit('entity:mutated', {
+      action: 'UPDATE_PRODUCT', table: 'products',
+      recordId: product.id, userId, oldValues, newValues,
+    });
+  }
+
+  /** The category of that name, created when the pharmacy has none by that name yet. */
+  private async _categoryId(name: string): Promise<number> {
+    const cleaned = Validate.requiredString(name, 'Category name', 100);
+    const existing = await this.catRepo.findByName(cleaned);
+    return existing ? existing.id : (await this.catRepo.create(cleaned)).lastInsertRowid;
+  }
+
+  /** Products and stock from a file or quick entry. A row that can't be saved leaves nothing behind and doesn't stop the others. */
+  async bulkCreate(items: BulkCreateProductInput[], userId: number): Promise<ImportedRow[]> {
     if (!Array.isArray(items) || items.length === 0) {
       throw new ValidationError('Items array is required and must not be empty', 'items');
     }
-    const defaultMarkupPercent = numberSetting('default_markup_percent', await this.settingsRepo?.get('default_markup_percent'));
-    const results = await this.repo.bulkCreate(items, { defaultMarkupPercent });
-    const successCount = results.filter(r => r.success).length;
-    const failedCount = results.length - successCount;
+    const results: ImportedRow[] = [];
+    await this.repo.inTransaction(async () => {
+      for (const item of items) {
+        const name = String(item.name ?? '').trim();
+        try {
+          results.push({ success: true, name, ...await this.repo.savepoint(() => this._importRow(item, userId)) });
+        } catch (err) {
+          results.push({ success: false, name, error: (translateSqlError(err) as Error).message });
+        }
+      }
+    });
+
     const errors = results.filter(r => !r.success).map(r => `${r.name}: ${r.error}`);
-    if (successCount > 0 || failedCount > 0) {
-      this.bus.emit('entity:mutated', {
-        action: 'BULK_CREATE_PRODUCTS', table: 'products',
-        recordId: null, userId,
-        newValues: { scope: 'bulk', count: successCount, failedCount, errors },
-      });
-    }
+    this.bus.emit('entity:mutated', {
+      action: 'BULK_CREATE_PRODUCTS', table: 'products',
+      recordId: null, userId,
+      newValues: { scope: 'bulk', count: results.length - errors.length, failedCount: errors.length, errors },
+    });
     return results;
+  }
+
+  private async _importRow(item: BulkCreateProductInput, userId: number): Promise<{ id: number; created: boolean }> {
+    const goods = {
+      ...item,
+      expiry_date: batchExpiry(item.expiry_date, item.name),
+      quantity_base: Validate.nonNegativeNumber(item.quantity_base ?? 0, 'Quantity'),
+      cost_per_parent: item.cost_per_parent ?? 0,
+    };
+    if (item.product_id) { // quick entry, in the product's own units
+      const product = await this.getForReceiving(item.product_id);
+      await this.complete(product, item, userId);
+      if (goods.quantity_base > 0) await this.batches.receive(product, goods, userId);
+      return { id: product.id, created: false };
+    }
+    const { product, matchedBy } = await this.findOrCreate(item, userId);
+    if (goods.quantity_base > 0) {
+      // Every batch of a file has its own price, so an exported file comes back as it was.
+      await this.batches.receive(product, matchedBy ? ProductService._inPacksOf(product, goods) : goods, userId, { keepOtherPrices: true });
+    }
+    return { id: product.id, created: !matchedBy };
+  }
+
+  /** Goods counted in the packs of their row (a box of 10 strips), in those of their product (a box of 3). */
+  private static _inPacksOf<T extends BulkCreateProductInput & { quantity_base: number; cost_per_parent: number }>(product: ReceivingProduct, goods: T): T {
+    const packSize = product.conversion_factor || 1;
+    const from = { parentUnit: goods.parent_unit ?? '', childUnit: goods.child_unit ?? '', convFactor: goods.conversion_factor || 1 };
+    const line = restateLine(
+      { quantity: goods.quantity_base / from.convFactor, cost: goods.cost_per_parent, sellPrice: goods.selling_price_parent ?? 0, sellPriceChild: goods.selling_price_child ?? 0 },
+      from, { parentUnit: product.parent_unit ?? '', childUnit: product.child_unit ?? '', convFactor: packSize },
+    );
+    return {
+      ...goods,
+      quantity_base: Math.round(line.quantity * packSize),
+      cost_per_parent: line.cost, cost_per_child: undefined,
+      selling_price_parent: line.sellPrice, selling_price_child: line.sellPriceChild,
+    };
   }
 }

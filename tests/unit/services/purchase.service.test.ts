@@ -4,7 +4,7 @@ import type { Supplier, Purchase, PurchasePayment, CreatePurchaseInput } from '@
 import {
   createMockPurchaseRepo, createMockSupplierRepo,
   createMockExpenseRepo, createMockShiftRepo, createMockBaseRepo,
-  createMockBus, createMockProductRepo, createMockCategoryRepo,
+  createMockBus,
   runResult, sampleShift,
 } from '../../helpers/mocks';
 
@@ -45,17 +45,14 @@ function createService() {
   const shiftRepo    = createMockShiftRepo();
   const base         = createMockBaseRepo();
   const bus          = createMockBus();
-  const productRepo  = createMockProductRepo();
-  const categoryRepo = createMockCategoryRepo();
 
   const svc = new PurchaseService(
     purchaseRepo as any, supplierRepo as any,
     base as any, bus,
-    productRepo as any, categoryRepo as any,
-    {} as any, // goods: covered by tests/integration/goods-in.test.ts
+    {} as any, {} as any, // products and goods: covered by tests/integration/goods-in.test.ts
   );
 
-  return { svc, purchaseRepo, supplierRepo, expenseRepo, shiftRepo, base, bus, productRepo, categoryRepo };
+  return { svc, purchaseRepo, supplierRepo, expenseRepo, shiftRepo, base, bus };
 }
 
 // ─── Valid purchase input (debt-tracking only, no items) ─────────────────────

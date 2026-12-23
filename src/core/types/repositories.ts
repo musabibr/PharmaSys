@@ -25,7 +25,6 @@ import type {
   CreateProductInput, UpdateProductInput,
   CreateBatchInput, UpdateBatchInput,
   CreateExpenseInput, CreateCashDropInput,
-  BulkCreateProductInput,
   Supplier, CreateSupplierInput, UpdateSupplierInput,
   Purchase, PurchaseItem, PurchasePayment, PurchaseFilters,
   PurchasePaymentStatus, AgingPayment, UpcomingPayment,
@@ -122,7 +121,6 @@ export interface IProductRepository {
   softDelete(id: number): Promise<void>;
   hasActiveBatches(id: number): Promise<boolean>;
   getDeleteInfo(id: number): Promise<{ has_stock: boolean; batch_count: number; txn_count: number }>;
-  bulkCreate(items: BulkCreateProductInput[], opts?: { defaultMarkupPercent?: number }): Promise<Array<{ success: boolean; name: string; error?: string }>>;
 }
 
 // ─── Batch ───

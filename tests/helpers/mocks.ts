@@ -135,7 +135,6 @@ export function createMockProductRepo() {
     update: jest.fn().mockResolvedValue(undefined),
     delete: jest.fn().mockResolvedValue(undefined),
     getList: jest.fn().mockResolvedValue({ data: [], total: 0, page: 1, limit: 20, totalPages: 1 }),
-    bulkCreate: jest.fn().mockResolvedValue([]),
     hasActiveBatches: jest.fn().mockResolvedValue(false),
     softDelete: jest.fn().mockResolvedValue(undefined),
     getDeleteInfo: jest.fn().mockResolvedValue({ has_stock: false, batch_count: 0, txn_count: 0 }),

@@ -1,7 +1,5 @@
 import type { PurchaseRepository } from '../repositories/sql/purchase.repository';
 import type { SupplierRepository } from '../repositories/sql/supplier.repository';
-import type { ProductRepository } from '../repositories/sql/product.repository';
-import type { CategoryRepository } from '../repositories/sql/category.repository';
 import type { BaseRepository } from '../repositories/sql/base.repository';
 import type { EventBus } from '../events/event-bus';
 import type {
@@ -12,10 +10,11 @@ import type {
   UpdatePurchaseInput, ExpensePaymentMethod,
   PaymentAdjustmentStrategy, PurchasePendingItem, EnrichedPendingItem,
   SupplierProductFilters, SupplierProductRecord,
-  Product, UpdateProductInput, ProductSupplierRecord, PurchaseMatchContext,
+  ProductDetails, UpdateProductInput, ProductSupplierRecord, PurchaseMatchContext,
   PurchasePaymentStatus,
 } from '../types/models';
 import type { BatchService } from './batch.service';
+import type { ProductService, ReceivingProduct } from './product.service';
 import { Validate } from '../common/validation';
 import { Money } from '../common/money';
 import { packPrice } from '../common/batch-prices';
@@ -34,24 +33,16 @@ export interface PurchaseOrderLinker {
   relink(purchaseId: number, purchaseOrderId: number): Promise<void>;
 }
 
-/** Gives an existing product new units (as editing the product does), inside the purchase's transaction. */
-export interface ProductUnitUpdater {
-  apply(productId: number, units: { parent_unit: string; child_unit: string; conversion_factor: number; rescale_stock: 'keep_units' | 'keep_packs' }, userId: number): Promise<void>;
-}
-
 export class PurchaseService {
   constructor(
     private readonly purchaseRepo: PurchaseRepository,
     private readonly supplierRepo: SupplierRepository,
     private readonly base:         BaseRepository,
     private readonly bus:          EventBus,
-    private readonly productRepo:  ProductRepository,
-    private readonly categoryRepo: CategoryRepository,
+    private readonly products:     ProductService,
     private readonly batches:      BatchService,
     /** Matches invoices to purchase orders (L4). */
     private readonly orders?: PurchaseOrderLinker,
-    /** Applies the invoice's units to a matched product (Match step). */
-    private readonly productUnits?: ProductUnitUpdater,
   ) {}
 
   // ─── Supplier CRUD ───────────────────────────────────────────────────────────
@@ -197,9 +188,7 @@ export class PurchaseService {
     limit?: number,
   ): Promise<PaginatedResult<ProductSupplierRecord>> {
     Validate.id(productId, 'Product');
-    const product = await this.productRepo.getById(productId);
-    if (!product) throw new NotFoundError('Product', productId);
-
+    await this.products.getById(productId);
     return await this.purchaseRepo.getSuppliersByProduct(productId, page, limit);
   }
 
@@ -889,7 +878,7 @@ export class PurchaseService {
 
   /** A line restated in the units of the product it is received for (a box of 10 strips as boxes of 3). */
   private static _inUnitsOf(
-    product: Product,
+    product: ReceivingProduct,
     item: CreatePurchaseItemInput,
     units: { parent_unit?: string; child_unit?: string | null; conversion_factor?: number } | undefined,
   ): CreatePurchaseItemInput {
@@ -923,7 +912,7 @@ export class PurchaseService {
       }
       const { product, line } = item.product_id
         ? await this._knownProduct(item.product_id, item, userId)
-        : await this._productByName(item.new_product!, item, userId);
+        : await this._describedProduct(item.new_product!, item, userId);
 
       if (!(item.quantity > 0)) {
         throw new ValidationError(`Item quantity must be greater than 0 for "${product.name}"`);
@@ -957,112 +946,30 @@ export class PurchaseService {
 
   /** The product a line names by its number, in the units the invoice may give it, and the line in those units. */
   private async _knownProduct(id: number, item: CreatePurchaseItemInput, userId: number) {
-    let product = await this.productRepo.getById(id);
-    if (!product) throw new NotFoundError('Product', id);
-    if (product.is_active === 0) {
-      throw new BusinessRuleError(`"${product.name}" has been deleted, so nothing can be received for it`);
-    }
-    // Match step: the invoice's units, applied first so this line is
-    // received (and priced per small unit) in them.
+    let product = await this.products.getForReceiving(id);
+    // Match step: the invoice's units, applied first so this line is received
+    // (and priced per small unit) in them.
     if (item.product_units) {
-      if (!this.productUnits) throw new ValidationError('Changing a product\'s units is not available here', 'product_units');
-      await this.productUnits.apply(id, PurchaseService._productUnits(item.product_units, product.name), userId);
-      product = (await this.productRepo.getById(id))!;
+      product = await this.products.update(id, PurchaseService._productUnits(item.product_units, product.name), userId);
     }
-    await this._fillProductDetails(product, item, userId);
+    await this.products.complete(product, item, userId);
     return { product, line: PurchaseService._inUnitsOf(product, item, item.line_units) };
   }
 
-  /**
-   * The product a line describes: the one with that barcode or name, or else a
-   * new one. Two active products can't share a name (there is a unique index),
-   * so a line that names an existing product belongs to it; telling apart
-   * products with nearly the same name is up to the Match step.
-   */
-  private async _productByName(np: NonNullable<CreatePurchaseItemInput['new_product']>, item: CreatePurchaseItemInput, userId: number) {
-    const name = Validate.requiredString(np.name, 'Product name', 200);
-    const barcode = Validate.optionalString(np.barcode, 'Barcode', 100) ?? undefined;
-    const byBarcode = barcode ? await this.productRepo.findByBarcode(barcode) : undefined;
-    const existing = byBarcode ?? await this.productRepo.findByName(name);
-
-    let product = existing;
-    if (existing) {
-      await this._fillProductDetails(existing, np, userId);
-    } else {
-      const { lastInsertRowid: id } = await this.productRepo.create({
-        name,
-        generic_name: np.generic_name,
-        usage_instructions: np.usage_instructions,
-        barcode,
-        parent_unit: np.parent_unit ?? 'Unit',
-        child_unit: np.child_unit ?? '',
-        conversion_factor: Validate.positiveInteger(np.conversion_factor ?? 1, 'Conversion factor'),
-        min_stock_level: np.min_stock_level,
-      }, np.category_name?.trim() ? await this._categoryIdFor(np.category_name) : null);
-      product = await this.productRepo.getById(id);
-    }
-
+  /** The product a line describes. Telling apart products with nearly the same name is up to the Match step. */
+  private async _describedProduct(details: ProductDetails, item: CreatePurchaseItemInput, userId: number) {
+    const { product, matchedBy } = await this.products.findOrCreate({ ...details, parent_unit: details.parent_unit || 'Unit' }, userId);
     this.bus.emit('entity:mutated', {
-      action: existing ? 'UPDATE_PRODUCT' : 'CREATE_PRODUCT', table: 'products',
-      recordId: product!.id, userId,
+      action: matchedBy ? 'UPDATE_PRODUCT' : 'CREATE_PRODUCT', table: 'products',
+      recordId: product.id, userId,
       newValues: {
-        name,
+        name: details.name,
         source: 'purchase_import',
         // By name alone: worth a trace, the product may be another one.
-        ...(existing && !byBarcode ? { name_merged: true } : {}),
+        ...(matchedBy === 'name' ? { name_merged: true } : {}),
       },
     });
-    return { product: product!, line: existing ? PurchaseService._inUnitsOf(existing, item, np) : item };
-  }
-
-  /** The category of that name, created when the pharmacy has none by that name yet. */
-  private async _categoryIdFor(name: string): Promise<number> {
-    const cleaned = Validate.requiredString(name, 'Category name', 100);
-    const existing = await this.categoryRepo.findByName(cleaned);
-    if (existing) return existing.id;
-    const created = await this.categoryRepo.create(cleaned);
-    return created.lastInsertRowid as number;
-  }
-
-  /**
-   * What an invoice line tells about a product that the product lacks: its
-   * generic (scientific) name, its category and its barcode, unless another
-   * product has that barcode. What is already set is never overwritten — the
-   * product record stays the authority.
-   */
-  private async _fillProductDetails(
-    product: Product,
-    details: { generic_name?: unknown; category_name?: unknown; barcode?: unknown },
-    userId: number,
-  ): Promise<void> {
-    const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
-    const generic = text(details.generic_name).slice(0, 200);
-    const category = text(details.category_name);
-    const barcode = text(details.barcode);
-    const change: UpdateProductInput = {};
-    const oldValues: Record<string, unknown> = {};
-    const newValues: Record<string, unknown> = {};
-    if (generic && !text(product.generic_name)) {
-      change.generic_name = generic;
-      oldValues.generic_name = product.generic_name ?? null;
-      newValues.generic_name = generic;
-    }
-    if (category && !product.category_id) {
-      change.category_id = await this._categoryIdFor(category);
-      oldValues.category_id = product.category_id ?? null;
-      newValues.category_name = category;
-    }
-    if (barcode && !text(product.barcode) && !(await this.productRepo.findByBarcode(barcode))) {
-      change.barcode = barcode;
-      oldValues.barcode = product.barcode ?? null;
-      newValues.barcode = barcode;
-    }
-    if (Object.keys(change).length === 0) return;
-    await this.productRepo.update(product.id, change);
-    this.bus.emit('entity:mutated', {
-      action: 'UPDATE_PRODUCT', table: 'products',
-      recordId: product.id, userId, oldValues, newValues,
-    });
+    return { product, line: matchedBy ? PurchaseService._inUnitsOf(product, item, details) : item };
   }
 
   private _validatePaymentPlan(data: CreatePurchaseInput, totalAmount?: number): void {
@@ -1442,14 +1349,14 @@ export class PurchaseService {
   }
 
   /** The invoice's units for a matched product (Match step), checked before anything is written. */
-  private static _productUnits(units: NonNullable<CreatePurchaseItemInput['product_units']>, label: string) {
+  private static _productUnits(units: NonNullable<CreatePurchaseItemInput['product_units']>, label: string): UpdateProductInput {
     const parent = Validate.requiredString(units.parent_unit, `Base unit for "${label}"`, 30);
     const child = Validate.optionalString(units.child_unit, `Small unit for "${label}"`, 30);
     const cf = child ? Validate.positiveInteger(units.conversion_factor, `Conversion factor for "${label}"`) : 1;
     const rescale = units.rescale_stock === undefined || units.rescale_stock === null
       ? 'keep_units' as const
       : Validate.enum(units.rescale_stock, ['keep_units', 'keep_packs'] as const, 'Existing stock');
-    return { parent_unit: parent, child_unit: child ?? '', conversion_factor: cf, rescale_stock: rescale };
+    return { parent_unit: parent, child_unit: child ?? '', conversion_factor: cf, rescaleStock: rescale };
   }
 
   async mergePurchases(targetId: number, sourceIds: number[], userId: number): Promise<Purchase> {
