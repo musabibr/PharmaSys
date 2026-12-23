@@ -162,13 +162,12 @@ describe('UserService', () => {
       expect(updateCall.password_hash).toMatch(/^[a-f0-9]+:[a-f0-9]+$/);
     });
 
-    it('does not update password when shorter than 8 chars', async () => {
+    it('refuses a password shorter than 8 chars', async () => {
       const { svc, userRepo } = createService();
       userRepo.getById.mockResolvedValue(adminUserPublic);
 
-      await svc.update(1, { password: 'short' }, 1);
-      const updateCall = userRepo.update.mock.calls[0][1];
-      expect(updateCall.password_hash).toBeUndefined();
+      await expect(svc.update(1, { password: 'short' }, 1)).rejects.toThrow(ValidationError);
+      expect(userRepo.update).not.toHaveBeenCalled();
     });
 
     it('emits entity:mutated on update', async () => {

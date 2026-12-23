@@ -619,8 +619,8 @@ export function SettingsPage() {
       toast.error(t('Current password is required'));
       return;
     }
-    if (newPassword.length < 6) {
-      toast.error(t('New password must be at least 6 characters'));
+    if (newPassword.length < 8) {
+      toast.error(t('Password must be at least 8 characters'));
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -1478,7 +1478,7 @@ export function SettingsPage() {
                         type={showNewPassword ? 'text' : 'password'}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
-                        placeholder={t('Minimum 6 characters')}
+                        placeholder={t('Minimum 8 characters')}
                         className="pe-10"
                       />
                       <button
@@ -1520,7 +1520,7 @@ export function SettingsPage() {
                     disabled={
                       changingPassword ||
                       !currentPassword ||
-                      newPassword.length < 6 ||
+                      newPassword.length < 8 ||
                       newPassword !== confirmPassword
                     }
                     className="gap-1.5"

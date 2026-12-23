@@ -38,6 +38,14 @@ export class UserRepository implements IUserRepository {
     );
   }
 
+  async countOtherActiveAdmins(id: number): Promise<number> {
+    const row = await this.base.getOne<{ cnt: number }>(
+      `SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin' AND is_active = 1 AND id <> ?`,
+      [id]
+    );
+    return row?.cnt ?? 0;
+  }
+
   async findByUsername(username: string): Promise<User | undefined> {
     return await this.base.getOne<User>(
       `SELECT id, username, password_hash, full_name, role,

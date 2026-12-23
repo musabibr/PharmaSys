@@ -99,6 +99,7 @@ export function createMockUserRepo() {
     getAll: jest.fn().mockResolvedValue([adminUserPublic]),
     getById: jest.fn().mockResolvedValue(adminUserPublic),
     getFullById: jest.fn().mockResolvedValue(undefined),
+    countOtherActiveAdmins: jest.fn().mockResolvedValue(1),
     findByUsername: jest.fn().mockResolvedValue(undefined),
     create: jest.fn().mockResolvedValue(runResult(10)),
     update: jest.fn().mockResolvedValue(undefined),

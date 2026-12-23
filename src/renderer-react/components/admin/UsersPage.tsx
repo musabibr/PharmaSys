@@ -409,8 +409,8 @@ export function UsersPage() {
       if (!form.password) {
         return t('Password is required');
       }
-      if (form.password.length < 6) {
-        return t('Password must be at least 6 characters');
+      if (form.password.length < 8) {
+        return t('Password must be at least 8 characters');
       }
     }
     return null;
@@ -487,8 +487,8 @@ export function UsersPage() {
       setResetError(t('Password is required'));
       return;
     }
-    if (resetNewPassword.length < 6) {
-      setResetError(t('Password must be at least 6 characters'));
+    if (resetNewPassword.length < 8) {
+      setResetError(t('Password must be at least 8 characters'));
       return;
     }
     if (resetNewPassword !== resetConfirmPassword) {
@@ -811,7 +811,7 @@ export function UsersPage() {
                       type={showCreatePassword ? 'text' : 'password'}
                       value={form.password}
                       onChange={(e) => updateForm({ password: e.target.value })}
-                      placeholder={t('Minimum 6 characters')}
+                      placeholder={t('Minimum 8 characters')}
                       autoComplete="new-password"
                       className="pe-9"
                     />
@@ -947,7 +947,7 @@ export function UsersPage() {
                     type={showResetNewPassword ? 'text' : 'password'}
                     value={resetNewPassword}
                     onChange={(e) => setResetNewPassword(e.target.value)}
-                    placeholder={t('Minimum 6 characters')}
+                    placeholder={t('Minimum 8 characters')}
                     autoComplete="new-password"
                     className="pe-9"
                   />

@@ -3,7 +3,7 @@ import type { UserRepository } from '../repositories/sql/user.repository';
 import type { EventBus }       from '../events/event-bus';
 import type { UserPublic, CreateUserInput, UpdateUserInput } from '../types/models';
 import { Validate }            from '../common/validation';
-import { NotFoundError, ValidationError } from '../types/errors';
+import { BusinessRuleError, NotFoundError, ValidationError } from '../types/errors';
 import { ALL_PERMISSION_KEYS, deriveLegacyPermissions } from '../common/permissions';
 import type { PermissionKey } from '../common/permissions';
 import { diffValues } from '../common/audit-diff';
@@ -36,9 +36,7 @@ export class UserService {
     const fullName = Validate.requiredString(data.full_name, 'Full name', 100);
     const role     = Validate.enum(data.role, ['admin', 'pharmacist', 'cashier'] as const, 'Role');
 
-    if (!data.password || data.password.length < 8) {
-      throw new ValidationError('Password must be at least 8 characters', 'password');
-    }
+    const password = Validate.passwordString(data.password);
 
     const existing = await this.repo.findByUsername(username);
     if (existing) throw new ValidationError('Username already exists', 'username');
@@ -46,7 +44,7 @@ export class UserService {
     // Resolve permissions: if micro-permissions provided, use them; otherwise use legacy booleans
     const { permissionsJson, legacyPerms } = this._resolveInputPermissions(data);
 
-    const hash = hashPassword(data.password);
+    const hash = hashPassword(password);
     // H7: the findByUsername check above races, and is case-sensitive where
     // the UNIQUE column may not be — translate the constraint violation into
     // a field error rather than a generic 500.
@@ -77,18 +75,25 @@ export class UserService {
     const existing = await this.repo.getById(id);
     if (!existing) throw new NotFoundError('User', id);
 
-    const fullName = data.full_name
+    // Only what is given changes; the Users screen sends just is_active to
+    // switch someone off or on.
+    const fullName = data.full_name !== undefined
       ? Validate.requiredString(data.full_name, 'Full name', 100)
       : existing.full_name;
-    const role = data.role
+    const role = data.role !== undefined
       ? Validate.enum(data.role, ['admin', 'pharmacist', 'cashier'] as const, 'Role')
       : existing.role;
+    const isActive = data.is_active === undefined ? existing.is_active === 1 : Boolean(Number(data.is_active));
+    const passwordHash = data.password ? hashPassword(Validate.passwordString(data.password)) : undefined;
 
-    const passwordHash = (data.password && data.password.length >= 8)
-      ? hashPassword(data.password) : undefined;
+    if (existing.role === 'admin' && existing.is_active && (role !== 'admin' || !isActive)
+        && await this.repo.countOtherActiveAdmins(id) === 0) {
+      throw new BusinessRuleError(
+        'This is the only active administrator. Make another user an administrator first.'
+      );
+    }
 
-    // Resolve permissions: if micro-permissions provided, use them; otherwise use legacy booleans
-    const { permissionsJson, legacyPerms } = this._resolveInputPermissions(data);
+    const { permissionsJson, legacyPerms } = this._resolveInputPermissions(data, existing);
 
     await this.repo.update(id, {
       full_name: fullName, role, password_hash: passwordHash,
@@ -96,7 +101,7 @@ export class UserService {
       perm_inventory: legacyPerms.perm_inventory === 1,
       perm_reports:   legacyPerms.perm_reports === 1,
       permissions_json: permissionsJson,
-      is_active:      data.is_active,
+      is_active:      isActive,
     });
 
     // Diff every field that actually changed — full_name/is_active/permissions
@@ -110,7 +115,7 @@ export class UserService {
       },
       {
         full_name: fullName, role,
-        is_active: data.is_active, permissions_json: permissionsJson,
+        is_active: isActive ? 1 : 0, permissions_json: permissionsJson,
       },
     );
     if (passwordHash) newValues.password_changed = true;
@@ -127,9 +132,7 @@ export class UserService {
 
   async resetPassword(userId: number, newPassword: string, resetBy: number): Promise<void> {
     Validate.id(userId);
-    if (!newPassword || newPassword.length < 8) {
-      throw new ValidationError('Password must be at least 8 characters', 'password');
-    }
+    Validate.passwordString(newPassword);
     if (!await this.repo.getById(userId)) throw new NotFoundError('User', userId);
 
     const hash = hashPassword(newPassword);
@@ -157,31 +160,35 @@ export class UserService {
 
   /**
    * Resolve input permissions into permissions_json and legacy column values.
-   * If `permissions` array is provided, it takes precedence and legacy columns are derived.
-   * Otherwise, legacy booleans are used as-is and permissions_json stays null.
+   * If a `permissions` array is provided, it takes precedence and legacy columns are derived.
+   * Otherwise legacy booleans are used and permissions_json is cleared. With neither, a user
+   * who is being edited keeps what they have.
    */
-  private _resolveInputPermissions(data: { permissions?: PermissionKey[]; perm_finance?: boolean; perm_inventory?: boolean; perm_reports?: boolean }): {
+  private _resolveInputPermissions(
+    data: { permissions?: PermissionKey[]; perm_finance?: boolean; perm_inventory?: boolean; perm_reports?: boolean },
+    existing?: UserPublic,
+  ): {
     permissionsJson: string | null;
     legacyPerms: { perm_finance: number; perm_inventory: number; perm_reports: number };
   } {
     if (data.permissions) {
-      // Validate all keys are known
       const validKeys = new Set<string>(ALL_PERMISSION_KEYS);
       const filtered = data.permissions.filter(k => validKeys.has(k));
-      const legacy = deriveLegacyPermissions(filtered);
       return {
         permissionsJson: JSON.stringify(filtered),
-        legacyPerms: legacy,
+        legacyPerms: deriveLegacyPermissions(filtered),
       };
     }
 
-    // No micro-permissions provided — use legacy booleans
+    const legacy = (key: 'perm_finance' | 'perm_inventory' | 'perm_reports') =>
+      data[key] === undefined ? existing?.[key] ?? 0 : data[key] ? 1 : 0;
+    const given = [data.perm_finance, data.perm_inventory, data.perm_reports].some((v) => v !== undefined);
     return {
-      permissionsJson: null,
+      permissionsJson: given ? null : existing?.permissions_json ?? null,
       legacyPerms: {
-        perm_finance:   data.perm_finance ? 1 : 0,
-        perm_inventory: data.perm_inventory ? 1 : 0,
-        perm_reports:   data.perm_reports ? 1 : 0,
+        perm_finance:   legacy('perm_finance'),
+        perm_inventory: legacy('perm_inventory'),
+        perm_reports:   legacy('perm_reports'),
       },
     };
   }

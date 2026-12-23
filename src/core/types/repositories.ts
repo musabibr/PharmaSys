@@ -86,6 +86,7 @@ export interface IAuthRepository {
 export interface IUserRepository {
   getAll(): Promise<UserPublic[]>;
   getById(id: number): Promise<UserPublic | undefined>;
+  countOtherActiveAdmins(id: number): Promise<number>;
   getFullById(id: number): Promise<User | undefined>;
   create(data: CreateUserInput & { password_hash: string }): Promise<RunResult>;
   update(id: number, data: UpdateUserInput & { password_hash?: string }): Promise<void>;
