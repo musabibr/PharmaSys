@@ -293,8 +293,11 @@ export interface CycleCountItem {
   cycle_count_id: number;
   product_id: number;
   batch_id: number | null;
+  /** Stock when the count was started. */
   expected_quantity: number;
   counted_quantity: number | null;
+  /** Stock at the moment it was counted; the variance is measured against this. */
+  system_quantity: number | null;
   variance: number | null;
   status: 'pending' | 'counted' | 'verified';
   product_name?: string;

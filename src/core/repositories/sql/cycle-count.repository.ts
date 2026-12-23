@@ -68,18 +68,22 @@ export class CycleCountRepository {
     }
   }
 
-  async updateItemCount(id: number, counted_quantity: number, variance: number): Promise<void> {
+  async updateItemCount(id: number, counted_quantity: number, system_quantity: number, variance: number): Promise<void> {
     await this.base.runImmediate(
       `UPDATE cycle_count_items
-       SET counted_quantity = ?, variance = ?, status = 'counted'
+       SET counted_quantity = ?, system_quantity = ?, variance = ?, status = 'counted'
        WHERE id = ?`,
-      [counted_quantity, variance, id]
+      [counted_quantity, system_quantity, variance, id]
     );
   }
 
-  async getItemById(id: number): Promise<CycleCountItem | undefined> {
-    return await this.base.getOne<CycleCountItem>(
-      `SELECT * FROM cycle_count_items WHERE id = ?`,
+  /** One item, with the status of the count it belongs to. */
+  async getItemById(id: number): Promise<(CycleCountItem & { count_status: CycleCount['status'] }) | undefined> {
+    return await this.base.getOne<CycleCountItem & { count_status: CycleCount['status'] }>(
+      `SELECT i.*, c.status AS count_status
+       FROM cycle_count_items i
+       JOIN cycle_counts c ON c.id = i.cycle_count_id
+       WHERE i.id = ?`,
       [id]
     );
   }

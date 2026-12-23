@@ -1,9 +1,10 @@
 import type { CycleCountRepository } from '../repositories/sql/cycle-count.repository';
 import type { BatchRepository } from '../repositories/sql/batch.repository';
 import type { EventBus } from '../events/event-bus';
-import type { CycleCount } from '../types/models';
+import type { Batch, BatchStatus, CycleCount, CycleCountItem } from '../types/models';
 import { NotFoundError, BusinessRuleError } from '../types/errors';
 import { todayLocalISO } from '../common/expiry';
+import { Validate } from '../common/validation';
 
 export class CycleCountService {
   constructor(
@@ -23,7 +24,8 @@ export class CycleCountService {
   }
 
   async create(data: { name: string; assigned_to?: number; notes?: string }, userId: number): Promise<CycleCount> {
-    const id = await this.repo.create({ ...data, created_by: userId });
+    const name = Validate.requiredString(data.name, 'Name', 200);
+    const id = await this.repo.create({ ...data, name, created_by: userId });
     this.bus.emit('entity:mutated', {
       action: 'CREATE_CYCLE_COUNT', table: 'cycle_counts',
       recordId: id, userId, newValues: data
@@ -41,18 +43,13 @@ export class CycleCountService {
       productIdList = [...new Set(productIds)];
     } else {
       // No scope → every product that currently has active, non-expired, in-stock batches.
-      const activeBatches = await this.batchRepo.getAll({ status: 'active' });
-      const today = todayLocalISO();
-      productIdList = [...new Set(
-        activeBatches
-          .filter(b => b.quantity_base > 0 && (!b.expiry_date || b.expiry_date >= today))
-          .map(b => b.product_id)
-      )];
+      productIdList = await this.batchRepo.getProductIdsInStock();
     }
 
     // PRODUCT-LEVEL: one count row per product, expected = sum of its live batch quantities.
     // The stock count is total-based (e.g. "3 boxes + 2 strips"); the per-batch distribution
-    // of any variance happens at apply time in complete(). A selected product always gets a
+    // of any variance happens at apply time in complete(). It only shows what to expect; the
+    // variance is measured when the item is counted. A selected product always gets a
     // row even if it has no batches (expected 0), so nothing the user picks goes missing.
     const batches = await this.batchRepo.getBatchesForProducts(productIdList);
     const totals = new Map<number, number>();
@@ -86,14 +83,22 @@ export class CycleCountService {
 
     const item = await this.repo.getItemById(itemId);
     if (!item) throw new NotFoundError('CycleCountItem', itemId);
+    if (item.count_status !== 'in_progress') {
+      throw new BusinessRuleError('This stock count is completed, so its quantities can no longer be changed.');
+    }
 
-    const variance = counted_quantity - item.expected_quantity;
+    // The shop keeps selling while the shelves are counted, so the count is
+    // compared with the stock at this moment. Measured against the stock at the
+    // start, earlier sales look like a loss; at the end, later sales look like
+    // stock that was found, and completing the count would add it.
+    const system_quantity = await this._liveStock(item.product_id);
+    const variance = counted_quantity - system_quantity;
 
-    await this.repo.updateItemCount(itemId, counted_quantity, variance);
+    await this.repo.updateItemCount(itemId, counted_quantity, system_quantity, variance);
 
     this.bus.emit('entity:mutated', {
       action: 'RECORD_CYCLE_COUNT_ITEM', table: 'cycle_count_items',
-      recordId: itemId, userId, newValues: { counted_quantity, variance }
+      recordId: itemId, userId, newValues: { counted_quantity, system_quantity, variance }
     });
   }
 
@@ -115,7 +120,10 @@ export class CycleCountService {
 
         for (const item of cc.items) {
           if (item.status !== 'counted' || item.counted_quantity == null) continue;
-          await this._applyProductCount(item.product_id, item.counted_quantity, cc.name, userId);
+          // Items counted before system_quantity was recorded are compared with
+          // today's stock, as they always were.
+          const system = item.system_quantity ?? await this._liveStock(item.product_id);
+          await this._applyVariance(item, item.counted_quantity - system, cc.name, userId);
         }
       }
     });
@@ -128,49 +136,54 @@ export class CycleCountService {
     return await this.getById(id);
   }
 
-  /**
-   * Reconcile a product's total stock to the physically-counted total by distributing the
-   * difference across its live batches: shortages come off the oldest-expiry batch first
-   * (FIFO), found stock is added to the newest-expiry batch. Each per-batch change is recorded
-   * as a correction adjustment, so the reconciliation ledger stays in sync — the sum of the
-   * adjustments equals the product-level variance. Uses CURRENT batch quantities (not the
-   * start snapshot) so sales made during the count don't desync stock.
-   */
-  private async _applyProductCount(productId: number, countedBase: number, ccName: string, userId: number): Promise<void> {
-    const batches = await this.batchRepo.getBatchesForProducts([productId]); // oldest-expiry first
-    const currentTotal = batches.reduce((s, b) => s + b.quantity_base, 0);
-    const delta = countedBase - currentTotal;
-    if (delta === 0) return;
+  /** What the system says is on the shelf: everything not sold out, quarantined stock included. */
+  private async _liveStock(productId: number): Promise<number> {
+    const batches = await this.batchRepo.getBatchesForProducts([productId]);
+    return batches.reduce((sum, b) => sum + b.quantity_base, 0);
+  }
 
-    if (delta < 0) {
-      // Shortage — remove |delta| starting from the oldest-expiry batch.
-      let toRemove = -delta;
-      for (const b of batches) {
-        if (toRemove <= 0) break;
-        const take = Math.min(b.quantity_base, toRemove);
-        if (take <= 0) continue;
-        const newQty = b.quantity_base - take;
-        const newStatus = newQty === 0 ? 'sold_out' : b.status;
-        const ok = await this.batchRepo.updateQuantityOptimistic(b.id, newQty, newStatus, b.version);
-        if (!ok) throw new BusinessRuleError(`Batch ${b.id} was modified concurrently. Please retry the count.`);
-        await this.batchRepo.insertAdjustment({
-          product_id: productId, batch_id: b.id, quantity_base: take,
-          reason: `Stock count (${ccName})`, type: 'correction', user_id: userId,
-        });
-        toRemove -= take;
-      }
-    } else {
-      // Overage / found stock — add to the newest-expiry batch (last in oldest-first order).
-      if (batches.length === 0) return; // no batch to attribute found stock to
-      const target = batches[batches.length - 1];
-      const newQty = target.quantity_base + delta;
-      const newStatus = newQty > 0 && target.status === 'sold_out' ? 'active' : target.status;
-      const ok = await this.batchRepo.updateQuantityOptimistic(target.id, newQty, newStatus, target.version);
-      if (!ok) throw new BusinessRuleError(`Batch ${target.id} was modified concurrently. Please retry the count.`);
+  /**
+   * Book the difference a count found, as a change to whatever the stock is now: sales made
+   * since the count don't alter it. Shortages come off the oldest-expiry batch first (FIFO).
+   * Each per-batch change is recorded as a correction adjustment, so the reconciliation ledger
+   * stays in sync.
+   */
+  private async _applyVariance(item: CycleCountItem, delta: number, ccName: string, userId: number): Promise<void> {
+    const productId = item.product_id;
+    const change = async (batch: Batch, removed: number, status: BatchStatus) => {
+      const ok = await this.batchRepo.updateQuantityOptimistic(batch.id, batch.quantity_base - removed, status, batch.version);
+      if (!ok) throw new BusinessRuleError(`Batch ${batch.id} was modified concurrently. Please retry the count.`);
       await this.batchRepo.insertAdjustment({
-        product_id: productId, batch_id: target.id, quantity_base: -delta,
+        product_id: productId, batch_id: batch.id, quantity_base: removed,
         reason: `Stock count (${ccName})`, type: 'correction', user_id: userId,
       });
+    };
+
+    if (delta < 0) {
+      let toRemove = -delta;
+      for (const batch of await this.batchRepo.getBatchesForProducts([productId])) { // oldest expiry first
+        const take = Math.min(batch.quantity_base, toRemove);
+        if (take <= 0) continue;
+        await change(batch, take, take === batch.quantity_base ? 'sold_out' : batch.status);
+        toRemove -= take;
+      }
+    } else if (delta > 0) {
+      const target = await this._batchForFoundStock(productId);
+      if (!target) {
+        throw new BusinessRuleError(
+          `Counted ${item.counted_quantity} of "${item.product_name}", but it has no batch to add them to. ` +
+          'Add a batch for it, then count it again.'
+        );
+      }
+      const expired = target.expiry_date < todayLocalISO();
+      await change(target, -delta, target.status === 'sold_out' ? (expired ? 'quarantine' : 'active') : target.status);
     }
+  }
+
+  /** Found stock goes to the longest-dated batch on sale, else a quarantined one, else one that was sold out. */
+  private async _batchForFoundStock(productId: number): Promise<Batch | undefined> {
+    const batches = await this.batchRepo.getByProduct(productId); // oldest expiry first
+    const last = (status: BatchStatus) => batches.filter((b) => b.status === status).pop();
+    return last('active') ?? last('quarantine') ?? last('sold_out');
   }
 }

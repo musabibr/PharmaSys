@@ -35,6 +35,15 @@ export class BatchRepository implements IBatchRepository {
     );
   }
 
+  /** Every product with stock that can be sold today. */
+  async getProductIdsInStock(): Promise<number[]> {
+    const rows = await this.base.getAll<{ product_id: number }>(
+      `SELECT DISTINCT product_id FROM batches
+       WHERE status = 'active' AND quantity_base > 0 AND expiry_date >= ${TODAY_SQL}`
+    );
+    return rows.map((r) => r.product_id);
+  }
+
   /** Live (active/quarantine) batches for a set of products — used to scope a stock count. */
   async getBatchesForProducts(productIds: number[]): Promise<Batch[]> {
     if (productIds.length === 0) return [];

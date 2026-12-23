@@ -1,11 +1,13 @@
 import { CycleCountService } from '@core/services/cycle-count.service';
 
 /**
- * Stock-integrity coverage for product-level stock-count completion.
- * On complete, the counted product total is reconciled against the batches' CURRENT
- * quantities (not the start snapshot): shortages come off the oldest-expiry batch first,
- * and each per-batch change is recorded as a correction adjustment so the reconciliation
- * ledger stays in sync with actual stock.
+ * Stock-integrity coverage for product-level stock-count completion: shortages come off
+ * the oldest-expiry batch first, and each per-batch change is recorded as a correction
+ * adjustment so the reconciliation ledger stays in sync with actual stock.
+ *
+ * These items carry no system_quantity, like those counted before it was recorded: they are
+ * reconciled against the batches' CURRENT quantities. Items counted since then are covered
+ * in tests/integration/stock-count.test.ts.
  */
 function makeService(cc: any, batches: any[]) {
   const repo = {

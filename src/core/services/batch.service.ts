@@ -407,7 +407,15 @@ export class BatchService {
       if (!batch) throw new NotFoundError('Batch', adj.batch_id);
 
       const newQty = batch.quantity_base + adj.quantity_base;
-      const newStatus = newQty > 0 && batch.status === 'sold_out' ? 'active' : batch.status;
+      if (newQty < 0) {
+        throw new BusinessRuleError(
+          `This adjustment added ${-adj.quantity_base} units, but only ${batch.quantity_base} are left in the batch. ` +
+          'The others were already sold or removed, so it cannot be reversed.'
+        );
+      }
+      const newStatus = newQty > 0 && batch.status === 'sold_out' ? 'active'
+        : newQty === 0 && batch.status === 'active' ? 'sold_out'
+        : batch.status;
 
       const success = await this.repo.updateQuantityOptimistic(batch.id, newQty, newStatus, batch.version);
       if (!success) throw new ConflictError('Batch was modified concurrently. Please retry.');

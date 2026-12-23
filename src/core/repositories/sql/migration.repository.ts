@@ -369,6 +369,7 @@ export class MigrationRepository {
         batch_id INTEGER,
         expected_quantity INTEGER NOT NULL DEFAULT 0,
         counted_quantity INTEGER,
+        system_quantity INTEGER,
         variance INTEGER,
         status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'counted', 'verified')),
         FOREIGN KEY (cycle_count_id) REFERENCES cycle_counts(id) ON DELETE CASCADE,
@@ -688,6 +689,7 @@ export class MigrationRepository {
       batch_id INTEGER,
       expected_quantity INTEGER NOT NULL DEFAULT 0,
       counted_quantity INTEGER,
+      system_quantity INTEGER,
       variance INTEGER,
       status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'counted', 'verified')),
       FOREIGN KEY (cycle_count_id) REFERENCES cycle_counts(id) ON DELETE CASCADE,
@@ -695,6 +697,10 @@ export class MigrationRepository {
       FOREIGN KEY (batch_id) REFERENCES batches(id)
     )`);
     await this.base.rawRun('CREATE INDEX IF NOT EXISTS idx_cycle_count_items_ccid ON cycle_count_items(cycle_count_id)');
+    // The stock at the moment an item was counted. The shop keeps selling during
+    // a count, so neither the stock at the start nor at the end can stand in for it.
+    await this._migrateColumn('cycle_count_items', 'system_quantity',
+      'ALTER TABLE cycle_count_items ADD COLUMN system_quantity INTEGER');
 
     await this._migrateCashReceived();
 

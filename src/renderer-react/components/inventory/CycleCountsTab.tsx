@@ -158,7 +158,10 @@ export function CycleCountsTab() {
     const boxes = parseInt(d.boxes || '0', 10) || 0;
     const strips = parseInt(d.strips || '0', 10) || 0;
     if (d.boxes === '' && d.strips === '') return; // nothing entered
-    recordItem(item.id, boxes * cf + strips);
+    const base = boxes * cf + strips;
+    // Leaving a field without changing it is not a new count: it would be
+    // compared with today's stock although nobody looked at the shelf again.
+    if (base !== item.counted_quantity) recordItem(item.id, base);
   };
 
   // ── Variance tab data (hooks must stay ABOVE the detail-view early return —
@@ -220,7 +223,7 @@ export function CycleCountsTab() {
                   return (
                     <TableRow key={item.id}>
                       <TableCell className="font-medium">{item.product_name}</TableCell>
-                      <TableCell className="text-end whitespace-nowrap">{fmtUnits(item.expected_quantity, cf, item.parent_unit, item.child_unit)}</TableCell>
+                      <TableCell className="text-end whitespace-nowrap">{fmtUnits(item.system_quantity ?? item.expected_quantity, cf, item.parent_unit, item.child_unit)}</TableCell>
                       <TableCell>
                         {editable ? (
                           <div className="flex items-center gap-1.5 justify-start">
@@ -387,7 +390,7 @@ export function CycleCountsTab() {
                       return (
                         <TableRow key={it.id}>
                           <TableCell className="font-medium">{it.product_name}</TableCell>
-                          <TableCell className="text-end whitespace-nowrap">{fmtUnits(it.expected_quantity, cf, it.parent_unit, it.child_unit)}</TableCell>
+                          <TableCell className="text-end whitespace-nowrap">{fmtUnits(it.system_quantity ?? it.expected_quantity, cf, it.parent_unit, it.child_unit)}</TableCell>
                           <TableCell className="text-end whitespace-nowrap">{it.counted_quantity != null ? fmtUnits(it.counted_quantity, cf, it.parent_unit, it.child_unit) : '---'}</TableCell>
                           <TableCell className="text-end whitespace-nowrap font-bold">
                             <span className={it.variance! < 0 ? 'text-red-500' : 'text-green-500'}>
