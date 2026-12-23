@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { AlertCircle, Bookmark, ChevronLeft, ChevronRight, FileText, FolderOpen, Loader2, PenLine, Save } from 'lucide-react';
-import { api, throwIfError } from '@/api';
+import { api } from '@/api';
 import { formatCurrency } from '@/lib/utils';
 import { invalidateProducts, loadProducts } from '@/stores/products.store';
 import { Badge } from '@/components/ui/badge';
@@ -177,7 +177,7 @@ export function CreatePurchaseFlow({
     setSaving(true);
     try {
       const { received, parked } = imported ? await invoice.toSave() : { received: lines.map(toPurchaseItem), parked: [] };
-      throwIfError(await api.purchases.create({
+      await api.purchases.create({
         supplier_id: details.supplierId ?? undefined,
         invoice_reference: details.invoiceRef || undefined,
         purchase_date: details.purchaseDate,
@@ -190,7 +190,7 @@ export function CreatePurchaseFlow({
         purchase_order_id: purchaseOrder?.id,
         idempotency_key: idempotencyKey,
         force_confirm_mismatch: mismatchConfirmed,
-      }));
+      });
       invalidateProducts();
       toast.success(t('Purchase created successfully'));
       forget();

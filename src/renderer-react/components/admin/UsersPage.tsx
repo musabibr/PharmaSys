@@ -20,7 +20,7 @@ import {
   Copy,
   Check,
 } from 'lucide-react';
-import { api, throwIfError } from '@/api';
+import { api } from '@/api';
 import type { User, UserRole } from '@/api/types';
 import {
   PERMISSION_REGISTRY,
@@ -313,7 +313,7 @@ export function UsersPage() {
     setLoading(true);
     setError(null);
     try {
-      const data = throwIfError(await api.users.getAll());
+      const data = await api.users.getAll();
       setUsers(Array.isArray(data) ? data : []);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('Failed to load users'));
@@ -445,7 +445,7 @@ export function UsersPage() {
           updateData.role = form.role;
         }
 
-        const updatedUser = throwIfError(await api.users.update(editingUser!.id, updateData as Partial<User>));
+        const updatedUser = await api.users.update(editingUser!.id, updateData as Partial<User>);
         // If we just edited the current user, refresh the auth store so
         // permission changes take effect immediately in the frontend
         if (isSelf && updatedUser) {
@@ -455,13 +455,13 @@ export function UsersPage() {
       } else {
         const createdPassword = form.password;
         const createdUsername = form.username.trim();
-        throwIfError(await api.users.create({
+        await api.users.create({
           username: createdUsername,
           full_name: form.full_name.trim(),
           password: createdPassword,
           role: form.role,
           permissions: permissionsArray,
-        } as Partial<User> & { password: string }));
+        } as Partial<User> & { password: string });
         setFormDialogOpen(false);
         setCredentialsInfo({ username: createdUsername, password: createdPassword, isReset: false });
         setCredentialsDialogOpen(true);
@@ -498,7 +498,7 @@ export function UsersPage() {
 
     setResetSubmitting(true);
     try {
-      throwIfError(await api.users.resetPassword(resetTargetUser!.id, resetNewPassword));
+      await api.users.resetPassword(resetTargetUser!.id, resetNewPassword);
       setResetDialogOpen(false);
       setCredentialsInfo({ username: resetTargetUser!.username, password: resetNewPassword, isReset: true });
       setCredentialsDialogOpen(true);
@@ -529,7 +529,7 @@ export function UsersPage() {
   async function performToggleActive(user: User) {
     const newStatus = user.is_active === 1 ? 0 : 1;
     try {
-      throwIfError(await api.users.update(user.id, { is_active: newStatus }));
+      await api.users.update(user.id, { is_active: newStatus });
       toast.success(
         newStatus === 1
           ? t('User activated successfully')
@@ -545,7 +545,7 @@ export function UsersPage() {
     if (!deactivateTargetUser) return;
     setDeactivateSubmitting(true);
     try {
-      throwIfError(await api.users.update(deactivateTargetUser.id, { is_active: 0 }));
+      await api.users.update(deactivateTargetUser.id, { is_active: 0 });
       toast.success(t('User deactivated successfully'));
       setDeactivateDialogOpen(false);
       await fetchUsers();
@@ -559,7 +559,7 @@ export function UsersPage() {
   // ── Unlock account ──────────────────────────────────────────────────────
   async function handleUnlockAccount(user: User) {
     try {
-      throwIfError(await api.users.unlockAccount(user.id));
+      await api.users.unlockAccount(user.id);
       toast.success(t('Account unlocked successfully'));
       await fetchUsers();
     } catch (err) {

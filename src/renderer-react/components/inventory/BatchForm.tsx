@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { api, throwIfError } from '@/api';
+import { api } from '@/api';
 import type { Batch } from '@/api/types';
 import { formatCurrency, formatQuantity, unitLabel, parseCost } from '@/lib/utils';
 import { nextBatchNumber } from '@/lib/batch-number';
@@ -262,7 +262,7 @@ export function BatchForm({
           updateData.selling_price_child_override = sellPricePerChild || 0;
         }
 
-        throwIfError(await api.batches.update(batch.id, updateData as Partial<Batch>));
+        await api.batches.update(batch.id, updateData as Partial<Batch>);
         toast.success(t('Batch updated successfully'));
       } else {
         // Create mode: create new batch. quantity is already in BASE (small) units.
@@ -280,7 +280,7 @@ export function BatchForm({
           createData.selling_price_child_override = sellPricePerChild || Math.floor((sellPricePerParent || Math.round(costPerParent * 1.2)) / conversionFactor);
         }
 
-        throwIfError(await api.batches.create(createData as Partial<Batch>));
+        await api.batches.create(createData as Partial<Batch>);
 
         if (updateExistingPrices && showUpdateOffer && sellPricePerParent > 0) {
           const updatedCount = await api.batches.updatePricesByProduct({

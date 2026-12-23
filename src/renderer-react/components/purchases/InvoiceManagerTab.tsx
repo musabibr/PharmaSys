@@ -7,7 +7,7 @@ import {
   Pencil, CheckCircle2, Download, Trash2, Loader2,
   Package, RefreshCw, Bookmark,
 } from 'lucide-react';
-import { api, throwIfError } from '@/api';
+import { api } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
 import type { Purchase, EnrichedPendingItem } from '@/api/types';
 import { formatCost, formatCurrency, formatDate, formatQuantity, displayInvoiceId, cn } from '@/lib/utils';
@@ -162,7 +162,7 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
     if (!editing) return;
     try {
       const before = readParkedLine(editing.raw_data, editing.notes);
-      throwIfError(await api.purchases.updatePendingItem(editing.id, parkedLineToRaw(editedParkedLine(before, line)), line.notes || null));
+      await api.purchases.updatePendingItem(editing.id, parkedLineToRaw(editedParkedLine(before, line)), line.notes || null);
       setEditing(null);
       toast.success(t('Parked item updated'));
       setParkRefreshKey(k => k + 1);
@@ -177,7 +177,7 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
     if (!draft.expiryDate)   { toast.error(t('Expiry date is required to add item to inventory')); return; }
     setCompletingId(pi.id);
     try {
-      throwIfError(await api.purchases.completePendingItem(pi.id, toPurchaseItem(draft)));
+      await api.purchases.completePendingItem(pi.id, toPurchaseItem(draft));
       invalidateProducts();
       toast.success(t('Item added to inventory'));
       setParkRefreshKey(k => k + 1);
@@ -194,7 +194,7 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
     if (!(await confirm({ description: t('Remove this parked item permanently?'), destructive: true }))) return;
     setDeletingId(pi.id);
     try {
-      throwIfError(await api.purchases.deletePendingItem(pi.id));
+      await api.purchases.deletePendingItem(pi.id);
       toast.success(t('Parked item removed'));
       setParkRefreshKey(k => k + 1);
       setInvRefreshKey(k => k + 1);

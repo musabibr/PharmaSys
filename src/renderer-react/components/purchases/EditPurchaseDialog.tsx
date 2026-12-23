@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Loader2, Plus, Trash2, SplitSquareHorizontal, Bookmark, ChevronDown, ChevronRight, Pencil, Download, CheckCircle2, Undo2 } from 'lucide-react';
-import { api, throwIfError } from '@/api';
+import { api } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
 import type { Purchase, PurchasePendingItem } from '@/api/types';
 import { useApiCall } from '@/api/hooks';
@@ -233,9 +233,9 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
     if (!editingParked) return;
     try {
       const before = readParkedLine(editingParked.raw_data, editingParked.notes);
-      const updated = throwIfError(await api.purchases.updatePendingItem(
+      const updated = await api.purchases.updatePendingItem(
         editingParked.id, parkedLineToRaw(editedParkedLine(before, line)), line.notes || null
-      ));
+      );
       setPendingItems(prev => prev.map(p => p.id === updated.id ? updated : p));
       setEditingParked(null);
       toast.success(t('Parked item updated'));
@@ -656,7 +656,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                                 if (!(await confirm({ description: t('Complete this parked item and add it to inventory?') }))) return;
                                 setCompletingPendingId(pi.id);
                                 try {
-                                  throwIfError(await api.purchases.completePendingItem(pi.id, toPurchaseItem(parsed)));
+                                  await api.purchases.completePendingItem(pi.id, toPurchaseItem(parsed));
                                   invalidateProducts();
                                   setPendingItems(prev => prev.filter(p => p.id !== pi.id));
                                   toast.success(t('Item completed and added to purchase'));
@@ -686,7 +686,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                                 if (!(await confirm({ description: t('Remove this parked item permanently?'), destructive: true }))) return;
                                 setDeletingPendingId(pi.id);
                                 try {
-                                  throwIfError(await api.purchases.deletePendingItem(pi.id));
+                                  await api.purchases.deletePendingItem(pi.id);
                                   setPendingItems(prev => prev.filter(p => p.id !== pi.id));
                                 } catch {
                                   toast.error(t('Failed to delete parked item'));

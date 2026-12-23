@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { ChevronLeft, Loader2, Plus } from 'lucide-react';
-import { api, throwIfError } from '@/api';
+import { api } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -50,7 +50,7 @@ export function AddItemsDialog({ purchaseId, purchaseNumber, onClose, onAdded }:
     setSaving(true);
     try {
       const { received } = await invoice.toSave();
-      throwIfError(await api.purchases.addItems(purchaseId, { items: received }));
+      await api.purchases.addItems(purchaseId, { items: received });
       invalidateProducts();
       toast.success(t('Items added successfully'));
       onAdded();

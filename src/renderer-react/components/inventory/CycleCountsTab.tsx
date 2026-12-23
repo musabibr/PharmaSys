@@ -128,9 +128,7 @@ export function CycleCountsTab() {
     if (selectedIds.size === 0) { toast.error(t('Select at least one product')); return; }
     setCreating(true);
     try {
-      const { throwIfError } = await import('@/api');
       const created = await api.cycleCounts.create({ name });
-      throwIfError(created as any);
       await api.cycleCounts.start(created.id, Array.from(selectedIds));
       setBuilderOpen(false);
       setSelectedCountId(created.id);
@@ -139,17 +137,17 @@ export function CycleCountsTab() {
   };
 
   const handleStart = async (id: number) => {
-    try { const { throwIfError } = await import('@/api'); throwIfError(await api.cycleCounts.start(id) as any); fetchCounts(); }
+    try { await api.cycleCounts.start(id); fetchCounts(); }
     catch (err: any) { toast.error(err.message || t('Failed to start')); }
   };
   const handleComplete = async (id: number) => {
     if (!(await confirm({ description: t('Complete cycle count and apply adjustments?') }))) return;
-    try { const { throwIfError } = await import('@/api'); throwIfError(await api.cycleCounts.complete(id, true) as any); setSelectedCountId(null); }
+    try { await api.cycleCounts.complete(id, true); setSelectedCountId(null); }
     catch (err: any) { toast.error(err.message || t('Failed to complete')); }
   };
   const recordItem = async (itemId: number, base: number) => {
     if (isNaN(base) || base < 0) return;
-    try { const { throwIfError } = await import('@/api'); throwIfError(await api.cycleCounts.recordCount(itemId, base) as any); loadCountDetails(selectedCountId!); }
+    try { await api.cycleCounts.recordCount(itemId, base); loadCountDetails(selectedCountId!); }
     catch (err: any) { toast.error(err.message || t('Failed to record count')); }
   };
   const commitDraft = (item: CycleCountItem) => {

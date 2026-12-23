@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Loader2, Package, X } from 'lucide-react';
 import type { Product, Category } from '@/api/types';
-import { api, throwIfError } from '@/api';
+import { api } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
 import { formatCurrency } from '@/lib/utils';
 import { nextBatchNumber } from '@/lib/batch-number';
@@ -244,14 +244,14 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
       let savedProduct: Product;
 
       if (isEdit && product) {
-        savedProduct = throwIfError(await api.products.update(product.id, {
+        savedProduct = await api.products.update(product.id, {
           ...productPayload,
           ...(rescaleStock ? { rescaleStock } : {}),
-        }));
+        });
         invalidateProducts();
         toast.success(t('Product updated'));
       } else {
-        savedProduct = throwIfError(await api.products.create(productPayload));
+        savedProduct = await api.products.create(productPayload);
         invalidateProducts();
         toast.success(t('Product created'));
       }
@@ -277,7 +277,7 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
         }
 
         try {
-          throwIfError(await api.batches.create(batchPayload as Parameters<typeof api.batches.create>[0]));
+          await api.batches.create(batchPayload as Parameters<typeof api.batches.create>[0]);
           toast.success(t('Stock batch added'));
         } catch (batchErr: unknown) {
           toast.warning(

@@ -41,15 +41,9 @@ function apiError(message, code, statusCode) {
 }
 
 /**
- * THROWS on failure, exactly like preload.js's invoke().
- *
- * This used to RETURN `{ success: false, error }` while preload.js threw.
- * Renderer code is shared between both modes, so every call site that didn't
- * remember to wrap its result in throwIfError() silently treated a failed
- * request as a successful one in LAN/client mode — showing "saved"/"deleted"
- * toasts for operations the server had rejected. Having exactly one error
- * boundary, which behaves the same in both modes, is the fix (audit H7);
- * throwIfError() then degrades to a harmless no-op wherever it's still used.
+ * Throws on failure, exactly like invoke() in preload.js: the screens are the
+ * same for both, so an answer that is only marked as failed would count as a
+ * success here.
  */
 async function request(method, path, body) {
   const opts = { method, headers: authHeaders() };
