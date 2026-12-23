@@ -513,14 +513,16 @@ export class TransactionService {
                 'quantity'
               );
             }
-            // Force: clamp to 0 and record the discrepancy as an inventory adjustment
+            // Force: clamp to 0 and record the discrepancy as an inventory
+            // adjustment. More was sold than the books now say was there, so
+            // the missing units are entered as found (negative = added).
             newQty = 0;
             const lostQty = item.quantity_base - batch.quantity_base;
             if (lostQty > 0) {
               await this.batchRepo.insertAdjustment({
                 product_id:    batch.product_id!,
                 batch_id:      item.batch_id,
-                quantity_base: lostQty,
+                quantity_base: -lostQty,
                 reason:        `Force-void of return #${id}: ${lostQty} units could not be re-deducted`,
                 type:          'correction' as AdjustmentType,
                 user_id:       voidedBy,

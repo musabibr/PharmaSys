@@ -40,6 +40,13 @@ const SELL_PER_CHILD_SQL = `COALESCE(
  */
 const SELLABLE_BATCH_SQL = `b.status = 'active' AND b.expiry_date >= ${TODAY_SQL}`;
 
+/**
+ * Units an invoice line brought in: its quantity times the pack size at that
+ * time (not today's). Rounded like the batch it created, because a quantity in
+ * boxes and strips is stored as a fraction of a box.
+ */
+const RECEIVED_BASE = 'ROUND(pi.quantity_received * COALESCE(NULLIF(pi.conversion_factor_snapshot, 0), 1))';
+
 export class ReportRepository implements IReportRepository {
   constructor(
     private readonly base: BaseRepository,
@@ -84,9 +91,8 @@ export class ReportRepository implements IReportRepository {
         SELECT
           p.id AS product_id, p.name, p.parent_unit, p.child_unit,
           COALESCE(NULLIF(p.conversion_factor, 0), 1) AS conversion_factor,
-          COALESCE((SELECT SUM(pi.quantity_received) FROM purchase_items pi
-                    WHERE pi.product_id = p.id), 0)
-            * COALESCE(NULLIF(p.conversion_factor, 0), 1) AS purchased_base,
+          COALESCE((SELECT SUM(${RECEIVED_BASE}) FROM purchase_items pi
+                    WHERE pi.product_id = p.id), 0) AS purchased_base,
           COALESCE((SELECT SUM(ti.quantity_base) FROM transaction_items ti
                     JOIN transactions t ON ti.transaction_id = t.id
                     WHERE ti.product_id = p.id AND t.transaction_type = 'sale'
@@ -710,7 +716,7 @@ export class ReportRepository implements IReportRepository {
         -- transaction_items' own snapshot. Using the live products.cf here
         -- instead made any later CF change (B2) permanently desync the two
         -- sides, producing a phantom variance no physical count could clear.
-        SELECT pi.product_id, SUM(pi.quantity_received * COALESCE(NULLIF(pi.conversion_factor_snapshot, 0), 1)) as qty
+        SELECT pi.product_id, SUM(${RECEIVED_BASE}) as qty
         FROM purchase_items pi
         GROUP BY pi.product_id
       ),

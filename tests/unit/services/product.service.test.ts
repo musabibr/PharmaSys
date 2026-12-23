@@ -210,7 +210,7 @@ describe('ProductService', () => {
         .mockResolvedValueOnce({ ...sampleProduct, conversion_factor: 3 })
         .mockResolvedValue({ ...sampleProduct, conversion_factor: 10 });
       await svc.update(1, { conversion_factor: 10, rescaleStock: 'keep_packs' } as any, 1);
-      expect(batchRepo.rescaleQuantitiesForProduct).toHaveBeenCalledWith(1, 3, 10);
+      expect(batchRepo.rescaleQuantitiesForProduct).toHaveBeenCalledWith(1, 3, 10, 1);
       expect(batchRepo.rescalePackValuesForProduct).not.toHaveBeenCalled();
     });
 

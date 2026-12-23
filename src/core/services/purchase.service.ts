@@ -410,16 +410,12 @@ export class PurchaseService {
       }
     }
 
-    // Collect batch IDs before deletion (CASCADE will remove purchase_items)
-    const batchIds = await this.purchaseRepo.getItemBatchIds(id);
-
     await this.base.inTransaction(async () => {
-      // Delete purchase (CASCADE removes items + payments)
+      // CASCADE removes the lines and payments with the purchase
+      const lines = await this.purchaseRepo.getItems(id);
       await this.purchaseRepo.delete(id);
-
-      // Clean up orphan batches (only those not referenced by any transaction)
-      for (const batchId of batchIds) {
-        await this.purchaseRepo.deleteBatchIfOrphan(batchId);
+      for (const line of lines) {
+        await this.purchaseRepo.removeReceivedBatch(line, `Purchase ${existing.purchase_number} deleted`, userId);
       }
     });
 
@@ -1497,7 +1493,7 @@ export class PurchaseService {
         const cf = product?.conversion_factor ?? 1;
         const sets: string[] = [];
         const params: unknown[] = [];
-        if (data.cost_per_parent !== undefined) {
+        if (updateData.cost_per_parent !== undefined) {
           sets.push('cost_per_parent = ?');
           params.push(updateData.cost_per_parent);
           // Recalculate child cost from parent cost using CF
@@ -1521,13 +1517,22 @@ export class PurchaseService {
           // INTEGRITY FIX: apply the DELTA in base units, never reset to qty*cf — resetting
           // would wipe out units already sold/adjusted from this batch and inflate stock
           // (system shows more than actual). Re-derive status from the resulting quantity.
-          const deltaBase = (qty - item.quantity_received) * cf;
+          // The pack size is the one the line was received in, as in the stock ledger.
+          const packSize = item.conversion_factor_snapshot || 1;
+          const received = Math.round(item.quantity_received * packSize);
+          const deltaBase = Math.round(qty * packSize) - received;
           if (deltaBase !== 0) {
             const b = await this.base.getOne<{ quantity_base: number; status: string }>(
               'SELECT quantity_base, status FROM batches WHERE id = ?', [item.batch_id]
             );
             if (b) {
-              const newQty = Math.max(0, b.quantity_base + deltaBase);
+              const newQty = b.quantity_base + deltaBase;
+              if (newQty < 0) {
+                const gone = Math.ceil((received - b.quantity_base) / packSize);
+                throw new BusinessRuleError(
+                  `${gone} of "${item.product_name}" on this invoice are already sold or removed from stock, so the quantity cannot be lower than that.`
+                );
+              }
               const newStatus = newQty === 0 ? 'sold_out'
                 : (b.status === 'sold_out' ? 'active' : b.status);
               sets.push('quantity_base = ?', 'status = ?');
@@ -1581,7 +1586,6 @@ export class PurchaseService {
     if (!item) throw new NotFoundError('PurchaseItem', itemId);
 
     const itemLineTotal = item.line_total ?? Money.round(item.quantity_received * item.cost_per_parent);
-    const batchId = item.batch_id;
 
     // Wrap item removal, batch cleanup, adjustment insert and total recalculation in a
     // single transaction so a mid-sequence failure can't leave the purchase inconsistent.
@@ -1590,36 +1594,7 @@ export class PurchaseService {
       // THEN handle batch cleanup safely
       await this.purchaseRepo.deleteItem(itemId);
 
-      if (batchId) {
-        // Try safe delete: only if no transaction_items or inventory_adjustments reference it
-        const canDelete = await this.base.getOne<{ cnt: number }>(
-          `SELECT (
-             (SELECT COUNT(*) FROM transaction_items WHERE batch_id = ?) +
-             (SELECT COUNT(*) FROM inventory_adjustments WHERE batch_id = ?)
-           ) as cnt`,
-          [batchId, batchId]
-        );
-        if ((canDelete?.cnt ?? 0) === 0) {
-          await this.base.run('DELETE FROM batches WHERE id = ?', [batchId]);
-        } else {
-          // Soft-delete: zero out stock, mark sold_out, increment version for optimistic locking
-          const batchRow = await this.base.getOne<{ quantity_base: number; product_id: number }>(
-            'SELECT quantity_base, product_id FROM batches WHERE id = ?', [batchId]
-          );
-          await this.base.run(
-            `UPDATE batches SET quantity_base = 0, status = 'sold_out', version = version + 1, updated_at = datetime('now', 'localtime') WHERE id = ?`,
-            [batchId]
-          );
-          // Create adjustment record so reconciliation stays balanced
-          if (batchRow && batchRow.quantity_base > 0) {
-            await this.base.run(
-              `INSERT INTO inventory_adjustments (product_id, batch_id, quantity_base, reason, type, user_id, created_at)
-               VALUES (?, ?, ?, ?, 'correction', ?, datetime('now', 'localtime'))`,
-              [batchRow.product_id, batchId, batchRow.quantity_base, 'Purchase item deleted — stock removed', userId]
-            );
-          }
-        }
-      }
+      await this.purchaseRepo.removeReceivedBatch(item, 'Purchase item deleted — stock removed', userId);
 
       // BUG 9 FIX: Use delta, not full recalc (preserves pending item cost)
       // BUG 5 FIX: Also recalculate payment status

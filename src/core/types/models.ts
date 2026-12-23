@@ -1044,6 +1044,8 @@ export interface PurchaseItem {
   batch_number: string | null;
   notes: string | null;
   created_at: string;
+  /** Pack size when the line was received; the product's own can change later. */
+  conversion_factor_snapshot: number;
   // Joined fields
   product_name?: string;
   parent_unit?: string;

@@ -113,7 +113,7 @@ export class ProductService {
         await this.batchRepo.inTransaction(async () => {
           await this.repo.update(id, data);
           if (rescale) {
-            await this.batchRepo.rescaleQuantitiesForProduct(id, existing.conversion_factor!, data.conversion_factor!);
+            await this.batchRepo.rescaleQuantitiesForProduct(id, existing.conversion_factor!, data.conversion_factor!, userId);
           } else {
             // The unit count stays, so each unit keeps its cost and price: pack values follow the pack size.
             await this.batchRepo.rescalePackValuesForProduct(id, existing.conversion_factor!, data.conversion_factor!);

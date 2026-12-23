@@ -470,36 +470,39 @@ export class PurchaseRepository implements IPurchaseRepository {
     return `PUR-${datePrefix}-001`;
   }
 
-  async getItemBatchIds(purchaseId: number): Promise<number[]> {
-    const rows = await this.base.getAll<{ batch_id: number }>(
-      `SELECT batch_id FROM purchase_items WHERE purchase_id = ? AND batch_id IS NOT NULL`,
-      [purchaseId]
+  /**
+   * Take the batch of a deleted invoice line out of stock: delete it if nothing
+   * refers to it, else empty it. Units already sold or adjusted stay on record,
+   * so an adjustment covers them; without it the stock ledger would show them
+   * as a difference. Call after the line itself is deleted.
+   */
+  async removeReceivedBatch(line: PurchaseItem, reason: string, userId: number): Promise<void> {
+    if (line.batch_id == null) return;
+    const batch = await this.base.getOne<{ quantity_base: number; refs: number }>(
+      `SELECT quantity_base,
+              (SELECT COUNT(*) FROM transaction_items WHERE batch_id = b.id) +
+              (SELECT COUNT(*) FROM inventory_adjustments WHERE batch_id = b.id) AS refs
+       FROM batches b WHERE id = ?`,
+      [line.batch_id]
     );
-    return rows.map(r => r.batch_id);
-  }
-
-  async deleteBatchIfOrphan(batchId: number): Promise<void> {
-    // Check ALL FK references before deleting:
-    // - transaction_items (sales/returns)
-    // - inventory_adjustments (damage/expiry reports)
-    // purchase_items are already CASCADE-deleted when this runs inside deletePurchase.
-    const refs = await this.base.getOne<{ cnt: number }>(
-      `SELECT (
-         (SELECT COUNT(*) FROM transaction_items WHERE batch_id = ?) +
-         (SELECT COUNT(*) FROM inventory_adjustments WHERE batch_id = ?)
-       ) as cnt`,
-      [batchId, batchId]
+    if (!batch) return;
+    if (batch.refs === 0) {
+      await this.base.run('DELETE FROM batches WHERE id = ?', [line.batch_id]);
+      return;
+    }
+    await this.base.run(
+      `UPDATE batches SET quantity_base = 0, status = 'sold_out', version = version + 1,
+              updated_at = datetime('now', 'localtime')
+       WHERE id = ?`,
+      [line.batch_id]
     );
-    if ((refs?.cnt ?? 0) === 0) {
-      await this.base.runImmediate(
-        `DELETE FROM batches WHERE id = ?`,
-        [batchId]
-      );
-    } else {
-      // Can't delete — soft-delete instead (zero stock, mark sold_out)
-      await this.base.runImmediate(
-        `UPDATE batches SET quantity_base = 0, status = 'sold_out', updated_at = datetime('now', 'localtime') WHERE id = ?`,
-        [batchId]
+    const received = Math.round(line.quantity_received * (line.conversion_factor_snapshot || 1));
+    const removed = batch.quantity_base - received;
+    if (removed !== 0) {
+      await this.base.run(
+        `INSERT INTO inventory_adjustments (product_id, batch_id, quantity_base, reason, type, user_id)
+         VALUES (?, ?, ?, ?, 'correction', ?)`,
+        [line.product_id, line.batch_id, removed, reason, userId]
       );
     }
   }

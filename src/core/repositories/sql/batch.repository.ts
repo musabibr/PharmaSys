@@ -498,13 +498,24 @@ export class BatchRepository implements IBatchRepository {
   }
 
   /**
-   * Rescale all batch quantities for a product when its conversion factor
-   * changes AND the user chose to preserve the pack (box) count.
-   * quantity_base × newCf / oldCf, ROUNDED (not floored) to avoid losing the
-   * remainder. Only called when rescaleStock === 'keep_packs'.
+   * Keep the number of boxes when the pack size changes: quantities in the old
+   * small unit are restated in the new one (5 boxes, counted as 5 units, become
+   * 50 strips), ROUNDED (not floored) to avoid losing the remainder. Only called
+   * when rescaleStock === 'keep_packs'.
+   *
+   * Invoice lines are restated as well, so the stock ledger still reads "5 boxes
+   * bought". Past sales keep the units they were recorded in; an adjustment
+   * covers the difference, or the ledger would report it as missing stock.
    */
-  async rescaleQuantitiesForProduct(productId: number, oldCf: number, newCf: number): Promise<void> {
+  async rescaleQuantitiesForProduct(productId: number, oldCf: number, newCf: number, userId: number): Promise<void> {
     if (oldCf === newCf) return;
+    const before = await this.getMovementTotals(productId);
+    await this.base.runImmediate(
+      `UPDATE purchase_items
+       SET conversion_factor_snapshot = MAX(1, CAST(ROUND(conversion_factor_snapshot * 1.0 * ? / ?) AS INTEGER))
+       WHERE product_id = ? AND batch_id IS NOT NULL`,
+      [newCf, oldCf, productId]
+    );
     await this.base.runImmediate(
       `UPDATE batches SET
          quantity_base = CAST(ROUND(quantity_base * 1.0 * ? / ?) AS INTEGER),
@@ -512,6 +523,35 @@ export class BatchRepository implements IBatchRepository {
          updated_at = datetime('now', 'localtime')
        WHERE product_id = ?`,
       [newCf, oldCf, productId]
+    );
+    const after = new Map((await this.getMovementTotals(productId)).map((b) => [b.id, b]));
+    for (const old of before) {
+      const now = after.get(old.id)!;
+      // A difference that was there before stays, in the new units.
+      const unexplained = Math.round(((old.on_hand - old.received + old.gone) * newCf) / oldCf);
+      const adjustment = now.received - old.gone - now.on_hand + unexplained;
+      if (adjustment === 0) continue;
+      await this.insertAdjustment({
+        product_id: productId, batch_id: old.id, quantity_base: adjustment,
+        reason: `Pack size changed from ${oldCf} to ${newCf}`, type: 'correction', user_id: userId,
+      });
+    }
+  }
+
+  /** Per batch: units on hand, received on invoices, and gone (sold − returned + adjusted out). */
+  private async getMovementTotals(productId: number): Promise<Array<{ id: number; on_hand: number; received: number; gone: number }>> {
+    return await this.base.getAll(
+      `SELECT b.id, b.quantity_base AS on_hand,
+              (SELECT COALESCE(SUM(ROUND(quantity_received * conversion_factor_snapshot)), 0)
+                 FROM purchase_items WHERE batch_id = b.id) AS received,
+              (SELECT COALESCE(SUM(CASE t.transaction_type WHEN 'sale' THEN ti.quantity_base ELSE -ti.quantity_base END), 0)
+                 FROM transaction_items ti
+                 JOIN transactions t ON t.id = ti.transaction_id
+                WHERE ti.batch_id = b.id AND t.is_voided = 0 AND t.transaction_type IN ('sale', 'return'))
+              + (SELECT COALESCE(SUM(quantity_base), 0) FROM inventory_adjustments WHERE batch_id = b.id) AS gone
+       FROM batches b
+       WHERE b.product_id = ?`,
+      [productId]
     );
   }
 

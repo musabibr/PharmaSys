@@ -77,10 +77,13 @@ export function formatQuantity(
   const cf = conversionFactor || 1;
   if (cf <= 1) return `${quantityBase} ${parentUnit}`;
 
-  const parents = Math.floor(quantityBase / cf);
-  const children = quantityBase % cf;
+  const base = Math.abs(quantityBase);
+  const parents = Math.floor(base / cf);
+  const children = base % cf;
   const parts: string[] = [];
   if (parents > 0) parts.push(`${parents} ${parentUnit}`);
   if (children > 0) parts.push(`${children} ${childUnit}`);
-  return parts.length > 0 ? parts.join(' + ') : '0';
+  if (parts.length === 0) return '0';
+  if (quantityBase > 0) return parts.join(' + ');
+  return parts.length > 1 ? `-(${parts.join(' + ')})` : `-${parts[0]}`;
 }
