@@ -42,9 +42,12 @@ export function DateField({
   const pickerRef = React.useRef<HTMLInputElement>(null);
 
   // Follow outside changes (reset buttons, presets) unless the user is typing.
-  React.useEffect(() => {
+  // Only those: text that isn't a date stays, marked, when the field is left.
+  const [shownValue, setShownValue] = React.useState(value);
+  if (value !== shownValue) {
+    setShownValue(value);
     if (!focused) setText(formatDateDMY(value));
-  }, [value, focused]);
+  }
 
   const parsed = readTypedDate(text);
   const outOfRange = parsed.ok === true && ((min && parsed.iso < min) || (max && parsed.iso > max));

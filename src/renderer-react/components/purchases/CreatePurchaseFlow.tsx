@@ -14,6 +14,7 @@ import { formatCurrency, formatCost, formatDate, formatQuantity, normalizeExpiry
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { DateField } from '@/components/ui/date-field';
 import { Input } from '@/components/ui/input';
 import { QtyInput } from '@/components/ui/qty-input';
 import { Label } from '@/components/ui/label';
@@ -98,30 +99,6 @@ interface CreatePurchaseFlowProps {
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
-
-function isValidDate(dateStr: string): boolean {
-  if (!/^\d{4}-\d{2}(-\d{2})?$/.test(dateStr)) return false;
-  // Allow YYYY-MM (will be normalized to YYYY-MM-01) and YYYY-MM-DD
-  const d = dateStr.length === 7
-    ? new Date(dateStr + '-01T00:00:00')
-    : new Date(dateStr + 'T00:00:00');
-  return !isNaN(d.getTime());
-}
-
-function isoToDisplay(iso: string): string {
-  if (!iso) return '';
-  const [y, m, d] = iso.split('-');
-  if (!y || !m || !d) return iso;
-  return `${d}/${m}/${y.slice(-2)}`;
-}
-
-function displayToIso(display: string): string {
-  const match = display.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
-  if (!match) return '';
-  const [, d, m, y] = match;
-  const fullYear = y.length === 2 ? `20${y}` : y;
-  return `${fullYear}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
-}
 
 /** An invoice line as written, for the Match step's decisions. */
 function lineOf(m: ImportItem): InvoiceLine {
@@ -268,7 +245,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
   const [supplierId, setSupplierId] = useState<number | null>(null);
   const [invoiceRef, setInvoiceRef] = useState('');
   const [purchaseDate, setPurchaseDate] = useState(todayLocalISO);
-  const [dateDisplay, setDateDisplay] = useState(() => isoToDisplay(todayLocalISO()));
+  const [dateValid, setDateValid] = useState(true);
   const [totalAmount, setTotalAmount] = useState<number>(0);
   const [totalOverride, setTotalOverride] = useState<number | null>(null);
   const [alertDays, setAlertDays] = useState<number>(7);
@@ -384,7 +361,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
       if (d.editedKeys) setEditedKeys(new Set(d.editedKeys));
       if (d.supplierId !== undefined) setSupplierId(d.supplierId);
       if (d.invoiceRef !== undefined) setInvoiceRef(d.invoiceRef);
-      if (d.purchaseDate) { setPurchaseDate(d.purchaseDate); setDateDisplay(isoToDisplay(d.purchaseDate)); }
+      if (d.purchaseDate) setPurchaseDate(d.purchaseDate);
       if (d.totalAmount !== undefined) setTotalAmount(d.totalAmount);
       if (d.totalOverride !== undefined) setTotalOverride(d.totalOverride);
       if (d.alertDays !== undefined) setAlertDays(d.alertDays);
@@ -454,9 +431,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
       setManualItems([]);
       setSupplierId(purchaseOrder?.supplier_id ?? initialSupplierId ?? null);
       setInvoiceRef('');
-      const todayIso = todayLocalISO();
-      setPurchaseDate(todayIso);
-      setDateDisplay(isoToDisplay(todayIso));
+      setPurchaseDate(todayLocalISO());
       setTotalAmount(0);
       setTotalOverride(null);
       setAlertDays(7);
@@ -619,7 +594,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
 
         // Pre-fill purchase details
         if (data.invoice_reference) setInvoiceRef(data.invoice_reference);
-        if (data.purchase_date) { setPurchaseDate(data.purchase_date); setDateDisplay(isoToDisplay(data.purchase_date)); }
+        if (data.purchase_date) setPurchaseDate(data.purchase_date);
         if (data.alert_days_before !== undefined) setAlertDays(data.alert_days_before);
         if (data.notes) setNotes(data.notes);
         if (data.payment_plan?.type === 'installments' && data.payment_plan.installments?.length) {
@@ -2013,19 +1988,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <Label>{t('Purchase Date')}</Label>
-                  <Input
-                    type="text"
-                    value={dateDisplay}
-                    onChange={e => setDateDisplay(e.target.value)}
-                    onBlur={() => {
-                      const iso = displayToIso(dateDisplay);
-                      if (iso && isValidDate(iso)) {
-                        setPurchaseDate(iso);
-                        setDateDisplay(isoToDisplay(iso));
-                      }
-                    }}
-                    placeholder="dd/mm/yy"
-                  />
+                  <DateField value={purchaseDate} onChange={setPurchaseDate} onValidityChange={setDateValid} aria-label={t('Purchase Date')} />
                 </div>
                 <div className="space-y-1.5">
                   <Label>{t('Invoice Number')}</Label>
@@ -2708,7 +2671,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
           </div>
           <Button
             onClick={() => handleSubmit()}
-            disabled={submitting || !invoiceTotal}
+            disabled={submitting || !invoiceTotal || !dateValid}
             className="gap-1.5"
             size="lg"
           >

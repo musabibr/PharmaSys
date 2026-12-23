@@ -10,22 +10,8 @@ import { formatCurrency, formatCost, formatDate, formatQuantity } from '@/lib/ut
 import { saveSheet } from '@/lib/spreadsheet';
 import { editedParkedLine, parkedLineToRaw, readParkedLine, toPurchaseItem, type ParkedLine } from './lines';
 import { LineDialog } from './LineDialog';
-
-function isoToDisplay(iso: string): string {
-  if (!iso) return '';
-  const [y, m, d] = iso.split('-');
-  if (!y || !m || !d) return iso;
-  return `${d}/${m}/${y.slice(-2)}`;
-}
-
-function displayToIso(display: string): string {
-  const match = display.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
-  if (!match) return '';
-  const [, d, m, y] = match;
-  const fullYear = y.length === 2 ? `20${y}` : y;
-  return `${fullYear}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
-}
 import { Button } from '@/components/ui/button';
+import { DateField } from '@/components/ui/date-field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
@@ -80,7 +66,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
   const [supplierId, setSupplierId] = useState<string>('none');
   const [invoiceRef, setInvoiceRef] = useState('');
   const [purchaseDate, setPurchaseDate] = useState('');
-  const [dateDisplay, setDateDisplay] = useState('');
+  const [dateValid, setDateValid] = useState(true);
   const [notes, setNotes] = useState('');
   const [alertDays, setAlertDays] = useState(7);
   const [totalAmount, setTotalAmount] = useState(0);
@@ -103,7 +89,6 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
       setSupplierId(purchase.supplier_id ? String(purchase.supplier_id) : 'none');
       setInvoiceRef(purchase.invoice_reference ?? '');
       setPurchaseDate(purchase.purchase_date);
-      setDateDisplay(isoToDisplay(purchase.purchase_date));
       setNotes(purchase.notes ?? '');
       setAlertDays(purchase.alert_days_before ?? 7);
       setTotalAmount(purchase.total_amount);
@@ -332,19 +317,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className="text-sm font-medium">{t('Purchase Date')}</label>
-              <Input
-                type="text"
-                value={dateDisplay}
-                onChange={e => setDateDisplay(e.target.value)}
-                onBlur={() => {
-                  const iso = displayToIso(dateDisplay);
-                  if (iso) {
-                    setPurchaseDate(iso);
-                    setDateDisplay(isoToDisplay(iso));
-                  }
-                }}
-                placeholder="dd/mm/yy"
-              />
+              <DateField value={purchaseDate} onChange={setPurchaseDate} onValidityChange={setDateValid} aria-label={t('Purchase Date')} />
             </div>
             <div className="space-y-1.5">
               <label className="text-sm font-medium">{t('Invoice Number')}</label>
@@ -748,7 +721,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
             {t('Cancel')}
           </Button>
-          <Button onClick={handleSave} disabled={saving || (hasScheduleChanges && !isScheduleValid)}>
+          <Button onClick={handleSave} disabled={saving || !dateValid || (hasScheduleChanges && !isScheduleValid)}>
             {saving && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
             {t('Save Changes')}
           </Button>

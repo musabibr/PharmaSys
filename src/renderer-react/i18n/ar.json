@@ -2430,6 +2430,7 @@
   "Orders": "الطلبات",
   "Receive {{number}}": "استلام {{number}}",
   "Date is outside the allowed range": "التاريخ خارج النطاق المسموح",
+  "Use day/month/year, e.g. 25/12/2026": "اكتب التاريخ يوم/شهر/سنة، مثال 25/12/2026",
   "dd/mm/yyyy": "يوم/شهر/سنة",
   "Open calendar": "فتح التقويم",
   "Yesterday": "أمس",

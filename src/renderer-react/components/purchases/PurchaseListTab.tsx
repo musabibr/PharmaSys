@@ -14,6 +14,7 @@ import { AddItemsDialog } from './AddItemsDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { DateField } from '@/components/ui/date-field';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -54,21 +55,6 @@ interface PurchaseListTabProps {
   excludePaid?: boolean;
 }
 
-function isoToDisplay(iso: string): string {
-  if (!iso) return '';
-  const [y, m, d] = iso.split('-');
-  if (!y || !m || !d) return iso;
-  return `${d}/${m}/${y.slice(-2)}`;
-}
-
-function displayToIso(display: string): string {
-  const match = display.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
-  if (!match) return '';
-  const [, d, m, y] = match;
-  const fullYear = y.length === 2 ? `20${y}` : y;
-  return `${fullYear}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
-}
-
 function createDefaultFilters(supplierId?: number | null, status?: string) {
   const today = todayLocalISO();
   return {
@@ -92,8 +78,8 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
 
   // Only allow multi-select when filtered to a specific supplier
   const supplierFiltered = filters.supplierId !== 'all';
-  const [startDateDisplay, setStartDateDisplay] = useState(() => isoToDisplay(createDefaultFilters(initialSupplierId, initialStatus).startDate));
-  const [endDateDisplay, setEndDateDisplay] = useState(() => isoToDisplay(createDefaultFilters(initialSupplierId, initialStatus).endDate));
+  /** Counts resets, so that the date fields also drop text they couldn't read. */
+  const [resets, setResets] = useState(0);
   const { data: suppliers } = useApiCall(() => api.suppliers.getAll(), []);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [page, setPage] = useState(1);
@@ -239,37 +225,11 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
         <CardContent className="flex flex-wrap items-end gap-3 p-4">
           <div className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">{t('From')}</span>
-            <Input
-              type="text"
-              value={startDateDisplay}
-              onChange={e => setStartDateDisplay(e.target.value)}
-              onBlur={() => {
-                const iso = displayToIso(startDateDisplay);
-                if (iso) {
-                  updateFilter('startDate', iso);
-                  setStartDateDisplay(isoToDisplay(iso));
-                }
-              }}
-              placeholder="dd/mm/yy"
-              className="h-9 w-36"
-            />
+            <DateField key={`from-${resets}`} value={filters.startDate} onChange={iso => updateFilter('startDate', iso)} className="w-36" aria-label={t('From')} />
           </div>
           <div className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">{t('To')}</span>
-            <Input
-              type="text"
-              value={endDateDisplay}
-              onChange={e => setEndDateDisplay(e.target.value)}
-              onBlur={() => {
-                const iso = displayToIso(endDateDisplay);
-                if (iso) {
-                  updateFilter('endDate', iso);
-                  setEndDateDisplay(isoToDisplay(iso));
-                }
-              }}
-              placeholder="dd/mm/yy"
-              className="h-9 w-36"
-            />
+            <DateField key={`to-${resets}`} value={filters.endDate} onChange={iso => updateFilter('endDate', iso)} className="w-36" aria-label={t('To')} />
           </div>
           <div className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">{t('Supplier')}</span>
@@ -310,7 +270,7 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
               className="h-9 ps-9"
             />
           </div>
-          <Button variant="ghost" size="sm" onClick={() => { setFilters(createDefaultFilters(initialSupplierId, initialStatus)); setPage(1); }}>
+          <Button variant="ghost" size="sm" onClick={() => { setFilters(createDefaultFilters(initialSupplierId, initialStatus)); setPage(1); setResets(n => n + 1); }}>
             {t('Reset')}
           </Button>
           <Button variant="outline" size="sm" onClick={handlePrint} disabled={loading || purchases.length === 0} className="gap-1.5">
