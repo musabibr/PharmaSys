@@ -102,7 +102,8 @@ export class ServiceContainer {
     return (this._batch ??= new BatchService(
       this.repos.batch,
       this.repos.product,
-      this.bus
+      this.bus,
+      this.repos.settings
     ));
   }
 
@@ -206,6 +207,7 @@ export class ServiceContainer {
       this.bus,
       this.repos.product,
       this.repos.category,
+      this.batch,
       {
         attach: (purchaseId, poId, supplierId) => this.purchaseOrder.attachInvoice(purchaseId, poId, supplierId),
         relink: async (purchaseId, poId) => { await this.repos.purchaseOrder.linkPurchase(purchaseId, poId); },

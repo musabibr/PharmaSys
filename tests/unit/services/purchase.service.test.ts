@@ -52,6 +52,7 @@ function createService() {
     purchaseRepo as any, supplierRepo as any,
     base as any, bus,
     productRepo as any, categoryRepo as any,
+    {} as any, // goods: covered by tests/integration/goods-in.test.ts
   );
 
   return { svc, purchaseRepo, supplierRepo, expenseRepo, shiftRepo, base, bus, productRepo, categoryRepo };

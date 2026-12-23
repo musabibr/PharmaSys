@@ -9,9 +9,8 @@ import { PageTurner } from '@/components/ui/data-pagination';
 import { Input } from '@/components/ui/input';
 import { QtyInput } from '@/components/ui/qty-input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { priceFromMarkup } from '../../../core/common/batch-prices';
 import { LineDialog } from './LineDialog';
-import { badExpiry, changeCost, changeLine, isComplete, linesTotal, type ImportItem } from './lines';
+import { badExpiry, changeCost, changeLine, isComplete, linesTotal, suggestedPrices, type ImportItem } from './lines';
 import type { InvoiceLines } from './useInvoiceLines';
 
 const ROWS = 10;
@@ -110,7 +109,8 @@ const MISSING = 'ring-1 ring-destructive';
 const ReviewRow = memo(function ReviewRow({ line, number, edited, parked, usualMarkup, categories, onChange, onEdit, onRemove, onPark }: ReviewRowProps) {
   const { t } = useTranslation();
   const set = <K extends keyof ImportItem>(field: K, value: ImportItem[K]) => onChange(line._key, l => changeLine(l, field, value));
-  const whole = (typed: string) => Math.round(Number(typed) || 0);
+  const whole = (typed: string) => Math.max(0, Math.round(Number(typed) || 0));
+  const suggested = suggestedPrices(line, usualMarkup);
   return (
     <TableRow className={cn(!isComplete(line) && 'bg-destructive/5 border-s-2 border-s-destructive', parked && 'opacity-50')}>
       <TableCell className="text-muted-foreground text-xs">
@@ -179,14 +179,14 @@ const ReviewRow = memo(function ReviewRow({ line, number, edited, parked, usualM
       </TableCell>
       <TableCell className="whitespace-nowrap">
         <Input
-          type="number" step="1" min="0" value={line.sellPrice || ''} placeholder={String(priceFromMarkup(line.costPerParent, usualMarkup))}
+          type="number" step="1" min="0" value={line.sellPrice || ''} placeholder={String(suggested.pack)}
           className="h-8 text-xs w-20" onChange={e => set('sellPrice', whole(e.target.value))}
         />
       </TableCell>
       <TableCell className="whitespace-nowrap">
         <Input
           type="number" step="1" min="0" value={line.childUnit ? (line.sellPriceChild || '') : ''} disabled={!line.childUnit}
-          placeholder={line.childUnit ? String(Math.floor((line.sellPrice || 0) / (line.convFactor || 1))) : '—'}
+          placeholder={line.childUnit ? String(suggested.small) : '—'}
           className="h-8 text-xs w-20" onChange={e => set('sellPriceChild', whole(e.target.value))}
         />
       </TableCell>

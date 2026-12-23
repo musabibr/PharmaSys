@@ -585,7 +585,8 @@ export interface CreateBatchInput {
   quantity_base: number;
   cost_per_parent: number;
   cost_per_child?: number;
-  selling_price_parent: number;
+  /** Left out or 0: the cost plus the usual markup. */
+  selling_price_parent?: number;
   selling_price_child?: number;
   selling_price_parent_override?: number;
   cost_per_child_override?: number;

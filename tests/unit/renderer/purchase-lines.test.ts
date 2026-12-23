@@ -1,6 +1,6 @@
 import {
   applyMarkup, categoryOptions, changeCost, changeLine, changeWithMarkup, editedParkedLine, isComplete, linesFromPdf, linesTotal, matchLine, newLine,
-  parkedLineToRaw, productDetails, readParkedLine, readTypedLines, toPurchaseItem, typedLine, withMarkup,
+  parkedLineToRaw, productDetails, readParkedLine, readTypedLines, suggestedPrices, toPurchaseItem, typedLine, withMarkup,
   type ImportItem, type MatchedItem,
 } from '@/components/purchases/lines';
 
@@ -52,6 +52,12 @@ describe('a parked line', () => {
 
 describe('changing a line by hand', () => {
   const box: ImportItem = { ...line, convFactor: 10, costPerParent: 1000, sellPrice: 1250, sellPriceChild: 125 };
+
+  it('shows what an empty price will be: cost plus markup, and its share for the small unit', () => {
+    expect(suggestedPrices({ ...box, sellPrice: 0 }, 20)).toEqual({ pack: 1200, small: 120 });
+    expect(suggestedPrices(box, 20)).toEqual({ pack: 1200, small: 125 });
+    expect(suggestedPrices({ ...box, childUnit: '', convFactor: 1 }, 20).small).toBe(0);
+  });
 
   it('works out the small unit\'s price from the pack\'s, in whole SDG', () => {
     expect(changeLine(box, 'sellPrice', 1299).sellPriceChild).toBe(129);

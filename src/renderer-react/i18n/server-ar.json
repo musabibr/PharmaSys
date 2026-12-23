@@ -78,7 +78,7 @@
   "A category with this name already exists.": "توجد فئة بهذا الاسم.",
   "An expense category with this name already exists.": "توجد فئة مصروفات بهذا الاسم.",
   "This batch number already exists for this product.": "رقم الدفعة هذا موجود بالفعل لهذا المنتج.",
-  "Batch number \"{{1}}\" already exists for \"{{2}}\". Use another number.": "رقم الدفعة «{{1}}» موجود بالفعل للمنتج «{{2}}». استخدم رقمًا آخر.",
+  "Batch number \"{{1}}\" already exists for \"{{2}}\". Use another number.": "رقم الدفعة «{{1}}» موجود بالفعل للمنتج «{{2}}». استخدم رقماً آخر.",
   "Cannot read the expiry date \"{{1}}\" of \"{{2}}\". Use month/year, for example 06/27.": "تعذّرت قراءة تاريخ الصلاحية «{{1}}» للصنف «{{2}}». اكتبه بصيغة شهر/سنة، مثل 06/27.",
   "Cannot read the expiry date \"{{1}}\". Use month/year, for example 06/27.": "تعذّرت قراءة تاريخ الصلاحية «{{1}}». اكتبه بصيغة شهر/سنة، مثل 06/27.",
   "Batch was modified by another operation. Please refresh and try again.": "تغيّرت الدفعة بعملية أخرى. حدّث الصفحة ثم حاول مرة أخرى.",
@@ -198,7 +198,6 @@
   "Changing a product's units is not available here": "لا يمكن تغيير وحدات المنتج من هنا",
   "\"{{1}}\" has been deleted, so nothing can be received for it": "تم حذف «{{1}}»، لذلك لا يمكن استلام كمية منه",
   "Item {{1}} must have either product_id or new_product": "الصنف {{1}} بلا منتج",
-  "{{1}}: batch number \"{{2}}\" already exists. Give this line another number.": "{{1}}: رقم الدفعة «{{2}}» موجود بالفعل. أدخل رقماً آخر لهذا السطر.",
   "Payment plan is required": "يجب تحديد خطة السداد",
   "Installments are required for installment payment": "يجب إدخال الأقساط عند الدفع بالتقسيط",
   "Installment amounts ({{1}}) must equal total amount ({{2}})": "يجب أن يساوي مجموع الأقساط ({{1}}) المبلغ الإجمالي ({{2}})",
@@ -259,6 +258,7 @@
   "Bank name": "اسم البنك",
   "Bank part": "الجزء البنكي",
   "Base unit for \"{{1}}\"": "الوحدة الأساسية للصنف «{{1}}»",
+  "Selling price of \"{{1}}\"": "سعر بيع «{{1}}»",
   "Batch number": "رقم الدفعة",
   "Cash amount": "المبلغ النقدي",
   "Cash exchange amount": "مبلغ التبادل النقدي",
@@ -320,6 +320,7 @@
   "Product name": "اسم المنتج",
   "Reason for quantity change": "سبب تغيير الكمية",
   "Selling price": "سعر البيع",
+  "Barcode": "الباركود",
   "Supplier name": "اسم المورد",
   "Unit price": "سعر الوحدة"
 }

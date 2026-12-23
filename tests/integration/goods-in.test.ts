@@ -1,0 +1,64 @@
+/** Goods coming in with an invoice: what they cost at the till, and what happens to the stock already there. */
+import { createTestContext, type TestContext } from '../helpers/test-db';
+import { packPrice, unitPrice } from '@core/common/batch-prices';
+import type { CreatePurchaseItemInput } from '@core/types/models';
+
+const ADMIN = 1;
+let ctx: TestContext;
+beforeEach(async () => { ctx = await createTestContext(); });
+afterEach(() => ctx.destroy());
+
+const day = (days: number) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
+
+async function productInStock(price = 1500) {
+  const product = await ctx.services.product.create({ name: 'Panadol', parent_unit: 'Box', child_unit: 'Strip', conversion_factor: 3 }, ADMIN);
+  const batch = await ctx.services.batch.create({
+    product_id: product.id, expiry_date: day(300), quantity_base: 30, cost_per_parent: 1000, selling_price_parent: price,
+  }, ADMIN);
+  return { product, batch };
+}
+const invoice = (...lines: Array<Partial<CreatePurchaseItemInput>>) => ctx.services.purchase.createPurchase({
+  purchase_date: day(0), total_amount: 11000, payment_plan: { type: 'full' },
+  items: lines.map((line) => ({ quantity: 10, cost_per_parent: 1100, expiry_date: day(700), ...line }) as CreatePurchaseItemInput),
+}, ADMIN);
+/** What the till charges for a box and a strip of each batch, oldest batch first. */
+const prices = async (productId: number) => (await ctx.services.batch.getByProduct(productId))
+  .sort((a, b) => a.id - b.id).map((b) => [packPrice(b), unitPrice(b)]);
+
+describe('an invoice line without a selling price', () => {
+  it.each([['left out', undefined], ['0', 0]])('(%s) gets the cost plus the usual markup', async (_, selling_price_parent) => {
+    const { product } = await productInStock();
+    const { id } = await invoice({ product_id: product.id, selling_price_parent });
+    expect(await prices(product.id)).toEqual([[1320, 440], [1320, 440]]);
+    const [line] = (await ctx.services.purchase.getById(id)).items!;
+    expect(line.selling_price_parent).toBe(1320);
+  });
+
+  it('uses the markup from Settings', async () => {
+    const { product } = await productInStock();
+    await ctx.services.settings.set('default_markup_percent', '50', ADMIN);
+    await invoice({ product_id: product.id });
+    expect((await prices(product.id))[1]).toEqual([1650, 550]);
+  });
+
+  it('for a new product too', async () => {
+    await invoice({ new_product: { name: 'Zinc', parent_unit: 'Bottle' } });
+    const [product] = await ctx.services.product.search('Zinc');
+    expect(await prices(product.id)).toEqual([[1320, 1320]]);
+  });
+});
+
+it('a negative price is refused with a message that names the product', async () => {
+  const { product } = await productInStock();
+  await expect(invoice({ product_id: product.id, selling_price_parent: -5 })).rejects.toMatchObject({
+    message: 'Selling price of "Panadol" must be a non-negative number', statusCode: 400,
+  });
+  expect(await prices(product.id)).toEqual([[1500, 500]]);
+});
+
+it('a line without quantity or cost is refused with a message that names the product', async () => {
+  const { product } = await productInStock();
+  const good = { new_product: { name: 'Zinc' } };
+  await expect(invoice(good, { product_id: product.id, quantity: 0 })).rejects.toThrow('Item quantity must be greater than 0 for "Panadol"');
+  await expect(invoice(good, { product_id: product.id, cost_per_parent: 0 })).rejects.toThrow('Item cost must be greater than 0 for "Panadol"');
+});

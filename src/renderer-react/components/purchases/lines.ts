@@ -153,6 +153,12 @@ export function changeCost<T extends ImportItem>(line: T, cost: number, usualMar
   return follows ? changeLine(next, 'sellPrice', priceFromMarkup(cost, usualMarkup)) : next;
 }
 
+/** What is charged when the price of a pack or a small unit is left empty; the server works it out the same way. */
+export function suggestedPrices(line: ImportItem, usualMarkup: number): { pack: number; small: number } {
+  const pack = priceFromMarkup(line.costPerParent, usualMarkup);
+  return { pack, small: line.childUnit ? Math.floor((line.sellPrice || pack) / (line.convFactor || 1)) : 0 };
+}
+
 /** A line and its markup in whole percent, as the line dialog edits them. */
 export interface LineAndMarkup<T extends ImportItem> {
   line: T;
@@ -197,7 +203,7 @@ export function asDecided<T extends ImportItem>(item: T, result: PickResult): T 
     ...result.units,
     quantity: result.quantity,
     costPerParent: result.costPerParent,
-    sellPrice: result.sellPrice,
+    sellPrice: result.sellPrice || result.fromCost,
     sellPriceChild: result.sellPriceChild,
   };
 }

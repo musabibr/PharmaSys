@@ -17,7 +17,7 @@ import { Separator } from '@/components/ui/separator';
 import { Textarea } from '@/components/ui/textarea';
 import { lineTotal } from '../../../core/common/purchase-lines';
 import {
-  applyMarkup, categoryOptions, changeWithMarkup, withMarkup, type ImportItem, type ParkedLine,
+  applyMarkup, categoryOptions, changeWithMarkup, suggestedPrices, withMarkup, type ImportItem, type ParkedLine,
 } from './lines';
 
 interface LineDialogProps<T extends ImportItem> {
@@ -60,6 +60,7 @@ function LineForm<T extends ImportItem>({ line, title, categories, onClose, onSa
   const change = <K extends keyof ImportItem>(field: K, value: ImportItem[K]) =>
     setState(prev => changeWithMarkup(prev, field, value as T[K], smallPriceSetsPack));
   const whole = (text: string) => Math.round(Number(text) || 0);
+  const suggested = suggestedPrices(draft, defaultMarkup);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -166,10 +167,10 @@ function LineForm<T extends ImportItem>({ line, title, categories, onClose, onSa
                 <Input id="line-cost" type="number" min={0} step={0.001} value={draft.costPerParent || ''} onChange={e => change('costPerParent', parseCost(e.target.value))} />
               </Field>
               <Field id="line-sell" label={t('Sell/Base')}>
-                <Input id="line-sell" type="number" min={0} step={1} value={draft.sellPrice || ''} onChange={e => change('sellPrice', whole(e.target.value))} />
+                <Input id="line-sell" type="number" min={0} step={1} value={draft.sellPrice || ''} placeholder={suggested.pack ? String(suggested.pack) : ''} onChange={e => change('sellPrice', Math.max(0, whole(e.target.value)))} />
               </Field>
               <Field id="line-sell-child" label={t('Sell/Small')}>
-                <Input id="line-sell-child" type="number" min={0} step={1} disabled={!draft.childUnit} value={draft.childUnit ? (draft.sellPriceChild || '') : ''} onChange={e => change('sellPriceChild', whole(e.target.value))} />
+                <Input id="line-sell-child" type="number" min={0} step={1} disabled={!draft.childUnit} value={draft.childUnit ? (draft.sellPriceChild || '') : ''} placeholder={suggested.small ? String(suggested.small) : ''} onChange={e => change('sellPriceChild', Math.max(0, whole(e.target.value)))} />
               </Field>
               {draft.childUnit && (
                 <label className="flex items-center gap-2 col-span-2 cursor-pointer select-none">

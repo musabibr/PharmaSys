@@ -220,7 +220,7 @@ export function PriceCells({ pick, result, isExisting, todayIsLast, defaultMarku
     <>
       <TableCell className="align-top">
         <Input
-          type="number" min={0} step={1} value={result.sellPrice || ''} aria-label={t('Selling price (base)')}
+          type="number" min={0} step={1} value={result.sellPrice || ''} placeholder={String(result.fromCost || '')} aria-label={t('Selling price (base)')}
           className={cn('h-7 w-24 text-xs tabular-nums', result.belowCost && 'border-destructive text-destructive')}
           title={result.belowCost ? t('Below the cost of {{cost}}', { cost: formatCost(result.costPerParent) }) : undefined}
           onChange={e => onPick({ priceSource: 'custom', sellPrice: Math.max(0, Math.round(Number(e.target.value) || 0)), ...(pick.childSource === 'custom' ? {} : { childSource: 'auto' }) })}
@@ -231,7 +231,7 @@ export function PriceCells({ pick, result, isExisting, todayIsLast, defaultMarku
         {result.hasChild ? (
           <>
             <Input
-              type="number" min={0} step={1} value={result.sellPriceChild || ''} aria-label={t('Selling price (small)')}
+              type="number" min={0} step={1} value={result.sellPriceChild || ''} placeholder={String(result.autoChild || '')} aria-label={t('Selling price (small)')}
               className={cn('h-7 w-20 text-xs tabular-nums', result.childBelowCost && 'border-destructive text-destructive')}
               title={result.childBelowCost && result.costPerChild !== null ? t('Below the cost of {{cost}}', { cost: formatCost(result.costPerChild) }) : undefined}
               onChange={e => onPick({ childSource: 'custom', sellPriceChild: Math.max(0, Math.round(Number(e.target.value) || 0)) })}

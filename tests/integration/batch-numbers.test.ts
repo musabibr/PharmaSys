@@ -22,7 +22,7 @@ describe('batch numbers of an invoice', () => {
     await receive(line('Amoxicillin', 'LOT-1'));
     const again = receive(line('Paracetamol', 'LOT-1'), line('Amoxicillin', ' lot-1 '));
     await expect(again).rejects.toThrow(ValidationError);
-    await expect(again).rejects.toMatchObject({ message: 'Amoxicillin: batch number "lot-1" already exists. Give this line another number.', field: 'batch_number' });
+    await expect(again).rejects.toMatchObject({ message: 'Batch number "lot-1" already exists for "Amoxicillin". Use another number.', field: 'batch_number' });
     expect((await ctx.services.purchase.getAll({})).data).toHaveLength(1);
   });
 

@@ -12,16 +12,17 @@ import type {
   UpdatePurchaseInput, ExpensePaymentMethod,
   PaymentAdjustmentStrategy, PurchasePendingItem, EnrichedPendingItem,
   SupplierProductFilters, SupplierProductRecord,
-  Product, ProductSupplierRecord, PurchaseMatchContext,
+  Product, UpdateProductInput, ProductSupplierRecord, PurchaseMatchContext,
   PurchasePaymentStatus,
 } from '../types/models';
+import type { BatchService } from './batch.service';
 import { Validate } from '../common/validation';
 import { Money } from '../common/money';
+import { packPrice } from '../common/batch-prices';
 import { lineTotal, parkedLineTotal } from '../common/purchase-lines';
 import { restateLine } from '../common/purchase-match';
-import { batchExpiry, isExpired, isNoExpiry, todayLocalISO } from '../common/expiry';
+import { isNoExpiry, todayLocalISO } from '../common/expiry';
 import { NotFoundError, ValidationError, BusinessRuleError, InternalError, TotalMismatchError } from '../types/errors';
-import { translateSqlError } from '../common/sql-errors';
 import { diffValues } from '../common/audit-diff';
 import { addDaysISO } from '../common/dates';
 
@@ -46,6 +47,7 @@ export class PurchaseService {
     private readonly bus:          EventBus,
     private readonly productRepo:  ProductRepository,
     private readonly categoryRepo: CategoryRepository,
+    private readonly batches:      BatchService,
     /** Matches invoices to purchase orders (L4). */
     private readonly orders?: PurchaseOrderLinker,
     /** Applies the invoice's units to a matched product (Match step). */
@@ -915,248 +917,102 @@ export class PurchaseService {
     items: CreatePurchaseItemInput[],
     userId: number,
   ): Promise<void> {
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-
-      if (item.quantity <= 0) {
-        throw new ValidationError(`Item quantity must be greater than 0 for "${item.new_product?.name || 'unknown item'}"`);
+    for (const [i, item] of items.entries()) {
+      if (!item.product_id && !item.new_product) {
+        throw new ValidationError(`Item ${i + 1} must have either product_id or new_product`, 'items');
       }
-      if (item.cost_per_parent <= 0) {
-        throw new ValidationError(`Item cost must be greater than 0 for "${item.new_product?.name || 'unknown item'}"`);
+      const { product, line } = item.product_id
+        ? await this._knownProduct(item.product_id, item, userId)
+        : await this._productByName(item.new_product!, item, userId);
+
+      if (!(item.quantity > 0)) {
+        throw new ValidationError(`Item quantity must be greater than 0 for "${product.name}"`);
       }
-
-      if (item.product_id) {
-        // ── Existing product → create new batch ──
-        // Match step: the invoice's units, applied first so this line is
-        // received (and priced per small unit) in them.
-        if (item.product_units) {
-          if (!this.productUnits) throw new ValidationError('Changing a product\'s units is not available here', 'product_units');
-          const before = await this.productRepo.getById(item.product_id);
-          if (!before) throw new NotFoundError('Product', item.product_id);
-          await this.productUnits.apply(item.product_id, PurchaseService._productUnits(item.product_units, before.name), userId);
-        }
-        const product = await this.productRepo.getById(item.product_id);
-        if (!product) throw new NotFoundError('Product', item.product_id);
-        if (product.is_active === 0) {
-          throw new BusinessRuleError(`"${product.name}" has been deleted, so nothing can be received for it`);
-        }
-        const received = PurchaseService._inUnitsOf(product, item, item.line_units);
-        await this._fillProductDetails(product, item, userId);
-
-        // Update barcode on existing product if it has none and the invoice provides one.
-        // Skip if the barcode already belongs to another product — assigning a duplicate
-        // would break future barcode lookups (the wrong product would be matched).
-        if (item.barcode && !product.barcode) {
-          const barcodeOwner = await this.productRepo.findByBarcode(item.barcode);
-          if (!barcodeOwner) {
-            await this.base.run(
-              'UPDATE products SET barcode = ? WHERE id = ?',
-              [item.barcode, item.product_id]
-            );
-          }
-        }
-
-        const cf = product.conversion_factor || 1;
-        const expiry = batchExpiry(item.expiry_date, product.name);
-        const batchId = await this._createBatch({ id: item.product_id, name: product.name }, cf, { ...received, expiry_date: expiry });
-
-        // Propagate the new batch's selling price to all OTHER active batches of
-        // this product. Without this, POS sells from the oldest-expiry batch first
-        // (FIFO) — so a freshly raised price wouldn't take effect until the older
-        // stock was fully sold. Cost is intentionally NOT touched: per-batch cost
-        // is required for accurate margin and FIFO COGS.
-        await this._propagateSellingPrice(item.product_id, cf, batchId, received, userId);
-
-        await this.purchaseRepo.insertItem({
-          purchase_id: purchaseId,
-          product_id: item.product_id,
-          batch_id: batchId,
-          quantity_received: received.quantity,
-          cost_per_parent: Money.roundCost(received.cost_per_parent),
-          selling_price_parent: Money.round(received.selling_price_parent),
-          line_total: lineTotal(item.quantity, item.cost_per_parent),
-          expiry_date: isNoExpiry(expiry) ? null : expiry,
-          batch_number: item.batch_number ?? null,
-          conversion_factor_snapshot: cf,
-        });
-      } else if (item.new_product) {
-        // ── New product → find existing or create product + batch ──
-        const np = item.new_product;
-        Validate.requiredString(np.name, 'Product name');
-
-        // Match an existing active product first by barcode (hard identifier),
-        // then fall back to name-based match. Name fallback is REQUIRED because
-        // there is a partial UNIQUE INDEX on `LOWER(TRIM(name)) WHERE is_active = 1`
-        // (see migration.repository.ts:_migrateUniqueProductName). Without it, a
-        // new_product whose name collides with an existing active product would
-        // raise UNIQUE constraint and fail the whole purchase. Disambiguation by
-        // name is a UI-level concern handled in the import-flow Match step.
-        let existingProduct = np.barcode
-          ? await this.productRepo.findByBarcode(np.barcode)
-          : undefined;
-        // Track how the match was resolved so a name-based merge (exact normalized
-        // name collision, forced by the partial UNIQUE index on active product name)
-        // is recorded in the audit log instead of happening silently.
-        let matchedBy: 'barcode' | 'name' | null = existingProduct ? 'barcode' : null;
-        if (!existingProduct) {
-          existingProduct = await this.productRepo.findByName(np.name);
-          if (existingProduct) matchedBy = 'name';
-        }
-
-        let productId: number;
-
-        if (existingProduct) {
-          // Use existing product — just add a new batch
-          productId = existingProduct.id;
-          await this._fillProductDetails(existingProduct, np, userId);
-          // Update barcode if the existing product has none — but only if no other product
-          // already owns it, to avoid creating duplicate barcodes.
-          if (np.barcode && !existingProduct.barcode) {
-            const barcodeOwner = await this.productRepo.findByBarcode(np.barcode);
-            if (!barcodeOwner) {
-              await this.base.run(
-                'UPDATE products SET barcode = ? WHERE id = ?',
-                [np.barcode, productId]
-              );
-            }
-          }
-        } else {
-          // Resolve or create category
-          const categoryName = typeof np.category_name === 'string' ? np.category_name.trim() : '';
-          const categoryId = categoryName ? await this._categoryIdFor(categoryName) : null;
-
-          // Create product
-          const prodResult = await this.base.run(
-            `INSERT INTO products (name, generic_name, usage_instructions, category_id, barcode,
-             parent_unit, child_unit, conversion_factor, min_stock_level)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [
-              np.name,
-              np.generic_name ?? null,
-              np.usage_instructions ?? null,
-              categoryId,
-              np.barcode ?? null,
-              np.parent_unit ?? 'Unit',
-              np.child_unit ?? null,
-              np.conversion_factor ?? 1,
-              np.min_stock_level ?? 0,
-            ]
-          );
-          productId = prodResult.lastInsertRowid as number;
-        }
-
-        const cf = existingProduct ? (existingProduct.conversion_factor || 1) : (np.conversion_factor ?? 1);
-        const received = existingProduct ? PurchaseService._inUnitsOf(existingProduct, item, np) : item;
-        const expiry = batchExpiry(item.expiry_date, np.name);
-        const batchId = await this._createBatch({ id: productId, name: np.name }, cf, { ...received, expiry_date: expiry });
-
-        // For barcode-matched existing products, propagate the new selling price
-        // to other active batches (same rationale as the existing-product path).
-        // For brand-new products there are no prior batches to update — skip.
-        if (existingProduct) {
-          await this._propagateSellingPrice(productId, cf, batchId, received, userId);
-        }
-
-        await this.purchaseRepo.insertItem({
-          purchase_id: purchaseId,
-          product_id: productId,
-          batch_id: batchId,
-          quantity_received: received.quantity,
-          cost_per_parent: Money.roundCost(received.cost_per_parent),
-          selling_price_parent: Money.round(received.selling_price_parent),
-          line_total: lineTotal(item.quantity, item.cost_per_parent),
-          expiry_date: isNoExpiry(expiry) ? null : expiry,
-          batch_number: item.batch_number ?? null,
-          conversion_factor_snapshot: cf,
-        });
-
-        // Emit product event
-        this.bus.emit('entity:mutated', {
-          action: existingProduct ? 'UPDATE_PRODUCT' : 'CREATE_PRODUCT', table: 'products',
-          recordId: productId, userId,
-          newValues: {
-            name: np.name,
-            source: 'purchase_import',
-            ...(matchedBy === 'name' ? { name_merged: true } : {}),
-          },
-        });
-      } else {
-        throw new ValidationError(
-          `Item ${i + 1} must have either product_id or new_product`,
-          'items'
-        );
+      if (!(item.cost_per_parent > 0)) {
+        throw new ValidationError(`Item cost must be greater than 0 for "${product.name}"`);
       }
+      Validate.nonNegativeNumber(item.selling_price_parent ?? 0, `Selling price of "${product.name}"`);
+
+      const packSize = product.conversion_factor || 1;
+      const batch = await this.batches.receive(product, {
+        ...line,
+        // Three boxes and five strips arrive as a fraction of a box.
+        quantity_base: Math.round(line.quantity * packSize),
+      }, userId);
+
+      await this.purchaseRepo.insertItem({
+        purchase_id: purchaseId,
+        product_id: product.id,
+        batch_id: batch.id,
+        quantity_received: line.quantity,
+        cost_per_parent: batch.cost_per_parent,
+        selling_price_parent: packPrice(batch),
+        line_total: lineTotal(item.quantity, item.cost_per_parent),
+        expiry_date: isNoExpiry(batch.expiry_date) ? null : batch.expiry_date,
+        batch_number: batch.batch_number,
+        conversion_factor_snapshot: packSize,
+      });
     }
   }
 
-  /**
-   * Update selling price on the product's other active batches so the most-recent
-   * purchase price takes effect immediately at POS, not only after older stock is
-   * sold (POS deducts FIFO from the oldest-expiry active batch).
-   *
-   * Updates BOTH the base column and the override column so the price change holds
-   * regardless of which one the read query prefers. Quarantine batches (set aside
-   * for damage/recall) are left alone. Cost is NOT updated — keeping per-batch cost
-   * is essential for accurate margin and FIFO COGS reporting.
-   */
-  private async _propagateSellingPrice(
-    productId: number,
-    conversionFactor: number,
-    excludeBatchId: number,
-    item: { selling_price_parent: number; selling_price_child?: number },
-    userId: number,
-  ): Promise<void> {
-    const sellParent = Money.round(item.selling_price_parent);
-    const sellChild  = item.selling_price_child && item.selling_price_child > 0
-      ? Money.round(item.selling_price_child)
-      : Money.divideToChild(sellParent, conversionFactor);
-
-    // D2: capture what every affected batch's price WAS before overwriting
-    // it — without this the audit event carried only the new price, giving
-    // nothing to roll back to.
-    const affected = await this.base.getAll<{ id: number; selling_price_parent: number; selling_price_child: number | null }>(
-      `SELECT id, selling_price_parent, selling_price_child FROM batches
-       WHERE product_id = ? AND status = 'active' AND id != ?
-         AND price_manually_set_at IS NULL`,
-      [productId, excludeBatchId]
-    );
-    if (affected.length === 0) return;
-
-    const changes = await this.base.runAndGetChanges(
-      `UPDATE batches
-       SET selling_price_parent = ?,
-           selling_price_parent_override = ?,
-           selling_price_child = ?,
-           selling_price_child_override = ?,
-           version = version + 1,
-           updated_at = datetime('now', 'localtime')
-       WHERE product_id = ?
-         AND status = 'active'
-         AND id != ?
-         AND price_manually_set_at IS NULL`,
-      [sellParent, sellParent, sellChild, sellChild, productId, excludeBatchId]
-    );
-
-    if (changes > 0) {
-      // table/recordId identify a PRODUCT (every other active batch of that
-      // product is re-priced), not the single batch row that triggered it —
-      // table:'batches' here would attach this event to whichever batch
-      // happens to share the numeric id with the product once history is
-      // filtered by record_id (I1/I2).
-      this.bus.emit('entity:mutated', {
-        action: 'PROPAGATE_SELLING_PRICE', table: 'products',
-        recordId: productId, userId,
-        oldValues: {
-          batches: affected.map(b => ({ batch_id: b.id, selling_price_parent: b.selling_price_parent, selling_price_child: b.selling_price_child })),
-        },
-        newValues: {
-          selling_price_parent: sellParent,
-          selling_price_child: sellChild,
-          source_batch_id: excludeBatchId,
-          batches_updated: changes,
-        },
-      });
+  /** The product a line names by its number, in the units the invoice may give it, and the line in those units. */
+  private async _knownProduct(id: number, item: CreatePurchaseItemInput, userId: number) {
+    let product = await this.productRepo.getById(id);
+    if (!product) throw new NotFoundError('Product', id);
+    if (product.is_active === 0) {
+      throw new BusinessRuleError(`"${product.name}" has been deleted, so nothing can be received for it`);
     }
+    // Match step: the invoice's units, applied first so this line is
+    // received (and priced per small unit) in them.
+    if (item.product_units) {
+      if (!this.productUnits) throw new ValidationError('Changing a product\'s units is not available here', 'product_units');
+      await this.productUnits.apply(id, PurchaseService._productUnits(item.product_units, product.name), userId);
+      product = (await this.productRepo.getById(id))!;
+    }
+    await this._fillProductDetails(product, item, userId);
+    return { product, line: PurchaseService._inUnitsOf(product, item, item.line_units) };
+  }
+
+  /**
+   * The product a line describes: the one with that barcode or name, or else a
+   * new one. Two active products can't share a name (there is a unique index),
+   * so a line that names an existing product belongs to it; telling apart
+   * products with nearly the same name is up to the Match step.
+   */
+  private async _productByName(np: NonNullable<CreatePurchaseItemInput['new_product']>, item: CreatePurchaseItemInput, userId: number) {
+    const name = Validate.requiredString(np.name, 'Product name', 200);
+    const barcode = Validate.optionalString(np.barcode, 'Barcode', 100) ?? undefined;
+    const byBarcode = barcode ? await this.productRepo.findByBarcode(barcode) : undefined;
+    const existing = byBarcode ?? await this.productRepo.findByName(name);
+
+    let product = existing;
+    if (existing) {
+      await this._fillProductDetails(existing, np, userId);
+    } else {
+      const { lastInsertRowid: id } = await this.productRepo.create({
+        name,
+        generic_name: np.generic_name,
+        usage_instructions: np.usage_instructions,
+        barcode,
+        parent_unit: np.parent_unit ?? 'Unit',
+        child_unit: np.child_unit ?? '',
+        conversion_factor: Validate.positiveInteger(np.conversion_factor ?? 1, 'Conversion factor'),
+        min_stock_level: np.min_stock_level,
+      }, np.category_name?.trim() ? await this._categoryIdFor(np.category_name) : null);
+      product = await this.productRepo.getById(id);
+    }
+
+    this.bus.emit('entity:mutated', {
+      action: existing ? 'UPDATE_PRODUCT' : 'CREATE_PRODUCT', table: 'products',
+      recordId: product!.id, userId,
+      newValues: {
+        name,
+        source: 'purchase_import',
+        // By name alone: worth a trace, the product may be another one.
+        ...(existing && !byBarcode ? { name_merged: true } : {}),
+      },
+    });
+    return { product: product!, line: existing ? PurchaseService._inUnitsOf(existing, item, np) : item };
   }
 
   /** The category of that name, created when the pharmacy has none by that name yet. */
@@ -1170,95 +1026,43 @@ export class PurchaseService {
 
   /**
    * What an invoice line tells about a product that the product lacks: its
-   * generic (scientific) name and its category. What is already set is never
-   * overwritten — the product record stays the authority.
+   * generic (scientific) name, its category and its barcode, unless another
+   * product has that barcode. What is already set is never overwritten — the
+   * product record stays the authority.
    */
   private async _fillProductDetails(
-    product: { id: number; generic_name?: string | null; category_id?: number | null },
-    details: { generic_name?: unknown; category_name?: unknown },
+    product: Product,
+    details: { generic_name?: unknown; category_name?: unknown; barcode?: unknown },
     userId: number,
   ): Promise<void> {
-    const generic = typeof details.generic_name === 'string' ? details.generic_name.trim().slice(0, 200) : '';
-    const category = typeof details.category_name === 'string' ? details.category_name.trim() : '';
-    const sets: string[] = [];
-    const params: unknown[] = [];
+    const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+    const generic = text(details.generic_name).slice(0, 200);
+    const category = text(details.category_name);
+    const barcode = text(details.barcode);
+    const change: UpdateProductInput = {};
     const oldValues: Record<string, unknown> = {};
     const newValues: Record<string, unknown> = {};
-    if (generic && !String(product.generic_name ?? '').trim()) {
-      sets.push('generic_name = ?');
-      params.push(generic);
+    if (generic && !text(product.generic_name)) {
+      change.generic_name = generic;
       oldValues.generic_name = product.generic_name ?? null;
       newValues.generic_name = generic;
     }
     if (category && !product.category_id) {
-      sets.push('category_id = ?');
-      params.push(await this._categoryIdFor(category));
+      change.category_id = await this._categoryIdFor(category);
       oldValues.category_id = product.category_id ?? null;
       newValues.category_name = category;
     }
-    if (sets.length === 0) return;
-    await this.base.run(
-      `UPDATE products SET ${sets.join(', ')}, updated_at = datetime('now', 'localtime') WHERE id = ?`,
-      [...params, product.id]
-    );
+    if (barcode && !text(product.barcode) && !(await this.productRepo.findByBarcode(barcode))) {
+      change.barcode = barcode;
+      oldValues.barcode = product.barcode ?? null;
+      newValues.barcode = barcode;
+    }
+    if (Object.keys(change).length === 0) return;
+    await this.productRepo.update(product.id, change);
     this.bus.emit('entity:mutated', {
       action: 'UPDATE_PRODUCT', table: 'products',
       recordId: product.id, userId, oldValues, newValues,
     });
-  }
-
-  /**
-   * Create a batch using direct SQL — same pattern as ProductRepository.bulkCreate.
-   * We're already inside a transaction so we use base.run() not runImmediate().
-   */
-  private async _createBatch(
-    product: { id: number; name: string },
-    conversionFactor: number,
-    item: { /** From batchExpiry(). */ expiry_date: string; quantity: number; cost_per_parent: number;
-            selling_price_parent: number; selling_price_child?: number; batch_number?: string },
-  ): Promise<number> {
-    const costParent = Money.roundCost(item.cost_per_parent);
-    const sellParent = Money.round(item.selling_price_parent);
-    const costChild  = Money.costPerChild(costParent, conversionFactor);
-    const sellChild  = item.selling_price_child && item.selling_price_child > 0
-      ? Money.round(item.selling_price_child)
-      : Money.divideToChild(sellParent, conversionFactor);
-    // Round to whole base units: dual-unit entry (e.g. 3 box + 5 strip) arrives as a
-    // fractional parent quantity, so quantity * cf can carry float noise (5/3 × 3 = 5.0001).
-    const quantityBase = Math.round(item.quantity * conversionFactor);
-
-    // Bound the free-text batch number (length + trim); null when empty.
-    const batchNumber = Validate.optionalString(item.batch_number, 'Batch number', 60);
-
-    const expiryDate = item.expiry_date;
-
-    // B7: importing an invoice for already-expired stock must not create a
-    // silently active/sellable batch — the INSERT used to omit the status
-    // column entirely, which defaults to 'active' at the schema level
-    // regardless of expiry. Matches BatchService.create's manual-entry path.
-    const status = isExpired(expiryDate) ? 'quarantine' : 'active';
-
-    try {
-      const result = await this.base.run(
-        `INSERT INTO batches (product_id, batch_number, expiry_date, quantity_base,
-         cost_per_parent, cost_per_child, cost_per_child_override,
-         selling_price_parent, selling_price_child,
-         selling_price_parent_override, selling_price_child_override, status, version)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-        [
-          product.id, batchNumber, expiryDate,
-          quantityBase, costParent, costChild, costChild,
-          sellParent, sellChild, sellParent, sellChild, status,
-        ]
-      );
-      return result.lastInsertRowid as number;
-    } catch (err) {
-      const known = translateSqlError(err);
-      if (known instanceof ValidationError && known.field === 'batch_number') {
-        throw new ValidationError(`${product.name}: batch number "${batchNumber}" already exists. Give this line another number.`, 'batch_number');
-      }
-      throw known;
-    }
   }
 
   private _validatePaymentPlan(data: CreatePurchaseInput, totalAmount?: number): void {

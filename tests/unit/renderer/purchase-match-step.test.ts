@@ -81,6 +81,12 @@ describe('what is decided about a line', () => {
     expect(decide({ ...mine, quantity: 3 }, known[1], rules)!.result.sellPrice).toBe(1500);
   });
 
+  it('works out an emptied price from the cost', () => {
+    const line = decided(matchLine(box(), products[0]));
+    const emptied = { ...line, pick: { ...line.pick!, priceSource: 'custom' as const, sellPrice: 0, childSource: 'auto' as const } };
+    expect(decidedLine(emptied, known, rules).line).toMatchObject({ sellPrice: 1200, sellPriceChild: 0 });
+  });
+
   it('is filled in once, and leaves the list alone after that', () => {
     const lines = withDecisions([matchLine(box(), products[0])], known, rules);
     expect(lines[0].pick).toBeDefined();

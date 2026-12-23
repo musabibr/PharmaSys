@@ -1,8 +1,9 @@
 import type { BatchRepository }   from '../repositories/sql/batch.repository';
 import type { ProductRepository } from '../repositories/sql/product.repository';
+import type { SettingsRepository } from '../repositories/sql/settings.repository';
 import type { EventBus }          from '../events/event-bus';
 import type {
-  Batch, CreateBatchInput, UpdateBatchInput,
+  Batch, CreateBatchInput, UpdateBatchInput, Product,
   InventoryAdjustment, AdjustmentFilters, AdjustmentType, BatchFilters,
   LatestBatchPricing, BulkPriceUpdateOptions, BulkPriceUpdatePreviewRow, BulkPriceUpdateResult,
   ManualPriceUpdateItem, PaginatedResult,
@@ -12,15 +13,28 @@ import { diffValues }             from '../common/audit-diff';
 import { NotFoundError, ValidationError, ConflictError, BusinessRuleError } from '../types/errors';
 import { translateSqlError }     from '../common/sql-errors';
 import { Money }                  from '../common/money';
-import { editedPrices, packPrice, priceColumns, unitPrice } from '../common/batch-prices';
+import { editedPrices, packPrice, priceColumns, priceFromMarkup, unitPrice } from '../common/batch-prices';
 import { nowLocal }               from '../common/dates';
+import { numberSetting }          from '../common/number-settings';
 import { batchExpiry, isExpired } from '../common/expiry';
+
+/** What comes in, in the product's units. A price or cost left out is worked out. */
+export interface ReceivedGoods {
+  batch_number?: string | null;
+  expiry_date: string;
+  quantity_base: number;
+  cost_per_parent: number;
+  cost_per_child?: number | null;
+  selling_price_parent?: number | null;
+  selling_price_child?: number | null;
+}
 
 export class BatchService {
   constructor(
     private readonly repo:        BatchRepository,
     private readonly productRepo: ProductRepository,
-    private readonly bus:         EventBus
+    private readonly bus:         EventBus,
+    private readonly settingsRepo?: SettingsRepository
   ) {}
 
   async getByProduct(productId: number): Promise<Batch[]> {
@@ -56,50 +70,15 @@ export class BatchService {
     const product = await this.productRepo.getById(data.product_id);
     if (!product) throw new NotFoundError('Product', data.product_id);
 
-    const expiryDate = batchExpiry(data.expiry_date);
-    Validate.positiveInteger(data.quantity_base, 'Quantity');
-
-    // Cost may be fractional (up to 3 dp); selling prices stay whole SDG.
-    const costParent = Money.roundCost(Validate.positiveNumber(data.cost_per_parent, 'Cost per base unit'));
-    const sellParent = data.selling_price_parent
-      ? Money.round(Validate.positiveNumber(data.selling_price_parent, 'Selling price'))
-      : 0;
-
-    const cf       = product.conversion_factor ?? 1;
-    const costChild  = data.cost_per_child_override    ?? Money.costPerChild(costParent, cf);
-    const sellChild  = data.selling_price_child_override ?? (sellParent ? Money.divideToChild(sellParent, cf) : 0);
-
-    // B7: a batch entered with an already-expired date (recording short-dated
-    // stock you already own) must start in quarantine, never active/sellable
-    // — the repo's INSERT used to hardcode status='active' unconditionally.
-    const status = isExpired(expiryDate) ? 'quarantine' : 'active';
-
-    let result;
-    try {
-      result = await this.repo.create({
-        ...data,
-        batch_number: Validate.optionalString(data.batch_number, 'Batch number', 60) ?? undefined,
-        expiry_date: expiryDate,
-        cost_per_parent: costParent,
-        cost_per_child: Money.costPerChild(costParent, cf),
-        selling_price_parent: sellParent,
-        selling_price_child: sellParent ? Money.divideToChild(sellParent, cf) : 0,
-        selling_price_parent_override: sellParent,
-        cost_per_child_override: costChild,
-        selling_price_child_override: sellChild,
-        status,
-      });
-    } catch (err) {
-      throw this._saveError(err, data.batch_number, product.name);
-    }
-    const newId = result.lastInsertRowid as number;
-
-    const created = await this.getById(newId);
-    await this.passOnPrice(created, userId);
+    const batch = await this.receive(product, {
+      ...data,
+      cost_per_child: data.cost_per_child_override ?? data.cost_per_child,
+      selling_price_child: data.selling_price_child_override ?? data.selling_price_child,
+    }, userId);
 
     this.bus.emit('entity:mutated', {
       action: 'CREATE_BATCH', table: 'batches',
-      recordId: newId, userId,
+      recordId: batch.id, userId,
       newValues: {
         product_id: data.product_id,
         quantity: data.quantity_base,
@@ -107,7 +86,54 @@ export class BatchService {
       },
     });
 
-    return created;
+    return batch;
+  }
+
+  /**
+   * Goods coming in, however they were entered: batch form, invoice, quick
+   * entry or file. Makes the batch and gives the rest of the product's stock
+   * its price. Without a selling price that is the cost plus the usual markup.
+   * Part of the caller's transaction.
+   */
+  async receive(
+    product: Pick<Product, 'id' | 'name' | 'conversion_factor'>,
+    goods: ReceivedGoods,
+    userId: number,
+    { keepOtherPrices = false }: { keepOtherPrices?: boolean } = {},
+  ): Promise<Batch> {
+    const number = Validate.optionalString(goods.batch_number, 'Batch number', 60);
+    const expiryDate = batchExpiry(goods.expiry_date, product.name);
+    const quantity = Validate.positiveInteger(goods.quantity_base, 'Quantity');
+    // Cost may be fractional (up to 3 dp); selling prices stay whole SDG.
+    const cost = Validate.positiveNumber(goods.cost_per_parent, 'Cost per base unit');
+    const price = Money.round(Validate.nonNegativeNumber(goods.selling_price_parent ?? 0, 'Selling price'));
+    const prices = priceColumns({
+      cost, costPerUnit: goods.cost_per_child,
+      price: price || priceFromMarkup(cost, await this._usualMarkup()), pricePerUnit: goods.selling_price_child,
+    }, product.conversion_factor || 1);
+
+    let id: number;
+    try {
+      id = (await this.repo.create({
+        product_id: product.id,
+        batch_number: number || undefined,
+        expiry_date: expiryDate,
+        quantity_base: quantity,
+        ...prices,
+        // B7: goods that have expired already are recorded, but never on sale.
+        status: isExpired(expiryDate) ? 'quarantine' : 'active',
+      })).lastInsertRowid;
+    } catch (err) {
+      throw this._saveError(err, number, product.name);
+    }
+
+    const batch = await this.getById(id);
+    if (!keepOtherPrices) await this.passOnPrice(batch, userId);
+    return batch;
+  }
+
+  private async _usualMarkup(): Promise<number> {
+    return numberSetting('default_markup_percent', await this.settingsRepo?.get('default_markup_percent'));
   }
 
   async update(id: number, data: Partial<UpdateBatchInput>, userId: number): Promise<Batch> {
