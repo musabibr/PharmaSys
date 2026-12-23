@@ -106,6 +106,17 @@ export function changeLine<T extends ImportItem, K extends keyof T>(line: T, fie
   return next;
 }
 
+/**
+ * A cost typed in a table. The price follows it while it is empty or still the
+ * one worked out from the cost; a price of its own stays. Typing "1200" passes
+ * through costs of 1, 12 and 120, so filling an empty price once isn't enough.
+ */
+export function changeCost<T extends ImportItem>(line: T, cost: number, usualMarkup: number): T {
+  const follows = !line.sellPrice || line.sellPrice === priceFromMarkup(line.costPerParent, usualMarkup);
+  const next = changeLine(line, 'costPerParent', cost);
+  return follows ? changeLine(next, 'sellPrice', priceFromMarkup(cost, usualMarkup)) : next;
+}
+
 /** A line and its markup in whole percent, as the line dialog edits them. */
 export interface LineAndMarkup<T extends ImportItem> {
   line: T;

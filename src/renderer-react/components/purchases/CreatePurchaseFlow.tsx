@@ -35,7 +35,7 @@ import {
 import { Separator } from '@/components/ui/separator';
 import { SupplierSelect } from './SupplierSelect';
 import {
-  asDecided, changeLine, matchLine, newLine, parkedLineToRaw, productDetails, readExpiry, readTypedLines, toPurchaseItem, typedLine,
+  asDecided, changeCost, changeLine, matchLine, newLine, parkedLineToRaw, productDetails, readExpiry, readTypedLines, toPurchaseItem, typedLine,
   type ImportItem, type MatchedItem,
 } from './lines';
 import { ProductForm } from '@/components/inventory/ProductForm';
@@ -715,6 +715,10 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
       if (item._key !== key) return item;
       return changeLine(item, field, value);
     }));
+  }
+
+  function updateCost(key: string, cost: number) {
+    setImportItems(prev => prev.map(item => (item._key === key ? changeCost(item, cost, defaultMarkup) : item)));
   }
 
   function saveEditingItem(updated: ImportItem) {
@@ -1495,15 +1499,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
                             step="0.001"
                             min="0"
                             value={item.costPerParent || ''}
-                            onChange={e => {
-                              const cost = parseCost(e.target.value);
-                              updateItem(item._key, 'costPerParent', cost);
-                              // Auto-fill sell price if empty
-                              if (cost > 0 && !item.sellPrice) {
-                                const sell = Math.round(cost * (1 + defaultMarkup / 100));
-                                updateItem(item._key, 'sellPrice', sell);
-                              }
-                            }}
+                            onChange={e => updateCost(item._key, parseCost(e.target.value))}
                             className={`h-8 text-xs w-20 ${item.costPerParent <= 0 ? 'ring-1 ring-destructive' : ''}`}
                             placeholder="0"
                           />

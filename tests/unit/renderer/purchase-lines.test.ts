@@ -1,5 +1,5 @@
 import {
-  applyMarkup, categoryNames, changeLine, changeWithMarkup, editedParkedLine, matchLine, newLine, parkedLineToRaw, productDetails,
+  applyMarkup, categoryNames, changeCost, changeLine, changeWithMarkup, editedParkedLine, matchLine, newLine, parkedLineToRaw, productDetails,
   readParkedLine, readTypedLines, toPurchaseItem, typedLine, withMarkup,
   type ImportItem, type MatchedItem,
 } from '@/components/purchases/lines';
@@ -80,6 +80,26 @@ describe('changing a line by hand', () => {
   it('sets the pack\'s price from the small unit\'s only when asked to', () => {
     expect(changeWithMarkup(withMarkup(box, 20), 'sellPriceChild', 150).line).toMatchObject({ sellPrice: 1250, sellPriceChild: 150 });
     expect(changeWithMarkup(withMarkup(box, 20), 'sellPriceChild', 150, true)).toMatchObject({ markup: 50, line: { sellPrice: 1500, sellPriceChild: 150 } });
+  });
+
+  describe('a cost typed in the table', () => {
+    const typed = (from: ImportItem, ...costs: number[]) => costs.reduce((l, cost) => changeCost(l, cost, 20), from);
+    const empty = newLine({ childUnit: 'Strip', convFactor: 10 });
+
+    it('fills the price from the whole cost, not from its first digit', () => {
+      expect(typed(empty, 1, 12, 120, 1200)).toMatchObject({ costPerParent: 1200, sellPrice: 1440, sellPriceChild: 144 });
+      expect(typed(empty, 1, 12, 120, 12, 1, 0, 5, 50, 500)).toMatchObject({ sellPrice: 600, sellPriceChild: 60 });
+    });
+
+    it('leaves a price that was typed or came with the invoice', () => {
+      expect(typed(box, 2, 20, 200, 2000)).toMatchObject({ costPerParent: 2000, sellPrice: 1250, sellPriceChild: 125 });
+      expect(changeCost(changeLine(typed(empty, 1200), 'sellPrice', 1500), 1300, 20).sellPrice).toBe(1500);
+    });
+
+    it('works without a markup, and with decimals', () => {
+      expect(changeCost(changeCost(empty, 1, 0), 15, 0).sellPrice).toBe(15);
+      expect(typed(empty, 1, 1.2, 1.25).sellPrice).toBe(2);
+    });
   });
 
   it('offers the categories that only the invoice knows', () => {
