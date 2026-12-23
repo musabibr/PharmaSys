@@ -17,6 +17,9 @@ import { moveDatabaseFile, removeDatabaseFile } from './database-file';
 // Re-export for consumers that need the type
 export type BetterDatabase = Database.Database;
 
+/** Compiled statements to keep; a list with many filters has one for every combination. */
+const MAX_STATEMENTS = 200;
+
 export class BaseRepository implements IBaseRepository {
   public db: BetterDatabase;
 
@@ -38,11 +41,15 @@ export class BaseRepository implements IBaseRepository {
 
   private _atCommit: Array<() => void | Promise<void>> = [];
 
+  /** SQL → compiled statement, least recently used first. Compiling often takes longer than running. */
+  private readonly _statements = new Map<string, Database.Statement>();
+
   constructor(private readonly dbPath: string) {
     this.db = this._connect();
   }
 
   private _connect(): BetterDatabase {
+    this._statements.clear(); // they belong to the connection
     const db = new Database(this.dbPath);
     db.pragma('journal_mode = WAL');
     // The driver's default in WAL mode is NORMAL, which can lose the last
@@ -52,12 +59,22 @@ export class BaseRepository implements IBaseRepository {
     return db;
   }
 
+  private _prepare(sql: string): Database.Statement {
+    const statement = this._statements.get(sql) ?? this.db.prepare(sql);
+    this._statements.delete(sql); // to the end of the line
+    this._statements.set(sql, statement);
+    if (this._statements.size > MAX_STATEMENTS) {
+      this._statements.delete(this._statements.keys().next().value!);
+    }
+    return statement;
+  }
+
   async getOne<T>(sql: string, params: unknown[] = []): Promise<T | undefined> {
-    return this.db.prepare(sql).get(...params) as T | undefined;
+    return this._prepare(sql).get(...params) as T | undefined;
   }
 
   async getAll<T>(sql: string, params: unknown[] = []): Promise<T[]> {
-    return this.db.prepare(sql).all(...params) as T[];
+    return this._prepare(sql).all(...params) as T[];
   }
 
   /** Is the code calling this part of the open transaction? */
@@ -91,7 +108,7 @@ export class BaseRepository implements IBaseRepository {
 
   async run(sql: string, params: unknown[] = []): Promise<RunResult> {
     while (this._mustWait()) await this._queue;
-    const { lastInsertRowid, changes } = this._write(() => this.db.prepare(sql).run(...params));
+    const { lastInsertRowid, changes } = this._write(() => this._prepare(sql).run(...params));
     return { lastInsertRowid: Number(lastInsertRowid), changes };
   }
 
@@ -114,6 +131,7 @@ export class BaseRepository implements IBaseRepository {
   async exec(sql: string): Promise<void> {
     while (this._mustWait()) await this._queue;
     this._write(() => this.db.exec(sql));
+    this._statements.clear(); // the tables may have changed
   }
 
   /** run() for statements whose result doesn't matter; without parameters there can be several. */

@@ -26,6 +26,34 @@ const rows = async (from = base) => (await from.getAll<{ who: string }>('SELECT 
 const tick = () => new Promise((resolve) => { setImmediate(resolve); });
 const fail = () => { throw new Error('no'); };
 
+describe('compiled statements', () => {
+  it('are used again', async () => {
+    const prepare = jest.spyOn(base.db, 'prepare');
+    await write('a'); await write('b');
+    expect(await rows()).toEqual(['a', 'b']);
+    expect(await rows()).toEqual(['a', 'b']);
+    expect(prepare).toHaveBeenCalledTimes(2);
+  });
+
+  it('see changes to the tables', async () => {
+    const all = () => base.getAll('SELECT * FROM t');
+    await write('a');
+    expect(await all()).toEqual([{ who: 'a' }]);
+    await base.exec('ALTER TABLE t ADD COLUMN age INTEGER DEFAULT 7');
+    expect(await all()).toEqual([{ who: 'a', age: 7 }]);
+  });
+
+  it('are not kept without end', async () => {
+    await rows();
+    for (let i = 0; i < 1000; i++) await base.getOne(`SELECT ${i}`);
+    const prepare = jest.spyOn(base.db, 'prepare');
+    await base.getOne('SELECT 999');
+    expect(prepare).not.toHaveBeenCalled();
+    await rows();
+    expect(prepare).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('inTransaction', () => {
   it('runs transactions one after another, never interleaved', async () => {
     const order: string[] = [];
