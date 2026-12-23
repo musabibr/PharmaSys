@@ -26,6 +26,8 @@ interface PurchaseDetailsFormProps extends FormPart {
   order?: { po_number: string; supplier_name?: string };
   /** What the lines add up to; null for an invoice without lines. */
   linesTotal: number | null;
+  /** The total it is saved with. */
+  total: number;
   /** Lines of it that are parked for later. */
   parkedCount: number;
   /** The total is asked for with the items. */
@@ -37,7 +39,7 @@ interface PurchaseDetailsFormProps extends FormPart {
 const whole = (typed: string) => Math.round(Number(typed) || 0);
 
 /** Whose invoice it is, what was bought (`children`), its total, and how it is paid. */
-export function PurchaseDetailsForm({ details, onChange, onDateValidity, order, linesTotal, parkedCount, hideTotal, children }: PurchaseDetailsFormProps) {
+export function PurchaseDetailsForm({ details, onChange, onDateValidity, order, linesTotal, total, parkedCount, hideTotal, children }: PurchaseDetailsFormProps) {
   const { t } = useTranslation();
   return (
     <>
@@ -89,7 +91,7 @@ export function PurchaseDetailsForm({ details, onChange, onDateValidity, order, 
         </CardContent>
       </Card>
 
-      <Payment details={details} onChange={onChange} total={details.totalOverride ?? linesTotal ?? details.totalAmount} />
+      <Payment details={details} onChange={onChange} total={total} />
     </>
   );
 }

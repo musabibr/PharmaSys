@@ -51,9 +51,11 @@ export function CreatePurchaseFlow({
   const changeDetails = (change: Partial<PurchaseDetails>) => setDetails(prev => ({ ...prev, ...change }));
 
   const imported = invoice.lines.length > 0;
-  const lines = imported ? invoice.matched : manualItems;
-  const fromLines = imported || manualItems.length > 0 ? linesTotal(lines) : null;
-  const total = details.totalOverride ?? fromLines ?? details.totalAmount;
+  /** Typed as a total. Items typed before switching to it are kept for switching back, and nothing more. */
+  const totalOnly = !imported && manualMode === 'total';
+  const lines = imported ? invoice.matched : totalOnly ? [] : manualItems;
+  const fromLines = imported || lines.length > 0 ? linesTotal(lines) : null;
+  const total = totalOnly ? details.totalAmount : details.totalOverride ?? fromLines ?? details.totalAmount;
 
   // Start with the lines of the order, or with the product to buy again
   useEffect(() => {
@@ -165,10 +167,10 @@ export function CreatePurchaseFlow({
 
   /** What has to be put right first. */
   function problem(): string | null {
-    if (fromLines === null && manualMode === 'items') return t('Add at least one item or switch to Total Only');
+    if (fromLines === null && !totalOnly) return t('Add at least one item or switch to Total Only');
     if (!(total > 0)) return t('Invoice total is required');
     if (!details.purchaseDate) return t('Purchase date is required');
-    for (const [i, item] of (imported ? [] : manualItems).entries()) {
+    for (const [i, item] of (imported ? [] : lines).entries()) {
       if (!item.name.trim()) return t('Item {{n}} is missing a product name', { n: i + 1 });
       if (item.quantity <= 0) return t('Item {{n}} quantity must be greater than 0', { n: i + 1 });
       if (item.costPerParent <= 0) return t('Item {{n}} cost must be greater than 0', { n: i + 1 });
@@ -184,7 +186,7 @@ export function CreatePurchaseFlow({
     }
     setSaving(true);
     try {
-      const { received, parked } = imported ? await invoice.toSave() : { received: manualItems.map(toPurchaseItem), parked: [] };
+      const { received, parked } = imported ? await invoice.toSave() : { received: lines.map(toPurchaseItem), parked: [] };
       throwIfError(await api.purchases.create({
         supplier_id: details.supplierId ?? undefined,
         invoice_reference: details.invoiceRef || undefined,
@@ -269,8 +271,9 @@ export function CreatePurchaseFlow({
             onDateValidity={setDateValid}
             order={purchaseOrder}
             linesTotal={fromLines}
+            total={total}
             parkedCount={invoice.parkedCount}
-            hideTotal={fromLines === null && manualMode === 'total'}
+            hideTotal={totalOnly}
           >
             {imported ? <ImportedLines invoice={invoice} fileName={pdfFileName} total={total} /> : (
               <ManualItems
