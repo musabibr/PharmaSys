@@ -152,6 +152,13 @@ function decideLine(
   return { pick: kept ? m.pick! : pickForNew(line, { sellPrice: m.sellPrice, sellPriceChild: m.sellPriceChild, importMarkupPct }), now: null };
 }
 
+/** Whether a saved draft holds anything the user entered, so it is worth asking about. */
+function draftHasContent(d: Record<string, unknown>): boolean {
+  const lists = [d.importItems, d.matchedItems, d.manualItems];
+  return lists.some(list => Array.isArray(list) && list.length > 0)
+    || [d.supplierId, d.invoiceRef, d.totalAmount, d.notes, d.initialPayment].some(Boolean);
+}
+
 function getItemErrors(item: ImportItem, t: (k: string) => string): string[] {
   const errors: string[] = [];
   if (!item.name.trim()) errors.push(t('Name is required'));
@@ -350,11 +357,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
       const key = startManual ? DRAFT_KEY_MANUAL : DRAFT_KEY;
       const raw = localStorage.getItem(key);
       if (raw) {
-        const d = JSON.parse(raw);
-        const hasItems = (d.importItems?.length > 0) || (d.manualItems?.length > 0) || (d.matchedItems?.length > 0);
-        const pastImport = d.step && d.step !== 'import';
-        const hasInvoice = !!d.invoiceRef;
-        if (hasItems || pastImport || hasInvoice) {
+        if (draftHasContent(JSON.parse(raw))) {
           // Freeze auto-save until the user resolves the prompt, so the held draft
           // isn't overwritten by the empty initial state on this remount.
           draftDecisionPending.current = true;
