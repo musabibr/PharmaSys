@@ -1,5 +1,5 @@
 import type { BaseRepository } from './base.repository';
-import { containsText } from './search';
+import { containsText, sinceDay, untilDay } from './search';
 import type { ICashExchangeRepository } from '../../types/repositories';
 import type {
   CashExchange,
@@ -33,11 +33,11 @@ export class CashExchangeRepository implements ICashExchangeRepository {
     const params: unknown[] = [];
 
     if (filters.start_date) {
-      conditions.push('DATE(ce.created_at) >= ?');
+      conditions.push(sinceDay('ce.created_at'));
       params.push(filters.start_date);
     }
     if (filters.end_date) {
-      conditions.push('DATE(ce.created_at) <= ?');
+      conditions.push(untilDay('ce.created_at'));
       params.push(filters.end_date);
     }
     if (filters.user_id) {

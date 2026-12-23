@@ -1,8 +1,18 @@
 import type { BaseRepository } from './base.repository';
-import { containsText } from './search';
+import { containsText, sinceDay, untilDay } from './search';
 import type { ITransactionRepository, ITransactionInsertData, ITransactionItemInsertData } from '../../types/repositories';
 import type { Transaction, TransactionItem, TransactionFilters, PaginatedResult, ReturnedQuantityMap, ProductSaleRecord, ProductSaleFilters, CashExchange } from '../../types/models';
 import { PAGINATION } from '../../common/constants';
+
+/*
+ * "+column" below keeps SQLite from using an index on that column: it would
+ * look through every return there is instead of the few of one sale.
+ */
+
+/** What was refunded of sale `t`. */
+const RETURNED_AMOUNT_SQL = `COALESCE((
+  SELECT SUM(r.total_amount) FROM transactions r
+  WHERE r.parent_transaction_id = t.id AND +r.transaction_type = 'return' AND r.is_voided = 0), 0)`;
 
 export class TransactionRepository implements ITransactionRepository {
   constructor(private readonly base: BaseRepository) {}
@@ -11,8 +21,8 @@ export class TransactionRepository implements ITransactionRepository {
     const conditions: string[] = ['1=1'];
     const params: unknown[] = [];
 
-    if (filters.start_date)     { conditions.push("DATE(t.created_at) >= ?"); params.push(filters.start_date); }
-    if (filters.end_date)       { conditions.push("DATE(t.created_at) <= ?"); params.push(filters.end_date); }
+    if (filters.start_date)     { conditions.push(sinceDay('t.created_at')); params.push(filters.start_date); }
+    if (filters.end_date)       { conditions.push(untilDay('t.created_at')); params.push(filters.end_date); }
     if (filters.transaction_type) { conditions.push("t.transaction_type = ?"); params.push(filters.transaction_type); }
     if (filters.user_id)        { conditions.push("t.user_id = ?");           params.push(filters.user_id); }
     if (filters.shift_id)       { conditions.push("t.shift_id = ?");          params.push(filters.shift_id); }
@@ -46,16 +56,9 @@ export class TransactionRepository implements ITransactionRepository {
     const agg_returns = countRow?.agg_returns ?? 0;
 
     const data = await this.base.getAll<Transaction>(
-      `SELECT t.*, u.username, COALESCE(ret.returned_amount, 0) AS returned_amount
+      `SELECT t.*, u.username, ${RETURNED_AMOUNT_SQL} AS returned_amount
        FROM transactions t
        JOIN users u ON t.user_id = u.id
-       LEFT JOIN (
-         SELECT parent_transaction_id, SUM(total_amount) AS returned_amount
-         FROM transactions
-         WHERE transaction_type = 'return' AND is_voided = 0
-           AND parent_transaction_id IS NOT NULL
-         GROUP BY parent_transaction_id
-       ) ret ON ret.parent_transaction_id = t.id
        ${where}
        ORDER BY t.created_at DESC, t.id DESC
        LIMIT ? OFFSET ?`,
@@ -67,16 +70,9 @@ export class TransactionRepository implements ITransactionRepository {
 
   async getById(id: number): Promise<Transaction | undefined> {
     const txn = await this.base.getOne<Transaction>(
-      `SELECT t.*, u.username, COALESCE(ret.returned_amount, 0) AS returned_amount
+      `SELECT t.*, u.username, ${RETURNED_AMOUNT_SQL} AS returned_amount
        FROM transactions t
        JOIN users u ON t.user_id = u.id
-       LEFT JOIN (
-         SELECT parent_transaction_id, SUM(total_amount) AS returned_amount
-         FROM transactions
-         WHERE transaction_type = 'return' AND is_voided = 0
-           AND parent_transaction_id IS NOT NULL
-         GROUP BY parent_transaction_id
-       ) ret ON ret.parent_transaction_id = t.id
        WHERE t.id = ?`,
       [id]
     );
@@ -104,7 +100,7 @@ export class TransactionRepository implements ITransactionRepository {
       `SELECT t.*, u.username
        FROM transactions t
        JOIN users u ON t.user_id = u.id
-       WHERE t.parent_transaction_id = ? AND t.transaction_type = 'return' AND t.is_voided = 0
+       WHERE t.parent_transaction_id = ? AND +t.transaction_type = 'return' AND t.is_voided = 0
        ORDER BY t.created_at ASC, t.id ASC`,
       [parentId]
     );
@@ -123,7 +119,7 @@ export class TransactionRepository implements ITransactionRepository {
   }
 
   async getSalesByProduct(filters: ProductSaleFilters): Promise<PaginatedResult<ProductSaleRecord>> {
-    const conditions = ['t.is_voided = 0', "t.transaction_type IN ('sale','return')"];
+    const conditions = ['t.is_voided = 0', "+t.transaction_type IN ('sale','return')"];
     const params: unknown[] = [];
 
     if (filters.product_ids && filters.product_ids.length > 0) {
@@ -133,9 +129,15 @@ export class TransactionRepository implements ITransactionRepository {
     }
     if (filters.batch_id !== undefined)   { conditions.push('ti.batch_id = ?');          params.push(filters.batch_id); }
     if (filters.user_id !== undefined)    { conditions.push('t.user_id = ?');             params.push(filters.user_id); }
-    if (filters.start_date)               { conditions.push("DATE(t.created_at) >= ?"); params.push(filters.start_date); }
-    if (filters.end_date)                 { conditions.push("DATE(t.created_at) <= ?"); params.push(filters.end_date); }
+    if (filters.start_date)               { conditions.push(sinceDay('t.created_at'));  params.push(filters.start_date); }
+    if (filters.end_date)                 { conditions.push(untilDay('t.created_at'));  params.push(filters.end_date); }
     if (filters.transaction_type)         { conditions.push('t.transaction_type = ?');  params.push(filters.transaction_type); }
+
+    // Start with the few lines of the product or batch or, without one, with
+    // the newest transactions, so that one page is all that has to be read.
+    const lines = filters.product_ids?.length || filters.batch_id !== undefined
+      ? 'transaction_items ti CROSS JOIN transactions t ON t.id = ti.transaction_id'
+      : 'transactions t CROSS JOIN transaction_items ti ON ti.transaction_id = t.id';
 
     const where  = `WHERE ${conditions.join(' AND ')}`;
     const page   = Math.max(1, filters.page  ?? 1);
@@ -143,10 +145,7 @@ export class TransactionRepository implements ITransactionRepository {
     const offset = (page - 1) * limit;
 
     const countRow = await this.base.getOne<{ count: number }>(
-      `SELECT COUNT(*) as count
-       FROM transaction_items ti
-       JOIN transactions t ON ti.transaction_id = t.id
-       ${where}`,
+      `SELECT COUNT(*) as count FROM ${lines} ${where}`,
       [...params]
     );
     const total = countRow?.count ?? 0;
@@ -160,13 +159,12 @@ export class TransactionRepository implements ITransactionRepository {
               u.username,
               p.name as product_name, p.parent_unit, p.child_unit,
               b.batch_number
-       FROM transaction_items ti
-       JOIN transactions t ON ti.transaction_id = t.id
+       FROM ${lines}
        JOIN users        u ON t.user_id = u.id
        JOIN products     p ON ti.product_id = p.id
        LEFT JOIN batches b ON ti.batch_id = b.id
        ${where}
-       ORDER BY t.created_at DESC, t.id DESC
+       ORDER BY t.created_at DESC, t.id DESC, ti.id
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );
@@ -268,11 +266,13 @@ export class TransactionRepository implements ITransactionRepository {
   async getNextNumber(prefix: string): Promise<string> {
     const n = new Date();
     const today = `${n.getFullYear()}${String(n.getMonth() + 1).padStart(2, '0')}${String(n.getDate()).padStart(2, '0')}`;
-    const like = `${prefix}-${today}-%`;
+    // The highest number that starts like today's: "." comes right after "-",
+    // and 10000 after 9999. LIKE would read every number ever given.
     const last = await this.base.getOne<{ transaction_number: string }>(
       `SELECT transaction_number FROM transactions
-       WHERE transaction_number LIKE ? ORDER BY id DESC LIMIT 1`,
-      [like]
+       WHERE transaction_number > ? AND transaction_number < ?
+       ORDER BY LENGTH(transaction_number) DESC, transaction_number DESC LIMIT 1`,
+      [`${prefix}-${today}-`, `${prefix}-${today}.`]
     );
     if (last) {
       const parts = last.transaction_number.split('-');

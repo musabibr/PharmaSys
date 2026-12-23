@@ -13,3 +13,11 @@ export function containsText(columns: readonly string[], text: unknown): { sql: 
     params: columns.map(() => like),
   };
 }
+
+/**
+ * "On this day or later" and "on this day or earlier", for a column with local
+ * times. DATE(column) would say the same, but then the database reads every
+ * row, because an index on the column is no use.
+ */
+export const sinceDay = (column: string): string => `${column} >= ?`;
+export const untilDay = (column: string): string => `${column} < DATE(?, '+1 day')`;

@@ -1,5 +1,5 @@
 import type { BaseRepository } from './base.repository';
-import { containsText } from './search';
+import { containsText, sinceDay, untilDay } from './search';
 import type { IAuditRepository } from '../../types/repositories';
 import type { AuditLog, AuditLogFilters, PaginatedResult } from '../../types/models';
 
@@ -51,8 +51,8 @@ export class AuditRepository implements IAuditRepository {
     const conditions: string[] = [];
     const params: unknown[] = [];
 
-    if (filters.start_date) { conditions.push("al.created_at >= ?"); params.push(filters.start_date + ' 00:00:00'); }
-    if (filters.end_date)   { conditions.push("al.created_at <= ?"); params.push(filters.end_date + ' 23:59:59'); }
+    if (filters.start_date) { conditions.push(sinceDay('al.created_at')); params.push(filters.start_date); }
+    if (filters.end_date)   { conditions.push(untilDay('al.created_at')); params.push(filters.end_date); }
     if (filters.user_id)    { conditions.push("al.user_id = ?");     params.push(filters.user_id); }
     if (filters.action) {
       // Support comma-separated multiple actions (e.g., "LOGIN,LOGOUT,CREATE_SALE")
