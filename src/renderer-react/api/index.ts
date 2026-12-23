@@ -1,3 +1,5 @@
+import i18n from '@/i18n';
+import { serverMessageInArabic } from '@/i18n/server-messages';
 import type { PharmaSysApi } from './types';
 export type { PharmaSysApi };
 
@@ -7,7 +9,23 @@ if (!window.api) {
   console.warn('[PharmaSys] window.api is not available — preload script did not run. Running outside Electron?');
 }
 
-export const api = window.api as PharmaSysApi;
+/** The bridge, with its error messages in the language of the screen. */
+function withLocalErrors<Part extends object>(part: Part): Part {
+  return Object.fromEntries(Object.entries(part).map(([name, member]) => [
+    name,
+    typeof member !== 'function'
+      ? withLocalErrors(member)
+      : (...args: unknown[]) => {
+          const answer = member(...args);
+          return typeof answer?.catch !== 'function' ? answer : answer.catch((err: unknown) => {
+            if (i18n.language === 'ar' && err instanceof Error) err.message = serverMessageInArabic(err.message);
+            throw err;
+          });
+        },
+  ])) as Part;
+}
+
+export const api = (window.api && withLocalErrors(window.api)) as PharmaSysApi;
 
 /**
  * DEPRECATED — now a no-op. Prefer plain `await api.x.y()` in new code.
