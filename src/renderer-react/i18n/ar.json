@@ -864,6 +864,7 @@
   "Returned": "المُرجع",
   "Transaction #, customer name...": "رقم المعاملة، اسم العميل...",
   "Failed to load transactions": "فشل تحميل المعاملات",
+  "Failed to load purchases": "فشل تحميل المشتريات",
   "Transaction Details": "تفاصيل المعاملة",
   "Loading transaction details...": "جاري تحميل تفاصيل المعاملة...",
   "Transaction not found": "لم يتم العثور على المعاملة",

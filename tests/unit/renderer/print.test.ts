@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { html } from '@/lib/print';
+import { allPages, html } from '@/lib/print';
 
 const nasty = `<img src=x onerror="alert('x')"> & Co`;
 
@@ -30,4 +30,14 @@ it('is the only way pages and printouts write HTML', () => {
   });
   expect(files.length).toBeGreaterThan(100);
   expect(unescaped).toEqual([]);
+});
+
+it('collects every page of a list', async () => {
+  const all = Array.from({ length: 250 }, (_, i) => i);
+  const load = jest.fn(async ({ page, limit }: { page: number; limit: number }) => ({
+    data: all.slice((page - 1) * limit, page * limit), totalPages: Math.ceil(all.length / limit),
+  }));
+  expect(await allPages(load)).toEqual(all);
+  expect(load).toHaveBeenCalledTimes(3);
+  expect(await allPages(async () => ({ data: [], totalPages: 0 }))).toEqual([]);
 });

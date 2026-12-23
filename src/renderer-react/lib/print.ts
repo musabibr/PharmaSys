@@ -20,6 +20,19 @@ function escaped(value: unknown): string {
   ));
 }
 
+/** Every row of a list that is shown page by page: the server hands out at most 100 at a time. */
+export async function allPages<T>(
+  load: (page: { page: number; limit: number }) => Promise<{ data: T[]; totalPages: number }>
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let page = 1, last = 1; page <= last; page++) {
+    const result = await load({ page, limit: 100 });
+    rows.push(...result.data);
+    last = result.totalPages;
+  }
+  return rows;
+}
+
 /**
  * Print HTML content via a hidden iframe.
  * Handles RTL direction automatically.

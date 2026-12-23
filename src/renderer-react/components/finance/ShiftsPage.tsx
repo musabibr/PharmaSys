@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { api } from '@/api';
@@ -70,7 +70,7 @@ import {
 } from 'lucide-react';
 import { CloseShiftDialog } from './CloseShiftDialog';
 import { CashDropDialog } from './CashDropDialog';
-import { html, printHtml } from '@/lib/print';
+import { allPages, html, printHtml } from '@/lib/print';
 import { useAnyPermission, usePermission } from '@/hooks/usePermission';
 import { todayLocalISO } from '../../../core/common/dates';
 
@@ -1190,16 +1190,17 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
   const [total, setTotal] = useState(0);
   const PAGE_SIZE = 10;
 
+  const filters = useMemo(() => ({
+    ...(startDate && { start_date: startDate }),
+    ...(endDate && { end_date: endDate }),
+    ...(statusFilter !== 'all' && { status: statusFilter }),
+    ...(userFilter !== 'all' && { user_id: Number(userFilter) }),
+  }), [startDate, endDate, statusFilter, userFilter]);
+
   const fetchShifts = useCallback(async () => {
     setLoading(true);
     try {
-      const filters: Record<string, unknown> = { page, limit: PAGE_SIZE };
-      if (startDate) filters.start_date = startDate;
-      if (endDate) filters.end_date = endDate;
-      if (statusFilter !== 'all') filters.status = statusFilter;
-      if (userFilter !== 'all') filters.user_id = Number(userFilter);
-
-      const result = await api.shifts.getAll(filters);
+      const result = await api.shifts.getAll({ ...filters, page, limit: PAGE_SIZE });
       setShifts(Array.isArray(result.data) ? result.data : []);
       setTotalPages(result.totalPages || 1);
       setTotal(result.total ?? 0);
@@ -1209,7 +1210,7 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate, statusFilter, userFilter, page, t]);
+  }, [filters, page, t]);
 
   useEffect(() => {
     fetchShifts();
@@ -1220,10 +1221,18 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
     fetchShifts();
   }
 
-  function handlePrint() {
+  async function handlePrint() {
     if (shifts.length === 0) return;
 
-    const rows = shifts.map((s) => {
+    let all: Shift[];
+    try {
+      all = await allPages((p) => api.shifts.getAll({ ...filters, ...p }));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('Failed to load shift history'));
+      return;
+    }
+
+    const rows = all.map((s) => {
       const duration = calcDuration(s.opened_at, s.closed_at, t);
       const variance = s.variance_type === 'shortage'
         ? html`<span style="color:#dc2626">-${formatCurrency(Math.abs(s.variance ?? 0))}</span>`

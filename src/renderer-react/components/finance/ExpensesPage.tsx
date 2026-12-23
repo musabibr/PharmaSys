@@ -18,7 +18,7 @@ import {
   CalendarClock,
   Search,
 } from 'lucide-react';
-import { html, printHtml } from '@/lib/print';
+import { allPages, html, printHtml } from '@/lib/print';
 import { api } from '@/api';
 import type { Expense, ExpenseCategory } from '@/api/types';
 import { RecurringExpensesPanel } from './RecurringExpensesPanel';
@@ -115,6 +115,17 @@ function defaultFilters(): Filters {
     search: '',
     recurringFilter: 'all',
   };
+}
+
+/** The filters the way the server takes them. */
+function toApiFilters(f: Filters): Record<string, string | number> {
+  const result: Record<string, string | number> = {};
+  if (f.startDate) result.start_date = f.startDate;
+  if (f.endDate) result.end_date = f.endDate;
+  if (f.categoryId !== ALL_CATEGORIES) result.category_id = Number(f.categoryId);
+  if (f.search.trim()) result.search = f.search.trim();
+  if (f.recurringFilter !== 'all') result.is_recurring = f.recurringFilter === 'recurring' ? 1 : 0;
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -230,15 +241,7 @@ export function ExpensesPage() {
     setLoading(true);
     setError(null);
     try {
-      const apiFilters: Record<string, string | number> = { page: p, limit: PAGE_SIZE };
-      if (f.startDate) apiFilters.start_date = f.startDate;
-      if (f.endDate) apiFilters.end_date = f.endDate;
-      if (f.categoryId !== ALL_CATEGORIES) apiFilters.category_id = Number(f.categoryId);
-      if (f.search.trim()) apiFilters.search = f.search.trim();
-      if (f.recurringFilter === 'recurring') apiFilters.is_recurring = 1;
-      else if (f.recurringFilter === 'manual') apiFilters.is_recurring = 0;
-
-      const result = await api.expenses.getAll(apiFilters);
+      const result = await api.expenses.getAll({ ...toApiFilters(f), page: p, limit: PAGE_SIZE });
       setExpenses(Array.isArray(result.data) ? result.data : []);
       setTotal(result.total);
       setTotalAmount(result.totalAmount ?? 0);
@@ -434,19 +437,12 @@ export function ExpensesPage() {
   async function handlePrint() {
     if (expenses.length === 0) return;
 
-    let allExpenses = expenses;
-    if (total > PAGE_SIZE) {
-      try {
-        const apiFilters: Record<string, string | number> = { page: 1, limit: total };
-        if (filters.startDate) apiFilters.start_date = filters.startDate;
-        if (filters.endDate) apiFilters.end_date = filters.endDate;
-        if (filters.categoryId !== ALL_CATEGORIES) apiFilters.category_id = Number(filters.categoryId);
-        if (filters.search.trim()) apiFilters.search = filters.search.trim();
-        if (filters.recurringFilter === 'recurring') apiFilters.is_recurring = 1;
-        else if (filters.recurringFilter === 'manual') apiFilters.is_recurring = 0;
-        const result = await api.expenses.getAll(apiFilters);
-        allExpenses = Array.isArray(result.data) ? result.data : expenses;
-      } catch { /* fallback to current page */ }
+    let allExpenses: Expense[];
+    try {
+      allExpenses = await allPages((p) => api.expenses.getAll({ ...toApiFilters(filters), ...p }));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('Failed to load expenses'));
+      return;
     }
 
     const catMap = new Map<string, number>();

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -6,7 +6,7 @@ import { Search, FileText, ChevronLeft, ChevronRight, Printer, CreditCard, Packa
 import { api } from '@/api';
 import type { Purchase, PurchasePaymentStatus, Supplier } from '@/api/types';
 import { formatCurrency, formatDate, displayInvoiceId, cn } from '@/lib/utils';
-import { html, printHtml } from '@/lib/print';
+import { allPages, html, printHtml } from '@/lib/print';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useApiCall } from '@/api/hooks';
 import { usePermission } from '@/hooks/usePermission';
@@ -111,28 +111,26 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
     if (key === 'supplierId') setSelectedIds(new Set());
   }, []);
 
+  const apiFilters = useMemo(() => {
+    const f: Record<string, unknown> = { start_date: filters.startDate, end_date: filters.endDate };
+    if (filters.status === 'parked') {
+      f.has_pending = true;
+    } else if (filters.status !== 'all') {
+      f.payment_status = filters.status;
+    }
+    if (debouncedSearch) f.search = debouncedSearch;
+    if (filters.supplierId !== 'all') f.supplier_id = filters.supplierId;
+    // Auto-archive: hide paid invoices unless user is actively searching
+    if (excludePaid && !debouncedSearch && filters.status === 'all') {
+      f.payment_status_exclude = 'paid';
+    }
+    return f;
+  }, [filters.startDate, filters.endDate, filters.status, filters.supplierId, debouncedSearch, excludePaid]);
+
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const apiFilters: Record<string, unknown> = {
-        start_date: filters.startDate,
-        end_date: filters.endDate,
-        page,
-        limit: PAGE_SIZE,
-      };
-      if (filters.status === 'parked') {
-        apiFilters.has_pending = true;
-      } else if (filters.status !== 'all') {
-        apiFilters.payment_status = filters.status;
-      }
-      if (debouncedSearch) apiFilters.search = debouncedSearch;
-      if (filters.supplierId !== 'all') apiFilters.supplier_id = filters.supplierId;
-      // Auto-archive: hide paid invoices unless user is actively searching
-      if (excludePaid && !debouncedSearch && filters.status === 'all') {
-        apiFilters.payment_status_exclude = 'paid';
-      }
-
-      const result = await api.purchases.getAll(apiFilters);
+      const result = await api.purchases.getAll({ ...apiFilters, page, limit: PAGE_SIZE });
       setPurchases(Array.isArray(result.data) ? result.data : []);
       setTotalPages(result.totalPages ?? 1);
     } catch {
@@ -140,7 +138,7 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
     } finally {
       setLoading(false);
     }
-  }, [filters.startDate, filters.endDate, filters.status, filters.supplierId, debouncedSearch, page, excludePaid]);
+  }, [apiFilters, page]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -171,16 +169,23 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
     }
   };
 
-  const handlePrint = () => {
+  const handlePrint = async () => {
     if (purchases.length === 0) return;
 
-    const totalAmount = purchases.reduce((s, p) => s + p.total_amount, 0);
-    const totalPaid = purchases.reduce((s, p) => s + p.total_paid, 0);
+    let all: Purchase[];
+    try {
+      all = await allPages((p) => api.purchases.getAll({ ...apiFilters, ...p }));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('Failed to load purchases'));
+      return;
+    }
+    const totalAmount = all.reduce((s, p) => s + p.total_amount, 0);
+    const totalPaid = all.reduce((s, p) => s + p.total_paid, 0);
 
-    const rows = purchases
+    const rows = all
       .map(
         (p, i) => html`<tr>
-          <td>${i + 1 + (page - 1) * PAGE_SIZE}</td>
+          <td>${i + 1}</td>
           <td>${displayInvoiceId(p)}</td>
           <td style="white-space:nowrap">${formatDate(p.purchase_date)}</td>
           <td>${p.supplier_name ?? '-'}</td>
