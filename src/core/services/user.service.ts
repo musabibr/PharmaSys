@@ -172,6 +172,7 @@ export class UserService {
     legacyPerms: { perm_finance: number; perm_inventory: number; perm_reports: number };
   } {
     if (data.permissions) {
+      if (!Array.isArray(data.permissions)) throw new ValidationError('Permissions must be a list', 'permissions');
       const validKeys = new Set<string>(ALL_PERMISSION_KEYS);
       const filtered = data.permissions.filter(k => validKeys.has(k));
       return {

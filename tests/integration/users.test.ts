@@ -40,6 +40,11 @@ it('changes permissions when they are given', async () => {
   expect([...resolvePermissions(after)]).toEqual(['pos.sales']);
 });
 
+it('refuses permissions in any other form than a list', async () => {
+  const { id } = await user();
+  await expect(ctx.services.user.update(id, { permissions: { 'pos.sales': true } } as any, ADMIN)).rejects.toThrow('Permissions must be a list');
+});
+
 it('refuses a password that is too short instead of ignoring it', async () => {
   const { id } = await user();
   await expect(ctx.services.user.update(id, { password: 'short' }, ADMIN)).rejects.toMatchObject({ statusCode: 400 });
