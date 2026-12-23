@@ -74,8 +74,15 @@ describe('a purchase kept for later', () => {
     writeDraft(false, draft);
     expect(readDraft(false)).toEqual({ ...draft, savedAt: expect.stringMatching(/^20/) });
     expect(readDraft(true)).toBeNull();
-    clearDraft();
+    clearDraft(false);
     expect(readDraft(false)).toBeNull();
+  });
+
+  it('stays while the other one is saved or discarded', () => {
+    writeDraft(false, draft);
+    writeDraft(true, draft);
+    clearDraft(true);
+    expect([readDraft(false), readDraft(true)]).toEqual([expect.objectContaining({ pdfFileName: 'a.pdf' }), null]);
   });
 
   it('is not offered when nothing was entered', () => {
@@ -94,7 +101,7 @@ describe('a purchase kept for later', () => {
 
   it('does without storage', () => {
     delete (global as unknown as { localStorage?: unknown }).localStorage;
-    expect(() => { writeDraft(false, draft); clearDraft(); }).not.toThrow();
+    expect(() => { writeDraft(false, draft); clearDraft(false); }).not.toThrow();
     expect(readDraft(false)).toBeNull();
   });
 

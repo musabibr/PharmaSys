@@ -48,9 +48,8 @@ export function writeDraft(manual: boolean, draft: Omit<PurchaseDraft, 'savedAt'
   } catch { /* nothing can be stored here */ }
 }
 
-export function clearDraft(): void {
+export function clearDraft(manual: boolean): void {
   try {
-    localStorage.removeItem(KEY);
-    localStorage.removeItem(KEY_MANUAL);
+    localStorage.removeItem(manual ? KEY_MANUAL : KEY);
   } catch { /* nothing is stored here */ }
 }

@@ -98,7 +98,7 @@ export function CreatePurchaseFlow({
 
   /** Not wanted any more, or saved. An order receipt never kept anything, so it leaves alone what is there. */
   function forget() {
-    if (!purchaseOrder) clearDraft();
+    if (!purchaseOrder) clearDraft(startManual);
   }
 
   function hold() {
