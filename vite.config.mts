@@ -47,12 +47,13 @@ export default defineConfig({
     chunkSizeWarningLimit: 600,
     rollupOptions: {
       output: {
+        experimentalMinChunkSize: 20_000, // no separate file for every icon that two pages share
+        // Only what the app needs at once. Anything named here is loaded at the
+        // start as soon as it shares a single helper with the rest of the app.
         manualChunks: {
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],
           'vendor-ui': ['@radix-ui/react-dialog', '@radix-ui/react-select', '@radix-ui/react-tabs', '@radix-ui/react-popover', '@radix-ui/react-dropdown-menu', '@radix-ui/react-tooltip', '@radix-ui/react-switch', '@radix-ui/react-scroll-area'],
-          'vendor-charts': ['recharts'],
           'vendor-i18n': ['i18next', 'react-i18next'],
-          'vendor-pdf': ['pdfjs-dist'],
         },
       },
     },
@@ -61,9 +62,6 @@ export default defineConfig({
     alias: {
       '@': path.resolve(__dirname, 'src/renderer-react'),
     },
-  },
-  optimizeDeps: {
-    include: ['pdfjs-dist/legacy/build/pdf.mjs', 'pdfjs-dist/legacy/build/pdf.worker.min.mjs'],
   },
   server: {
     port: 5173,

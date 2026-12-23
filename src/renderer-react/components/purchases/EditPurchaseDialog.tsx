@@ -3,11 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Loader2, Plus, Trash2, SplitSquareHorizontal, Bookmark, ChevronDown, ChevronRight, Pencil, Download, CheckCircle2, Undo2 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import { api, throwIfError } from '@/api';
 import type { Purchase, PurchasePendingItem, CreatePurchaseItemInput } from '@/api/types';
 import { useApiCall } from '@/api/hooks';
 import { formatCurrency, formatCost, formatDate } from '@/lib/utils';
+import { saveSheet } from '@/lib/spreadsheet';
 import { PendingItemEditDialog, parseDraft, draftToRaw } from './PendingItemEditDialog';
 import type { PendingItemDraft } from './PendingItemEditDialog';
 
@@ -295,51 +295,19 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
     }
   };
 
-  const exportAllParked = () => {
-    if (pendingItems.length === 0) return;
-    const rows = pendingItems.map(pi => {
-      const d = parseDraft(pi.raw_data, pi.notes);
-      return {
-        [t('Name')]: d.name,
-        [t('Quantity')]: d.quantity,
-        [t('Cost/Parent')]: d.costPerParent,
-        [t('Sell Price')]: d.sellPrice,
-        [t('Sell Price Child')]: d.sellPriceChild,
-        [t('Expiry Date')]: d.expiryDate,
-        [t('Batch Number')]: d.batchNumber,
-        [t('Parent Unit')]: d.parentUnit,
-        [t('Child Unit')]: d.childUnit,
-        [t('Conv. Factor')]: d.convFactor,
-        [t('Notes')]: d.notes,
-        [t('Created')]: pi.created_at.slice(0, 10),
-      };
+  const exportParked = async (items: PurchasePendingItem[], sheet: string, file: string) => {
+    const headings = [
+      t('Name'), t('Quantity'), t('Cost/Parent'), t('Sell Price'), t('Sell Price Child'), t('Expiry Date'),
+      t('Batch Number'), t('Parent Unit'), t('Child Unit'), t('Conv. Factor'), t('Notes'), t('Created'),
+    ];
+    const rows = items.map((item) => {
+      const d = parseDraft(item.raw_data, item.notes);
+      return [
+        d.name, d.quantity, d.costPerParent, d.sellPrice, d.sellPriceChild, d.expiryDate,
+        d.batchNumber, d.parentUnit, d.childUnit, d.convFactor, d.notes, item.created_at.slice(0, 10),
+      ];
     });
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, t('Parked Items'));
-    XLSX.writeFile(wb, `parked-items-${purchase.purchase_number}.xlsx`);
-  };
-
-  const exportSingleParked = (pi: PurchasePendingItem) => {
-    const d = parseDraft(pi.raw_data, pi.notes);
-    const rows = [{
-      [t('Name')]: d.name,
-      [t('Quantity')]: d.quantity,
-      [t('Cost/Parent')]: d.costPerParent,
-      [t('Sell Price')]: d.sellPrice,
-      [t('Sell Price Child')]: d.sellPriceChild,
-      [t('Expiry Date')]: d.expiryDate,
-      [t('Batch Number')]: d.batchNumber,
-      [t('Parent Unit')]: d.parentUnit,
-      [t('Child Unit')]: d.childUnit,
-      [t('Conv. Factor')]: d.convFactor,
-      [t('Notes')]: d.notes,
-      [t('Created')]: pi.created_at.slice(0, 10),
-    }];
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, t('Parked Item'));
-    XLSX.writeFile(wb, `parked-item-${pi.id}.xlsx`);
+    await saveSheet({ file, sheet, headings, rows });
   };
 
   return (
@@ -652,7 +620,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                   variant="outline"
                   size="sm"
                   className="gap-1.5 h-7 text-xs border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/30"
-                  onClick={exportAllParked}
+                  onClick={() => exportParked(pendingItems, t('Parked Items'), `parked-items-${purchase.purchase_number}.xlsx`)}
                   title={t('Export all parked items to Excel')}
                 >
                   <Download className="h-3.5 w-3.5" />
@@ -738,7 +706,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                               variant="ghost" size="icon"
                               className="h-7 w-7 text-muted-foreground hover:text-primary"
                               title={t('Export this item')} disabled={isBusy}
-                              onClick={() => exportSingleParked(pi)}
+                              onClick={() => exportParked([pi], t('Parked Item'), `parked-item-${pi.id}.xlsx`)}
                             >
                               <Download className="h-3.5 w-3.5" />
                             </Button>

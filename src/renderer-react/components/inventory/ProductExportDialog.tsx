@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import * as XLSX from 'xlsx';
 import { Download, Loader2, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api';
@@ -8,6 +7,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { loadProducts } from '@/stores/products.store';
 import type { Product, Batch } from '@/api/types';
 import { formatQuantity } from '@/lib/utils';
+import { saveSheet } from '@/lib/spreadsheet';
 import { PRODUCT_IE_COLUMNS } from './productIeSchema';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -163,13 +163,7 @@ export function ProductExportDialog({ open, onOpenChange }: ProductExportDialogP
         }
       }
 
-      const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-      ws['!cols'] = headers.map(h => ({ wch: Math.max(h.length + 2, 14) }));
-
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Products');
-
-      XLSX.writeFile(wb, `PharmaSys-Products-${todayLocalISO()}.xlsx`);
+      await saveSheet({ file: `PharmaSys-Products-${todayLocalISO()}.xlsx`, sheet: 'Products', headings: headers, rows });
 
       onOpenChange(false);
     } catch (err) {

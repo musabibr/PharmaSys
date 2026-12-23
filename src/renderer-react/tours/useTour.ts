@@ -1,7 +1,6 @@
 import { useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import Shepherd from 'shepherd.js';
 import type { Tour as TourType, StepOptionsButton } from 'shepherd.js';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/auth.store';
@@ -104,8 +103,9 @@ export function useTour() {
       navigate(tourDef.route);
 
       // Small delay to let the page render
-      if (startTimerRef.current) clearTimeout(startTimerRef.current);
-      startTimerRef.current = setTimeout(() => {
+      const timer = setTimeout(async () => {
+        const { default: Shepherd } = await import('shepherd.js');
+        if (startTimerRef.current !== timer) return; // cancelled meanwhile
         startTimerRef.current = null;
         const totalSteps = filteredSteps.length;
         const isRtl = document.documentElement.dir === 'rtl';
@@ -182,6 +182,7 @@ export function useTour() {
         tourRef.current = tour;
         tour.start();
       }, 400);
+      startTimerRef.current = timer;
     },
     [canAccess, cancelTour, navigate, t, markCompleted]
   );

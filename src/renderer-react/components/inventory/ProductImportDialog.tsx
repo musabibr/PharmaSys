@@ -1,7 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import * as XLSX from 'xlsx';
 import { api } from '@/api';
 import { loadProducts, invalidateProducts } from '@/stores/products.store';
 import type { Purchase, Product, Supplier, CreatePurchaseItemInput } from '@/api/types';
@@ -33,7 +32,7 @@ import { cn } from '@/lib/utils';
 import {
   TEMPLATE_HEADERS, TEMPLATE_EXAMPLE_ROW, resolveImportRow,
 } from './productIeSchema';
-import { expiryFromCell } from '@/lib/spreadsheet';
+import { expiryFromCell, readSheet, saveSheet } from '@/lib/spreadsheet';
 import { isCanonicalISODate, todayLocalISO } from '../../../core/common/dates';
 
 // ---------------------------------------------------------------------------
@@ -271,11 +270,8 @@ export function ProductImportDialog({ open, onOpenChange, onImported }: ProductI
   // ── File parsing ────────────────────────────────────────────────────────────
   async function processFile(file: File) {
     try {
-      const buffer = await file.arrayBuffer();
-      const wb = XLSX.read(buffer, { type: 'array', cellDates: true });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      if (!ws) { toast.error(t('No worksheet found in the file')); return; }
-      const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' });
+      const rawRows = await readSheet(file);
+      if (!rawRows) { toast.error(t('No worksheet found in the file')); return; }
       if (rawRows.length === 0) { toast.error(t('No data rows found in file')); return; }
 
       // Strip BOM (\uFEFF) from column headers to prevent missing field matches
@@ -319,11 +315,9 @@ export function ProductImportDialog({ open, onOpenChange, onImported }: ProductI
 
   // ── Download template ─────────────────────────────────────────────────────────
   function handleDownloadTemplate() {
-    const ws = XLSX.utils.aoa_to_sheet([TEMPLATE_HEADERS, TEMPLATE_EXAMPLE_ROW]);
-    ws['!cols'] = TEMPLATE_HEADERS.map(h => ({ wch: Math.max(h.length + 2, 15) }));
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Products');
-    XLSX.writeFile(wb, 'pharmasys-import-template.xlsx');
+    void saveSheet({
+      file: 'pharmasys-import-template.xlsx', sheet: 'Products', headings: TEMPLATE_HEADERS, rows: [TEMPLATE_EXAMPLE_ROW],
+    });
   }
 
   // ── Row toggles ─────────────────────────────────────────────────────────────

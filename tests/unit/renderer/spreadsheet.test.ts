@@ -1,5 +1,8 @@
 import * as XLSX from 'xlsx';
-import { expiryFromCell } from '@/lib/spreadsheet';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { expiryFromCell, readSheet, saveSheet } from '@/lib/spreadsheet';
 
 describe('expiryFromCell', () => {
   it('reads an Excel date as the day it shows', () => {
@@ -32,4 +35,22 @@ describe('expiryFromCell', () => {
     expect(expiryFromCell('  ')).toBe('');
     expect(expiryFromCell(null)).toBe('');
   });
+});
+
+it('reads back what it wrote', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sheet-'));
+  const file = path.join(dir, 'products.xlsx');
+  try {
+    await saveSheet({
+      file, sheet: 'Products', headings: ['Name', 'Barcode', 'Price', 'Notes'],
+      rows: [['باراسيتامول 500', '0012345', 1500, null], ['Vitamin C', '', 700.5, '"new"']],
+    });
+    const uploaded = { arrayBuffer: async () => fs.readFileSync(file) } as unknown as File;
+    expect(await readSheet(uploaded)).toEqual([
+      { Name: 'باراسيتامول 500', Barcode: '0012345', Price: 1500, Notes: '' },
+      { Name: 'Vitamin C', Barcode: '', Price: 700.5, Notes: '"new"' },
+    ]);
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
 });

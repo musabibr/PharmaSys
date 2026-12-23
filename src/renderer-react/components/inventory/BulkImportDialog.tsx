@@ -1,7 +1,6 @@
 import { useState, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import * as XLSX from 'xlsx';
 import { api } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
 import { TEMPLATE_HEADERS, TEMPLATE_EXAMPLE_ROW, resolveImportRow } from './productIeSchema';
@@ -36,7 +35,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
-import { expiryFromCell } from '@/lib/spreadsheet';
+import { expiryFromCell, readSheet, saveSheet } from '@/lib/spreadsheet';
 import { isCanonicalISODate, todayLocalISO } from '../../../core/common/dates';
 
 // ---------------------------------------------------------------------------
@@ -233,24 +232,19 @@ export function BulkImportDialog({ open, onOpenChange, onImported }: BulkImportD
 
   // ---- Download template ----
   function handleDownloadTemplate() {
-    const ws = XLSX.utils.aoa_to_sheet([TEMPLATE_HEADERS, TEMPLATE_EXAMPLE_ROW]);
-    ws['!cols'] = TEMPLATE_HEADERS.map((h) => ({ wch: Math.max(h.length + 2, 15) }));
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Products');
-    XLSX.writeFile(wb, 'pharmasys-import-template.xlsx');
+    void saveSheet({
+      file: 'pharmasys-import-template.xlsx', sheet: 'Products', headings: TEMPLATE_HEADERS, rows: [TEMPLATE_EXAMPLE_ROW],
+    });
   }
 
   // ---- Process Excel file ----
   async function processExcelFile(file: File) {
     try {
-      const buffer = await file.arrayBuffer();
-      const wb = XLSX.read(buffer, { type: 'array', cellDates: true });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      if (!ws) {
+      const rawRows = await readSheet(file);
+      if (!rawRows) {
         toast.error(t('No worksheet found in the file'));
         return;
       }
-      const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' });
       if (rawRows.length === 0) {
         toast.error(t('No data rows found in file'));
         return;

@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense } from 'react';
+import { useState, useEffect } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DirectionProvider } from '@radix-ui/react-direction';
@@ -18,34 +18,11 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useFirstPage } from '@/components/layout/Sidebar';
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute';
 import { INVENTORY_PAGE } from '@/lib/permissions';
-import { DashboardPage } from '@/components/dashboard/DashboardPage';
-import { POSPage } from '@/components/pos/POSPage';
-import { InventoryPage } from '@/components/inventory/InventoryPage';
-import { QuickStockEntryPage } from '@/components/inventory/QuickStockEntryPage';
-import { BulkPriceUpdatePage } from '@/components/inventory/BulkPriceUpdatePage';
-import { TransactionsPage } from '@/components/finance/TransactionsPage';
-import { ExpensesPage } from '@/components/finance/ExpensesPage';
-import { CashExchangesPage } from '@/components/finance/CashExchangesPage';
-import { ShiftsPage } from '@/components/finance/ShiftsPage';
-import { AuditPage } from '@/components/admin/AuditPage';
-import { SettingsPage } from '@/components/admin/SettingsPage';
-import { UsersPage } from '@/components/admin/UsersPage';
-import { DeviceSetupPage } from '@/components/admin/DeviceSetupPage';
-import PurchasesPage from '@/components/purchases/PurchasesPage';
-
-// Lazy-load report pages (Recharts is ~200KB — defer until user navigates to reports)
-const CashFlowPage = lazy(() => import('@/components/reports/CashFlowPage').then(m => ({ default: m.CashFlowPage })));
-const ProfitLossPage = lazy(() => import('@/components/reports/ProfitLossPage').then(m => ({ default: m.ProfitLossPage })));
-const StockLedgerPage = lazy(() => import('@/components/reports/StockLedgerPage').then(m => ({ default: m.StockLedgerPage })));
-const ProductProfilePage = lazy(() => import('@/components/inventory/ProductProfilePage').then(m => ({ default: m.ProductProfilePage })));
-
-function LazyFallback() {
-  return (
-    <div className="flex h-64 items-center justify-center">
-      <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-    </div>
-  );
-}
+import {
+  AuditPage, BulkPriceUpdatePage, CashExchangesPage, CashFlowPage, DashboardPage, DeviceSetupPage, ExpensesPage,
+  InventoryPage, POSPage, ProductProfilePage, ProfitLossPage, PurchasesPage, QuickStockEntryPage, SettingsPage,
+  ShiftsPage, StockLedgerPage, TransactionsPage, UsersPage, loadAllPages,
+} from '@/pages';
 
 /** Root app component — handles initialization, theme, and routing. */
 export function App() {
@@ -103,6 +80,7 @@ export function App() {
   useEffect(() => {
     checkSession();
     loadAppInfo();
+    void loadAllPages(); // most of them while the password is being typed
   }, [checkSession, loadAppInfo]);
 
   // Load settings + shift when authenticated
@@ -271,22 +249,22 @@ function Pages() {
         {/* Phase 5 — Reports */}
         <Route path="/cash-flow" element={
           <ProtectedRoute permission="reports.cash_flow">
-            <Suspense fallback={<LazyFallback />}><CashFlowPage /></Suspense>
+            <CashFlowPage />
           </ProtectedRoute>
         } />
         <Route path="/profit-loss" element={
           <ProtectedRoute permission="reports.profit_loss">
-            <Suspense fallback={<LazyFallback />}><ProfitLossPage /></Suspense>
+            <ProfitLossPage />
           </ProtectedRoute>
         } />
         <Route path="/stock-ledger" element={
           <ProtectedRoute permission="inventory.stock_ledger">
-            <Suspense fallback={<LazyFallback />}><StockLedgerPage /></Suspense>
+            <StockLedgerPage />
           </ProtectedRoute>
         } />
         <Route path="/inventory/product/:productId" element={
           <ProtectedRoute permission="inventory.valuation">
-            <Suspense fallback={<LazyFallback />}><ProductProfilePage /></Suspense>
+            <ProductProfilePage />
           </ProtectedRoute>
         } />
         {/* Phase 5 — Admin */}

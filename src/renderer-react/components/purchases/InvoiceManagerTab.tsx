@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-import * as XLSX from 'xlsx';
 import {
   Search, ChevronLeft, ChevronRight, GitMerge,
   Pencil, CheckCircle2, Download, Trash2, Loader2,
@@ -11,6 +10,7 @@ import {
 import { api, throwIfError } from '@/api';
 import type { Purchase, EnrichedPendingItem, CreatePurchaseItemInput } from '@/api/types';
 import { formatCurrency, formatDate, displayInvoiceId, cn } from '@/lib/utils';
+import { saveSheet } from '@/lib/spreadsheet';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useApiCall } from '@/api/hooks';
 import { usePermission } from '@/hooks/usePermission';
@@ -57,8 +57,8 @@ function draftToCreateInput(d: PendingItemDraft): CreatePurchaseItemInput {
   };
 }
 
-function exportXlsx(items: EnrichedPendingItem[], filename: string) {
-  const headers = [
+async function exportXlsx(items: EnrichedPendingItem[], file: string) {
+  const headings = [
     'Name', 'Generic Name', 'Qty', 'Cost/Unit', 'Sell Price', 'Sell Price (Small)',
     'Expiry', 'Batch #', 'Base Unit', 'Small Unit', 'Conv Factor',
     'Category', 'Barcode', 'Notes', 'Invoice #', 'Supplier',
@@ -71,11 +71,7 @@ function exportXlsx(items: EnrichedPendingItem[], filename: string) {
       d.categoryName, d.barcode, d.notes, pi.purchase_number, pi.supplier_name ?? '',
     ];
   });
-  const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-  ws['!cols'] = headers.map(h => ({ wch: Math.max(h.length + 2, 12) }));
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Parked Items');
-  XLSX.writeFile(wb, filename);
+  await saveSheet({ file, sheet: 'Parked Items', headings, rows });
 }
 
 const STATUS_BADGE: Record<string, 'default' | 'secondary' | 'destructive'> = {
