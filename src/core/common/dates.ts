@@ -102,6 +102,20 @@ export function toLocalISODate(d: Date): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
+/**
+ * Today where the shop is, as YYYY-MM-DD: the JS side of TODAY_SQL.
+ * `new Date().toISOString().slice(0, 10)` is the UTC date, which in Sudan is
+ * still yesterday until 02:00; local midnight as a UTC date always is.
+ */
+export function todayLocalISO(): string {
+  return toLocalISODate(new Date());
+}
+
+/** Number of days (28–31) in a 1-based month. */
+export function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
 /** Add whole days to a canonical ISO date (calendar arithmetic, DST-safe). */
 export function addDaysISO(iso: string, days: number): string {
   const [y, m, d] = iso.split('-').map(Number);

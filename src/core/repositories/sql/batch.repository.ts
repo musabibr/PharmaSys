@@ -239,7 +239,7 @@ export class BatchRepository implements IBatchRepository {
        WHERE b.status IN ('active', 'quarantine')
          AND b.quantity_base > 0
          AND b.expiry_date >= ${TODAY_SQL}
-         AND b.expiry_date <= date('now', ?)
+         AND b.expiry_date <= date('now', 'localtime', ?)
        ORDER BY b.expiry_date, p.name`,
       [`+${days} days`]
     );

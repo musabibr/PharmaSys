@@ -34,8 +34,7 @@ import {
   TEMPLATE_HEADERS, TEMPLATE_EXAMPLE_ROW, resolveImportRow,
 } from './productIeSchema';
 import { expiryFromCell } from '@/lib/spreadsheet';
-import { isCanonicalISODate } from '../../../core/common/dates';
-import { todayLocalISO } from '../../../core/common/expiry';
+import { isCanonicalISODate, todayLocalISO } from '../../../core/common/dates';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -208,7 +207,7 @@ export function ProductImportDialog({ open, onOpenChange, onImported }: ProductI
   // New-invoice fields
   const [newInvSupplierId, setNewInvSupplierId] = useState<string>('none');
   const [newInvRef, setNewInvRef]           = useState('');
-  const [newInvDate, setNewInvDate]         = useState(new Date().toISOString().slice(0, 10));
+  const [newInvDate, setNewInvDate]         = useState(todayLocalISO);
   const [dragOver, setDragOver]             = useState(false);
   const [parsedRows, setParsedRows]         = useState<ParsedRow[]>([]);
   const [existingProducts, setExistingProducts] = useState<Product[]>([]);
@@ -226,7 +225,7 @@ export function ProductImportDialog({ open, onOpenChange, onImported }: ProductI
     setAssignPurchaseId('none');
     setNewInvSupplierId('none');
     setNewInvRef('');
-    setNewInvDate(new Date().toISOString().slice(0, 10));
+    setNewInvDate(todayLocalISO());
     setParsedRows([]);
     setCurrentPage(0);
     setImportResult(null);

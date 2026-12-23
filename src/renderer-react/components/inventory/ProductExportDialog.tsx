@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { todayLocalISO } from '../../../core/common/dates';
 
 // ---------------------------------------------------------------------------
 // Column definitions come from the shared import/export schema so that the
@@ -161,8 +162,7 @@ export function ProductExportDialog({ open, onOpenChange }: ProductExportDialogP
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Products');
 
-      const date = new Date().toISOString().slice(0, 10);
-      XLSX.writeFile(wb, `PharmaSys-Products-${date}.xlsx`);
+      XLSX.writeFile(wb, `PharmaSys-Products-${todayLocalISO()}.xlsx`);
 
       onOpenChange(false);
     } catch {

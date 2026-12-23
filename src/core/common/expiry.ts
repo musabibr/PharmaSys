@@ -13,7 +13,9 @@
  */
 
 import { ValidationError } from '../types/errors';
-import { parseCalendarDate, toAsciiDigits } from './dates';
+import { daysInMonth, parseCalendarDate, toAsciiDigits } from './dates';
+
+export { todayLocalISO } from './dates';
 
 /** Far-future sentinel meaning "never expires". */
 export const NO_EXPIRY_SENTINEL = '2099-12-31';
@@ -32,22 +34,6 @@ export const NO_EXPIRY_SENTINEL = '2099-12-31';
 export const TODAY_SQL = "date('now','localtime')";
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
-
-/**
- * Local-time "today" as YYYY-MM-DD — the JS-side counterpart of TODAY_SQL.
- * `new Date().toISOString().slice(0, 10)` is UTC and drifts from this by a
- * day during the same 00:00–02:00 window; always use this instead when
- * comparing against a stored expiry_date.
- */
-export function todayLocalISO(): string {
-  const n = new Date();
-  return `${n.getFullYear()}-${pad2(n.getMonth() + 1)}-${pad2(n.getDate())}`;
-}
-
-/** Last day (28–31) of a given 1-based month. */
-function lastDayOfMonth(year: number, month: number): number {
-  return new Date(year, month, 0).getDate();
-}
 
 /** True when an ISO date represents "no expiry" (empty or the sentinel/far future). */
 export function isNoExpiry(iso: string | null | undefined): boolean {
@@ -122,7 +108,7 @@ export function batchExpiry(input: string | null | undefined, product?: string):
 
 /** End-of-month ISO date for a 1-based month. */
 export function endOfMonthISO(year: number, month: number): string {
-  return `${year}-${pad2(month)}-${pad2(lastDayOfMonth(year, month))}`;
+  return `${year}-${pad2(month)}-${pad2(daysInMonth(year, month))}`;
 }
 
 /** Format a stored ISO date as MM/YY for display. Returns '' for no-expiry. */

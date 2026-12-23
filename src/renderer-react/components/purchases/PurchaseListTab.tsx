@@ -32,6 +32,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { addDaysISO, todayLocalISO } from '../../../core/common/dates';
 
 const PAGE_SIZE = 10;
 
@@ -69,12 +70,10 @@ function displayToIso(display: string): string {
 }
 
 function createDefaultFilters(supplierId?: number | null, status?: string) {
-  const end = new Date();
-  const start = new Date();
-  start.setDate(start.getDate() - 365);
+  const today = todayLocalISO();
   return {
-    startDate: start.toISOString().slice(0, 10),
-    endDate: end.toISOString().slice(0, 10),
+    startDate: addDaysISO(today, -365),
+    endDate: today,
     status: status ?? ('all' as string),
     search: '',
     supplierId: supplierId ?? ('all' as string | number),

@@ -8,6 +8,7 @@ import type {
 import { Validate }               from '../common/validation';
 import { NotFoundError, BusinessRuleError, ValidationError } from '../types/errors';
 import { diffValues }             from '../common/audit-diff';
+import { addDaysISO, daysBetweenISO, daysInMonth, isoFromParts, todayLocalISO } from '../common/dates';
 
 // Average days per month (365.25 / 12 ≈ 30.44) gives a more accurate monthly projection
 // for daily items than a flat ×30, which under-counts the yearly cost by ~1.5%.
@@ -21,36 +22,30 @@ function enrichItem(item: RecurringExpense): RecurringExpense {
   return { ...item, daily_amount: daily ?? undefined, monthly_amount: monthly };
 }
 
-/**
- * Get all dates of the form YYYY-MM-{day} that fall strictly after afterDate
- * and on or before upToDate. If the month has fewer days than `day`,
- * clamps to the last day of that month.
- */
-function monthDaysBetween(afterDate: string, upToDate: string, day: number): string[] {
-  const results: string[] = [];
-  const after = new Date(afterDate + 'T00:00:00');
-  const end   = new Date(upToDate  + 'T00:00:00');
-
-  let y = after.getFullYear();
-  let m = after.getMonth(); // 0-based
-
-  // eslint-disable-next-line no-constant-condition
-  while (true) {
-    const lastDayOfMonth = new Date(y, m + 1, 0).getDate();
-    const actualDay = Math.min(day, lastDayOfMonth);
-    const candidate = new Date(y, m, actualDay);
-    if (candidate > end) break;
-    if (candidate > after) {
-      results.push(candidate.toISOString().slice(0, 10));
-    }
-    m++;
-    if (m > 11) { m = 0; y++; }
-  }
-  return results;
-}
-
 /** Max days of daily backfill to prevent runaway generation */
 const MAX_DAILY_BACKFILL_DAYS = 90;
+
+/**
+ * The dates an item is due on after `since` and up to `today`. Works on
+ * calendar dates only: turning local midnight into a UTC date booked every
+ * entry a day early in Sudan, so rent for 1 January landed in December.
+ */
+function dueDates(item: RecurringExpense, since: string, today: string): { dates: string[]; capped: boolean } {
+  const dates: string[] = [];
+  if (item.amount_type === 'daily') {
+    const missed = Math.max(0, daysBetweenISO(since, today));
+    for (let i = 1; i <= Math.min(missed, MAX_DAILY_BACKFILL_DAYS); i++) dates.push(addDaysISO(since, i));
+    return { dates, capped: missed > MAX_DAILY_BACKFILL_DAYS };
+  }
+  // Monthly: on day_of_month, or the last day of a shorter month.
+  let [year, month] = since.split('-').map(Number);
+  for (;;) {
+    const date = isoFromParts(year, month, Math.min(item.day_of_month ?? 1, daysInMonth(year, month)))!;
+    if (date > today) return { dates, capped: false };
+    if (date > since) dates.push(date);
+    if (++month > 12) { month = 1; year++; }
+  }
+}
 
 export class RecurringExpenseService {
   constructor(
@@ -173,42 +168,18 @@ export class RecurringExpenseService {
     return updated;
   }
 
-  // ─── Date range helpers (shared between preview and generate) ──────────
-
-  /**
-   * Get the "since" date for a specific item.
-   * Uses the item's actual last_generated_date from the DB (per-item, not global).
-   * Falls back to yesterday if the item has never been generated.
-   */
-  private _getItemSinceDate(item: RecurringExpense): string {
-    if (item.last_generated_date) {
-      return item.last_generated_date;
-    }
+  /** What an item still has to book: its due dates since the last entry, split by whether one exists. */
+  private async _pendingDates(item: RecurringExpense, today: string): Promise<{ pending: string[]; existing: string[]; capped: boolean }> {
     // Never generated → start from yesterday so today is included
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    return d.toISOString().slice(0, 10);
-  }
-
-  /**
-   * Get daily dates in the range (sinceDate, today] — i.e., sinceDate is
-   * exclusive, today is inclusive. This ensures already-generated dates
-   * are not re-included in the candidate list.
-   */
-  private _getDailyDates(sinceDate: string, today: string): string[] {
-    const dates: string[] = [];
-    const cursor = new Date(sinceDate + 'T00:00:00');
-    cursor.setDate(cursor.getDate() + 1); // start day after sinceDate
-    const end = new Date(today + 'T00:00:00');
-
-    // Safety cap
-    let dayCount = 0;
-    while (cursor <= end && dayCount < MAX_DAILY_BACKFILL_DAYS) {
-      dates.push(cursor.toISOString().slice(0, 10));
-      cursor.setDate(cursor.getDate() + 1);
-      dayCount++;
-    }
-    return dates;
+    const since = item.last_generated_date ?? addDaysISO(today, -1);
+    const { dates, capped } = dueDates(item, since, today);
+    if (dates.length === 0) return { pending: [], existing: [], capped };
+    const booked = new Set(await this.repo.getGeneratedDates(item.id, dates[0], dates[dates.length - 1]));
+    return {
+      pending: dates.filter((d) => !booked.has(d)),
+      existing: dates.filter((d) => booked.has(d)),
+      capped,
+    };
   }
 
   // ─── Preview ───────────────────────────────────────────────────────────
@@ -218,58 +189,21 @@ export class RecurringExpenseService {
    * Returns items with their pending dates and already-generated dates.
    */
   async previewGeneration(): Promise<{ items: GenerationPreviewItem[]; capped: boolean }> {
-    const today = new Date().toISOString().slice(0, 10);
-    const activeItems = await this.repo.getActive();
-    if (activeItems.length === 0) return { items: [], capped: false };
-
-    let capped = false;
+    const today = todayLocalISO();
     const items: GenerationPreviewItem[] = [];
+    let capped = false;
 
-    for (const item of activeItems) {
-      const sinceDate = this._getItemSinceDate(item);
-      const targetDates = item.amount_type === 'daily'
-        ? this._getDailyDates(sinceDate, today)
-        : monthDaysBetween(sinceDate, today, item.day_of_month ?? 1);
-
-      // Check if this item's daily dates were capped
-      if (item.amount_type === 'daily' && !capped) {
-        const uncapped = new Date(sinceDate + 'T00:00:00');
-        uncapped.setDate(uncapped.getDate() + 1);
-        const end = new Date(today + 'T00:00:00');
-        let totalDays = 0;
-        while (uncapped <= end) { totalDays++; uncapped.setDate(uncapped.getDate() + 1); }
-        if (totalDays > MAX_DAILY_BACKFILL_DAYS) capped = true;
-      }
-
-      if (targetDates.length === 0) {
-        items.push({
-          itemId: item.id,
-          itemName: item.name,
-          categoryName: item.category_name ?? '',
-          amount: item.amount,
-          paymentMethod: item.payment_method ?? 'cash',
-          dates: [],
-          alreadyGenerated: [],
-          type: item.amount_type,
-        });
-        continue;
-      }
-
-      const existingDates = new Set(
-        await this.repo.getGeneratedDates(item.id, targetDates[0], targetDates[targetDates.length - 1])
-      );
-
-      const pendingDates = targetDates.filter(d => !existingDates.has(d));
-      const alreadyGenerated = targetDates.filter(d => existingDates.has(d));
-
+    for (const item of await this.repo.getActive()) {
+      const { pending, existing, capped: itemCapped } = await this._pendingDates(item, today);
+      capped ||= itemCapped;
       items.push({
         itemId: item.id,
         itemName: item.name,
         categoryName: item.category_name ?? '',
         amount: item.amount,
         paymentMethod: item.payment_method ?? 'cash',
-        dates: pendingDates,
-        alreadyGenerated,
+        dates: pending,
+        alreadyGenerated: existing,
         type: item.amount_type,
       });
     }
@@ -282,53 +216,33 @@ export class RecurringExpenseService {
   /**
    * Generate expense entries for active recurring items.
    * - Daily items: one entry per day (capped at 90 days backfill).
-   * - Monthly items: one entry per month-end that has passed.
+   * - Monthly items: one entry per due day that has passed.
    * @param itemIds — optional filter: only generate for these recurring item IDs
    */
   async generateForMissedDays(userId: number, itemIds?: number[]): Promise<number> {
-    const today = new Date().toISOString().slice(0, 10);
-
-    let activeItems = await this.repo.getActive();
-    if (itemIds && itemIds.length > 0) {
-      const idSet = new Set(itemIds);
-      activeItems = activeItems.filter(i => idSet.has(i.id));
-    }
-
-    if (activeItems.length === 0) return 0;
-
-    let count = 0;
-
-    for (const item of activeItems) {
-      const sinceDate = this._getItemSinceDate(item);
-      const dates = item.amount_type === 'daily'
-        ? this._getDailyDates(sinceDate, today)
-        : monthDaysBetween(sinceDate, today, item.day_of_month ?? 1);
-
-      if (dates.length === 0) continue;
-
-      const existingDates = new Set(
-        await this.repo.getGeneratedDates(item.id, dates[0], dates[dates.length - 1])
-      );
-
-      for (const date of dates) {
-        if (existingDates.has(date)) continue;
-        await this.expenseRepo.create(
-          {
-            category_id: item.category_id,
-            amount: item.amount,
-            description: `[Auto] ${item.name}`,
-            expense_date: date,
-            payment_method: item.payment_method ?? 'cash',
-            is_recurring: 1,
-            recurring_expense_id: item.id,
-          },
-          userId,
-          null,
-        );
-        count++;
+    const today = todayLocalISO();
+    return await this.repo.inTransaction(async () => {
+      let count = 0;
+      for (const item of await this.repo.getActive()) {
+        if (itemIds && itemIds.length > 0 && !itemIds.includes(item.id)) continue;
+        for (const date of (await this._pendingDates(item, today)).pending) {
+          await this.expenseRepo.create(
+            {
+              category_id: item.category_id,
+              amount: item.amount,
+              description: `[Auto] ${item.name}`,
+              expense_date: date,
+              payment_method: item.payment_method ?? 'cash',
+              is_recurring: 1,
+              recurring_expense_id: item.id,
+            },
+            userId,
+            null,
+          );
+          count++;
+        }
       }
-    }
-
-    return count;
+      return count;
+    });
   }
 }

@@ -109,7 +109,7 @@ export class AuditRepository implements IAuditRepository {
   async purgeOlderThan(days: number): Promise<number> {
     const result = await this.base.run(
       `DELETE FROM audit_logs
-       WHERE created_at < datetime('now', ?)
+       WHERE created_at < datetime('now', 'localtime', ?)
          AND (table_name IS NULL OR table_name NOT IN ('products', 'batches', 'transactions'))`,
       [`-${days} days`]
     );

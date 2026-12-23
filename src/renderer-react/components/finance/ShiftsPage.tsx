@@ -71,6 +71,7 @@ import { CloseShiftDialog } from './CloseShiftDialog';
 import { CashDropDialog } from './CashDropDialog';
 import { printHtml } from '@/lib/print';
 import { usePermission } from '@/hooks/usePermission';
+import { todayLocalISO } from '../../../core/common/dates';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -1133,8 +1134,7 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
 
   const canEditShift = (shift: Shift) => {
     if (isAdmin) return true;
-    const today = new Date().toISOString().slice(0, 10);
-    return shift.user_id === currentUser?.id && shift.opened_at?.startsWith(today);
+    return shift.user_id === currentUser?.id && shift.opened_at?.startsWith(todayLocalISO());
   };
 
   // Filter state

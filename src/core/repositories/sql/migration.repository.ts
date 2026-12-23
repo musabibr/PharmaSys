@@ -10,6 +10,7 @@ import * as crypto from 'crypto';
 import * as fs     from 'fs';
 import * as path   from 'path';
 import type { BaseRepository } from './base.repository';
+import { toLocalISODate } from '../../common/dates';
 import { applyPurchaseOrderSchema } from './migrations/purchase-orders-schema';
 
 function hashPassword(password: string): string {
@@ -1077,7 +1078,7 @@ export class MigrationRepository {
     const dateStr = (monthsFromNow: number): string => {
       const d = new Date(today);
       d.setMonth(d.getMonth() + monthsFromNow);
-      return d.toISOString().slice(0, 10);
+      return toLocalISODate(d);
     };
 
     // ── Products + Batches ──
@@ -1287,7 +1288,7 @@ export class MigrationRepository {
       id: number; conversion_factor: number; name: string;
     }>('SELECT id, conversion_factor, name FROM products WHERE is_active = 1 ORDER BY id');
 
-    const nowStr = new Date().toISOString().slice(0, 10);
+    const nowStr = toLocalISODate(new Date());
     const bList = await this.base.getAll<{
       id: number; product_id: number; selling_price_parent: number;
       selling_price_child: number; cost_per_parent: number;
@@ -1364,7 +1365,7 @@ export class MigrationRepository {
 
     while (d < today) {
       if (d.getDay() === 5) { d.setDate(d.getDate() + 1); continue; } // Skip Friday
-      const ds = d.toISOString().slice(0, 10);
+      const ds = toLocalISODate(d);
       const dCompact = ds.replace(/-/g, '');
       const uid = staffUsers[day % staffUsers.length].id;
       const opening = 500 + (pseudo(day, 1) % 5) * 100; // 500-900 SDG
@@ -1838,7 +1839,7 @@ export class MigrationRepository {
     }
 
     // Dates for purchase history
-    const todayStr = today.toISOString().slice(0, 10);
+    const todayStr = toLocalISODate(today);
     const purchaseStart = new Date(today);
     purchaseStart.setMonth(purchaseStart.getMonth() - 3);
 
@@ -1873,7 +1874,7 @@ export class MigrationRepository {
       const purDate = new Date(purchaseStart);
       purDate.setDate(purDate.getDate() + spec.daysFromStart);
       if (purDate > today) continue;
-      const purDs = purDate.toISOString().slice(0, 10);
+      const purDs = toLocalISODate(purDate);
       const purCompact = purDs.replace(/-/g, '');
       purSeq++;
       const purNum = `PUR-${purCompact}-${String(purSeq).padStart(3, '0')}`;
@@ -1946,7 +1947,7 @@ export class MigrationRepository {
         for (let inst = 0; inst < instCount; inst++) {
           const dueDate = new Date(purDate);
           dueDate.setMonth(dueDate.getMonth() + inst + 1);
-          const dueDateStr = dueDate.toISOString().slice(0, 10);
+          const dueDateStr = toLocalISODate(dueDate);
           const amount = inst === instCount - 1 ? instAmount + remainder : instAmount;
           const isOverdue = dueDate < today;
           // Pay older installments: pay if due date was > 2 weeks ago, ~60% chance for recently due
@@ -1956,7 +1957,7 @@ export class MigrationRepository {
           if (shouldPay) {
             const paidDate = new Date(dueDate);
             paidDate.setDate(paidDate.getDate() + (pseudo(purSeq, inst + 810) % 5)); // Pay 0-4 days after due
-            const paidDateStr = paidDate.toISOString().slice(0, 10);
+            const paidDateStr = toLocalISODate(paidDate);
             const pm = pseudo(purSeq, inst + 820) % 3 === 0 ? 'bank_transfer' : 'cash';
 
             const expId = await this.base.rawRunReturningId(

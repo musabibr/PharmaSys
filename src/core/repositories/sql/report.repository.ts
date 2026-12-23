@@ -1,4 +1,5 @@
 import type { BaseRepository } from './base.repository';
+import { addDaysISO, todayLocalISO } from '../../common/dates';
 import { containsText } from './search';
 import type { IReportRepository } from '../../types/repositories';
 import type {
@@ -383,7 +384,7 @@ export class ReportRepository implements IReportRepository {
         FROM transaction_items ti
         JOIN transactions t ON ti.transaction_id = t.id
         WHERE t.is_voided = 0 AND t.transaction_type = 'sale'
-          AND t.created_at >= datetime('now', '-30 days')
+          AND t.created_at >= datetime('now', 'localtime', '-30 days')
         GROUP BY ti.product_id
       )
       SELECT p.id, p.name, p.parent_unit, p.child_unit, p.conversion_factor,
@@ -413,9 +414,7 @@ export class ReportRepository implements IReportRepository {
 
   async getDeadCapital(daysThreshold: number): Promise<DeadCapitalItem[]> {
     const days = Math.max(1, Math.min(365, daysThreshold));
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - days);
-    const cutoffStr = cutoff.toISOString().slice(0, 19).replace('T', ' ');
+    const cutoff = addDaysISO(todayLocalISO(), -days);
 
     return await this.base.getAll<DeadCapitalItem>(`
       WITH last_sale AS (
@@ -444,7 +443,7 @@ export class ReportRepository implements IReportRepository {
       HAVING COALESCE(SUM(b.quantity_base), 0) > 0
          AND (ls.last_sold IS NULL OR ls.last_sold < ?)
       ORDER BY stock_value DESC
-    `, [cutoffStr]);
+    `, [cutoff]);
   }
 
   async getInventoryValuation(filters: InventoryValuationFilters): Promise<InventoryValuationResult> {

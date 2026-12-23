@@ -33,6 +33,7 @@ import { MergeInvoiceDialog } from './MergeInvoiceDialog';
 import {
   PendingItemEditDialog, parseDraft, draftToRaw, type PendingItemDraft,
 } from './PendingItemEditDialog';
+import { todayLocalISO } from '../../../core/common/dates';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -143,7 +144,7 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
       const filters: Record<string, unknown> = {
         page: invPage, limit: INV_PAGE_SIZE,
         start_date: '2000-01-01',
-        end_date: new Date().toISOString().slice(0, 10),
+        end_date: todayLocalISO(),
       };
       if (debouncedInvSearch)     filters.search = debouncedInvSearch;
       if (invStatus === 'parked') filters.has_pending = true;
@@ -545,7 +546,7 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
                 )}
                 <Button
                   variant="ghost" size="sm" className="gap-1.5"
-                  onClick={() => exportXlsx(parkedItems, `Parked-items-${new Date().toISOString().slice(0,10)}.xlsx`)}
+                  onClick={() => exportXlsx(parkedItems, `Parked-items-${todayLocalISO()}.xlsx`)}
                   disabled={parkedItems.length === 0}
                 >
                   <Download className="h-4 w-4" />

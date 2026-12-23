@@ -4,6 +4,10 @@ import type { RecurringExpense, CreateRecurringExpenseInput } from '../../types/
 export class RecurringExpenseRepository {
   constructor(private readonly base: BaseRepository) {}
 
+  async inTransaction<T>(work: () => Promise<T>): Promise<T> {
+    return await this.base.inTransaction(work);
+  }
+
   async getAll(): Promise<RecurringExpense[]> {
     return await this.base.getAll<RecurringExpense>(
       `SELECT re.*, ec.name as category_name, u.username as created_by_username,

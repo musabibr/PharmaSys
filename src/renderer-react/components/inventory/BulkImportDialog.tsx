@@ -37,8 +37,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { expiryFromCell } from '@/lib/spreadsheet';
-import { isCanonicalISODate } from '../../../core/common/dates';
-import { todayLocalISO } from '../../../core/common/expiry';
+import { isCanonicalISODate, todayLocalISO } from '../../../core/common/dates';
 
 // ---------------------------------------------------------------------------
 // Constants

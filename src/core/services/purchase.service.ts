@@ -369,17 +369,7 @@ export class PurchaseService {
 
       // Insert new payments
       for (const p of newPayments) {
-        await this.purchaseRepo.insertPayment({
-          purchase_id: purchaseId,
-          due_date: p.due_date,
-          amount: Math.round(p.amount),
-          is_paid: 0,
-          paid_date: null,
-          payment_method: null,
-          reference_number: null,
-          expense_id: null,
-          paid_by_user_id: null,
-        });
+        await this._addInstalment(purchaseId, p.due_date, Math.round(p.amount));
       }
     });
 
@@ -587,18 +577,7 @@ export class PurchaseService {
       } else if (data.payment_plan.installments) {
         const insertedPaymentIds: number[] = [];
         for (const inst of data.payment_plan.installments) {
-          const payId = await this.purchaseRepo.insertPayment({
-            purchase_id: purchaseId,
-            due_date: inst.due_date,
-            amount: inst.amount,
-            is_paid: 0,
-            paid_date: null,
-            payment_method: null,
-            reference_number: null,
-            expense_id: null,
-            paid_by_user_id: null,
-          });
-          insertedPaymentIds.push(payId);
+          insertedPaymentIds.push(await this._addInstalment(purchaseId, inst.due_date, inst.amount));
         }
 
         // Handle initial (upfront) payment atomically within the same transaction
@@ -734,7 +713,7 @@ export class PurchaseService {
     }
 
     return await this.base.inTransaction(async () => {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = todayLocalISO();
 
       // 1. Mark payment as paid (no expense — supplier payments are capital outflow, not operational expense)
       await this.purchaseRepo.markPaymentPaid(
@@ -802,20 +781,7 @@ export class PurchaseService {
             if (unpaid.length > 0) {
               await this.purchaseRepo.updatePaymentAmount(unpaid[0].id, unpaid[0].amount + deficit);
             } else {
-              // No unpaid installments left — create a new one for the deficit
-              const dueDate = new Date(payment.due_date + 'T00:00:00Z');
-              dueDate.setUTCDate(dueDate.getUTCDate() + 30);
-              await this.purchaseRepo.insertPayment({
-                purchase_id: purchase.id,
-                due_date: dueDate.toISOString().slice(0, 10),
-                amount: deficit,
-                is_paid: 0,
-                paid_date: null,
-                payment_method: null,
-                reference_number: null,
-                expense_id: null,
-                paid_by_user_id: null,
-              });
+              await this._addInstalment(purchase.id, addDaysISO(payment.due_date, 30), deficit);
             }
           } else if (strategy === 'spread') {
             // Spread deficit equally among remaining unpaid installments
@@ -827,36 +793,10 @@ export class PurchaseService {
                 await this.purchaseRepo.updatePaymentAmount(unpaid[i].id, unpaid[i].amount + extra);
               }
             } else {
-              // No unpaid installments left — create a new one for the deficit
-              const dueDate = new Date(payment.due_date + 'T00:00:00Z');
-              dueDate.setUTCDate(dueDate.getUTCDate() + 30);
-              await this.purchaseRepo.insertPayment({
-                purchase_id: purchase.id,
-                due_date: dueDate.toISOString().slice(0, 10),
-                amount: deficit,
-                is_paid: 0,
-                paid_date: null,
-                payment_method: null,
-                reference_number: null,
-                expense_id: null,
-                paid_by_user_id: null,
-              });
+              await this._addInstalment(purchase.id, addDaysISO(payment.due_date, 30), deficit);
             }
           } else if (strategy === 'new_installment') {
-            // Create a new installment for the deficit
-            const dueDate = new Date(payment.due_date + 'T00:00:00Z');
-            dueDate.setUTCDate(dueDate.getUTCDate() + 30);
-            await this.purchaseRepo.insertPayment({
-              purchase_id: purchase.id,
-              due_date: dueDate.toISOString().slice(0, 10),
-              amount: deficit,
-              is_paid: 0,
-              paid_date: null,
-              payment_method: null,
-              reference_number: null,
-              expense_id: null,
-              paid_by_user_id: null,
-            });
+            await this._addInstalment(purchase.id, addDaysISO(payment.due_date, 30), deficit);
           }
         }
       }
@@ -887,6 +827,21 @@ export class PurchaseService {
 
   // ─── Private Helpers ─────────────────────────────────────────────────────────
 
+  /** Schedule an unpaid instalment. Returns its id. */
+  private async _addInstalment(purchaseId: number, dueDate: string, amount: number): Promise<number> {
+    return await this.purchaseRepo.insertPayment({
+      purchase_id: purchaseId,
+      due_date: dueDate,
+      amount,
+      is_paid: 0,
+      paid_date: null,
+      payment_method: null,
+      reference_number: null,
+      expense_id: null,
+      paid_by_user_id: null,
+    });
+  }
+
   /** Recalculate what was paid on an invoice, and its payment status. */
   private async _refreshPaid(purchaseId: number, total: number): Promise<{ paid: number; status: PurchasePaymentStatus }> {
     const paid = await this.purchaseRepo.getPaidTotal(purchaseId);
@@ -913,17 +868,7 @@ export class PurchaseService {
       // A month after the last one, but not already overdue.
       const lastDue = payments[payments.length - 1]?.due_date;
       const due = lastDue ? addDaysISO(lastDue, 30) : '';
-      await this.purchaseRepo.insertPayment({
-        purchase_id: purchaseId,
-        due_date: due > todayLocalISO() ? due : todayLocalISO(),
-        amount: change,
-        is_paid: 0,
-        paid_date: null,
-        payment_method: null,
-        reference_number: null,
-        expense_id: null,
-        paid_by_user_id: null,
-      });
+      await this._addInstalment(purchaseId, due > todayLocalISO() ? due : todayLocalISO(), change);
       return result;
     }
     for (const payment of unpaid.reverse()) {

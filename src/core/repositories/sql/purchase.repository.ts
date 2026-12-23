@@ -517,13 +517,13 @@ export class PurchaseRepository implements IPurchaseRepository {
          pu.invoice_reference,
          pp.due_date,
          pp.amount,
-         CAST(JULIANDAY('now', 'localtime') - JULIANDAY(pp.due_date) AS INTEGER) as days_overdue,
+         CAST(JULIANDAY(${TODAY_SQL}) - JULIANDAY(pp.due_date) AS INTEGER) as days_overdue,
          pu.purchase_date
        FROM purchase_payments pp
        JOIN purchases pu ON pp.purchase_id = pu.id
        LEFT JOIN suppliers s ON pu.supplier_id = s.id
        WHERE pp.is_paid = 0
-         AND pp.due_date < DATE('now')
+         AND pp.due_date < ${TODAY_SQL}
        ORDER BY pp.due_date ASC`
     );
   }
@@ -533,7 +533,7 @@ export class PurchaseRepository implements IPurchaseRepository {
       `SELECT COUNT(*) as count, COALESCE(SUM(pp.amount), 0) as total
        FROM purchase_payments pp
        WHERE pp.is_paid = 0
-         AND pp.due_date < DATE('now')`
+         AND pp.due_date < ${TODAY_SQL}`
     );
     return row ?? { count: 0, total: 0 };
   }
@@ -548,13 +548,13 @@ export class PurchaseRepository implements IPurchaseRepository {
          pu.invoice_reference,
          pp.due_date,
          pp.amount,
-         CAST(JULIANDAY(pp.due_date) - JULIANDAY('now', 'localtime') AS INTEGER) as days_until_due
+         CAST(JULIANDAY(pp.due_date) - JULIANDAY(${TODAY_SQL}) AS INTEGER) as days_until_due
        FROM purchase_payments pp
        JOIN purchases pu ON pp.purchase_id = pu.id
        LEFT JOIN suppliers s ON pu.supplier_id = s.id
        WHERE pp.is_paid = 0
-         AND pp.due_date >= DATE('now')
-         AND JULIANDAY(pp.due_date) - JULIANDAY('now', 'localtime') <= pu.alert_days_before
+         AND pp.due_date >= ${TODAY_SQL}
+         AND JULIANDAY(pp.due_date) - JULIANDAY(${TODAY_SQL}) <= pu.alert_days_before
        ORDER BY pp.due_date ASC`
     );
   }
@@ -565,8 +565,8 @@ export class PurchaseRepository implements IPurchaseRepository {
        FROM purchase_payments pp
        JOIN purchases pu ON pp.purchase_id = pu.id
        WHERE pp.is_paid = 0
-         AND pp.due_date >= DATE('now')
-         AND JULIANDAY(pp.due_date) - JULIANDAY('now', 'localtime') <= pu.alert_days_before`
+         AND pp.due_date >= ${TODAY_SQL}
+         AND JULIANDAY(pp.due_date) - JULIANDAY(${TODAY_SQL}) <= pu.alert_days_before`
     );
     return row ?? { count: 0, total: 0 };
   }
@@ -748,14 +748,14 @@ export class PurchaseRepository implements IPurchaseRepository {
         conditions.push('lc.cost_per_parent IS NOT NULL AND pc.cost_per_parent IS NOT NULL AND pc.cost_per_parent > 0 AND lc.cost_per_parent < pc.cost_per_parent');
         break;
       case 'slow_movers':
-        conditions.push("COALESCE(cs.stock, 0) > 0 AND (ls.last_sale_date IS NULL OR ls.last_sale_date < datetime('now', '-90 days'))");
+        conditions.push("COALESCE(cs.stock, 0) > 0 AND (ls.last_sale_date IS NULL OR ls.last_sale_date < datetime('now', 'localtime', '-90 days'))");
         break;
       case 'best_margin':
         // Margin > 30% — surfaces products where this supplier's last cost gives a healthy markup
         conditions.push("COALESCE(lc.cost_per_parent, 0) > 0 AND COALESCE(fs.price, 0) > 0 AND ((COALESCE(fs.price, 0) - COALESCE(lc.cost_per_parent, 0)) * 100.0 / COALESCE(lc.cost_per_parent, 1)) >= 30");
         break;
       case 'approaching_expiry':
-        conditions.push("bme.expiry IS NOT NULL AND bme.expiry <= date('now', '+90 days')");
+        conditions.push("bme.expiry IS NOT NULL AND bme.expiry <= date('now', 'localtime', '+90 days')");
         break;
       default:
         break;

@@ -46,6 +46,7 @@ import {
   suggestRescale, suggestSellChoice,
   type InvoiceLine, type MatchPick, type PickResult, type PriceRules, type ProductNow, type Units,
 } from '../../../core/common/purchase-match';
+import { todayLocalISO } from '../../../core/common/dates';
 
 // ─── Constants ─────────────────────────────────────────────────────────────
 
@@ -319,8 +320,8 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
   // Step 4: Purchase details
   const [supplierId, setSupplierId] = useState<number | null>(null);
   const [invoiceRef, setInvoiceRef] = useState('');
-  const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().slice(0, 10));
-  const [dateDisplay, setDateDisplay] = useState(isoToDisplay(new Date().toISOString().slice(0, 10)));
+  const [purchaseDate, setPurchaseDate] = useState(todayLocalISO);
+  const [dateDisplay, setDateDisplay] = useState(() => isoToDisplay(todayLocalISO()));
   const [totalAmount, setTotalAmount] = useState<number>(0);
   const [totalOverride, setTotalOverride] = useState<number | null>(null);
   const [alertDays, setAlertDays] = useState<number>(7);
@@ -511,7 +512,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
       setManualItems([]);
       setSupplierId(purchaseOrder?.supplier_id ?? initialSupplierId ?? null);
       setInvoiceRef('');
-      const todayIso = new Date().toISOString().slice(0, 10);
+      const todayIso = todayLocalISO();
       setPurchaseDate(todayIso);
       setDateDisplay(isoToDisplay(todayIso));
       setTotalAmount(0);
