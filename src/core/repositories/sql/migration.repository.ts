@@ -7,8 +7,6 @@
  */
 
 import * as crypto from 'crypto';
-import * as fs     from 'fs';
-import * as path   from 'path';
 import type { BaseRepository } from './base.repository';
 import { AuditRepository } from './audit.repository';
 import { correctPastRecords } from './migrations/past-records-correction';
@@ -41,7 +39,6 @@ export class MigrationRepository {
       const didSeed = await this._seedDemoData();
       if (didSeed && seedHistory) await this._seedHistoricalData();
     }
-    await this._checkFreshInstall();
     await this._unlockAdminAccounts();
 
     // Housekeeping — routine audit rows (logins, ...) older than a year
@@ -2099,46 +2096,6 @@ export class MigrationRepository {
     console.log(`[Demo] Includes: voids, damage reports, held sales, varied expenses, cash drops`);
     console.log(`[Demo] Includes: ${supplierData.length} suppliers, ${purSeq} purchases (full + installments)`);
     console.log(`[Demo] Inventory: low stock items, dead capital, quarantined expired batches`);
-  }
-
-  // ─── Fresh Install Detection ─────────────────────────────────────────────────
-
-  private async _checkFreshInstall(): Promise<void> {
-    const donePath = path.join(this.dataPath, 'fresh_install_done');
-    if (fs.existsSync(donePath)) return;
-
-    const execDir = process.execPath ? path.dirname(process.execPath) : null;
-    const candidates = [
-      execDir ? path.join(execDir, 'fresh_install') : null,
-      path.join(this.dataPath, 'fresh_install'),
-    ].filter(Boolean) as string[];
-
-    const markerPath = candidates.find(p => fs.existsSync(p));
-    if (!markerPath) return;
-
-    try {
-      const admin = await this.base.getOne<{ id: number }>(
-        "SELECT id FROM users WHERE username = 'admin' AND role = 'admin'"
-      );
-      if (admin) {
-        const hash = hashPassword('admin123');
-        await this.base.rawRun(
-          `UPDATE users
-           SET password_hash = ?,
-               must_change_password = 1,
-               failed_login_attempts = 0,
-               locked_until = NULL,
-               updated_at = datetime('now', 'localtime')
-           WHERE id = ?`,
-          [hash, admin.id]
-        );
-        console.log('[PharmaSys] Fresh install detected — admin password reset to default.');
-      }
-      fs.writeFileSync(donePath, '');
-      try { fs.unlinkSync(markerPath); } catch {}
-    } catch (e: any) {
-      console.error('[PharmaSys] Failed to process fresh_install marker:', e.message);
-    }
   }
 
   // ─── Housekeeping ────────────────────────────────────────────────────────────

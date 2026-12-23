@@ -1,4 +1,8 @@
 /** Editing users: what isn't being changed stays as it is. */
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { MigrationRepository } from '@core/repositories/sql/migration.repository';
 import { createTestContext, type TestContext } from '../helpers/test-db';
 import { ADMIN } from '../helpers/till';
 import { resolvePermissions } from '@core/common/permissions';
@@ -55,4 +59,14 @@ describe('the only active administrator', () => {
     await ctx.services.user.update(second.id, { role: 'admin' }, ADMIN);
     await expect(ctx.services.user.update(ADMIN, change as any, second.id)).resolves.toMatchObject(change);
   });
+});
+
+// Moving from the portable version to the installed one, or to a new computer.
+it('keeps the administrator\'s password when the app is installed over an existing database', async () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'pharmasys-install-'));
+  fs.writeFileSync(path.join(data, 'fresh_install'), ''); // left by the installers so far
+  await ctx.services.auth.changePassword(ADMIN, 'admin123', 'my-own-password');
+  await new MigrationRepository(ctx.repos.base, data).initialise();
+  await expect(ctx.services.auth.login('admin', 'my-own-password')).resolves.toMatchObject({ mustChangePassword: false });
+  fs.rmSync(data, { recursive: true });
 });
