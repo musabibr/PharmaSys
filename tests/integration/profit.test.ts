@@ -72,3 +72,15 @@ it('leaves out expenses that were deleted', async () => {
   const pl = await ctx.services.report.getProfitLoss(today, today);
   expect(pl.expensesByCategory).toEqual([{ category: category.name, total: 300 }]);
 });
+
+it('counts the full cost of strips sold before decimals were kept', async () => {
+  // Earlier versions booked 30 strips at 333.333 as 30 × 333.
+  const { product, batchIds } = await till.stock({ price: 1500, cost: 1000, cf: 3 });
+  const { sale } = await till.sell([cartLine(product.id, { unit_price: 500, quantity: 30, unit_type: 'child' })]);
+  await ctx.repos.base.exec(`UPDATE transaction_items SET gross_profit = 15000 - 9990 WHERE transaction_id = ${sale.id}`);
+  expect(await profits()).toEqual(all(5000));
+
+  const back = await till.giveBack(sale.id, batchIds[0], 30);
+  await ctx.repos.base.exec(`UPDATE transaction_items SET gross_profit = 9990 - 15000 WHERE transaction_id = ${back.id}`);
+  expect(await profits()).toEqual(all(0));
+});

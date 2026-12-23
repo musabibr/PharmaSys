@@ -50,14 +50,21 @@ const RECEIVED_BASE = 'ROUND(pi.quantity_received * COALESCE(NULLIF(pi.conversio
 
 /**
  * What a line adds to net sales and to the cost of goods; a return takes both
- * back. Every report builds profit from these two, so they all show the same
- * one. The cost is the one booked with the line: line_total − gross_profit for
- * a sale, line_total + gross_profit for a return (stored as cost − refund).
+ * back. Every report builds profit from these two, so they all show the same one.
  */
-const LINE_NET_SQL = `(CASE t.transaction_type WHEN 'return' THEN -1 ELSE 1 END
-  * (ti.line_total - COALESCE(ti.checkout_discount_allocation, 0)))`;
-const LINE_COST_SQL = `(CASE t.transaction_type WHEN 'return' THEN -(ti.line_total + ti.gross_profit)
-  ELSE ti.line_total - ti.gross_profit END)`;
+const SIGN_SQL = `(CASE t.transaction_type WHEN 'return' THEN -1 ELSE 1 END)`;
+const LINE_NET_SQL = `(${SIGN_SQL} * (ti.line_total - COALESCE(ti.checkout_discount_allocation, 0)))`;
+/**
+ * The cost booked with the line: line_total − gross_profit for a sale, line_total
+ * + gross_profit for a return (stored as cost − refund). Until December 2026 the
+ * decimals of a small unit's cost were cut off before multiplying (30 strips at
+ * 333.333 booked as 9,990), so there the unit cost itself is used.
+ */
+const BOOKED_COST_SQL = `(ti.line_total - ${SIGN_SQL} * ti.gross_profit)`;
+const LINE_COST_SQL = `(${SIGN_SQL} * CASE
+  WHEN ti.unit_type = 'child' AND ABS(ti.cost_price * ti.quantity_base - ${BOOKED_COST_SQL}) >= 2
+  THEN ROUND(ti.cost_price * ti.quantity_base)
+  ELSE ${BOOKED_COST_SQL} END)`;
 
 /** Expenses that count: not deleted ones, nor payments to suppliers, which are already in the cost of goods. */
 const COUNTED_EXPENSE_SQL = `e.is_revoked = 0
