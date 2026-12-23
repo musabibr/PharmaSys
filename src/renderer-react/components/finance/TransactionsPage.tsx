@@ -126,8 +126,8 @@ export function TransactionsPage() {
   const [users, setUsers] = useState<User[]>([]);
 
   useEffect(() => {
-    api.users.getAll().then((res) => setUsers(Array.isArray(res) ? res : [])).catch(() => {});
-  }, []);
+    if (isAdmin) api.users.getAll().then(setUsers).catch(() => {});
+  }, [isAdmin]);
 
   // ---- Data state ----
   const [transactions, setTransactions] = useState<Transaction[]>([]);

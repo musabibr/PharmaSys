@@ -71,7 +71,7 @@ import {
 import { CloseShiftDialog } from './CloseShiftDialog';
 import { CashDropDialog } from './CashDropDialog';
 import { printHtml } from '@/lib/print';
-import { usePermission } from '@/hooks/usePermission';
+import { useAnyPermission, usePermission } from '@/hooks/usePermission';
 import { todayLocalISO } from '../../../core/common/dates';
 
 // ---------------------------------------------------------------------------
@@ -323,6 +323,7 @@ interface ShiftReportSheetProps {
 function ShiftReportSheet({ open, onOpenChange, shift }: ShiftReportSheetProps) {
   const { t } = useTranslation();
 
+  const canViewExchanges = useAnyPermission(['finance.cash_exchanges.view', 'finance.cash_exchanges.view_own']);
   const [expected, setExpected] = useState<ShiftExpectedCash | null>(null);
   const [cashExchanges, setCashExchanges] = useState<CashExchange[]>([]);
   const [loading, setLoading] = useState(false);
@@ -339,7 +340,7 @@ function ShiftReportSheet({ open, onOpenChange, shift }: ShiftReportSheetProps) 
       try {
         const [expectedData, exchangesData] = await Promise.all([
           api.shifts.getExpectedCash(shift.id),
-          api.cashExchanges.getAll({ shift_id: shift.id })
+          canViewExchanges ? api.cashExchanges.getAll({ shift_id: shift.id }) : { data: [] },
         ]);
         if (!cancelled) {
           setExpected(expectedData);
@@ -357,7 +358,7 @@ function ShiftReportSheet({ open, onOpenChange, shift }: ShiftReportSheetProps) 
     return () => {
       cancelled = true;
     };
-  }, [open, shift, t]);
+  }, [open, shift, canViewExchanges, t]);
 
   if (!shift) return null;
 
@@ -1180,13 +1181,8 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
 
   // Fetch users for filter dropdown
   useEffect(() => {
-    (async () => {
-      try {
-        const list = await api.users.getAll();
-        setUsers(list.map((u: { id: number; username: string }) => ({ id: u.id, username: u.username })));
-      } catch { /* ignore */ }
-    })();
-  }, []);
+    if (isAdmin) api.users.getAll().then(setUsers).catch(() => {});
+  }, [isAdmin]);
 
   // Pagination
   const [page, setPage] = useState(1);
@@ -1327,19 +1323,21 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-1">
-            <Label className="text-xs">{t('User')}</Label>
-            <Combobox
-              value={userFilter}
-              onValueChange={setUserFilter}
-              options={users.map((u) => ({ value: String(u.id), label: u.username }))}
-              allOption={t('All')}
-              allValue="all"
-              searchPlaceholder={t('Search users...')}
-              emptyText={t('No users found')}
-              className="h-9 w-[140px]"
-            />
-          </div>
+          {isAdmin && (
+            <div className="space-y-1">
+              <Label className="text-xs">{t('User')}</Label>
+              <Combobox
+                value={userFilter}
+                onValueChange={setUserFilter}
+                options={users.map((u) => ({ value: String(u.id), label: u.username }))}
+                allOption={t('All')}
+                allValue="all"
+                searchPlaceholder={t('Search users...')}
+                emptyText={t('No users found')}
+                className="h-9 w-[140px]"
+              />
+            </div>
+          )}
           <Button variant="outline" size="sm" onClick={handleApply} className="h-9 gap-1.5">
             <Filter className="h-3.5 w-3.5" />
             {t('Apply')}

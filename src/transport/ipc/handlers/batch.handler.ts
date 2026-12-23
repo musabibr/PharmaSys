@@ -1,6 +1,6 @@
 import type { IpcRouter }        from '../ipc-router';
 import type { ServiceContainer } from '../../../core/services/index';
-import type { CreateBatchInput, UpdateBatchInput, AdjustmentType, BatchFilters, BulkPriceUpdateOptions, ManualPriceUpdateItem } from '../../../core/types/models';
+import type { CreateBatchInput, UpdateBatchInput, AdjustmentFilters, AdjustmentType, BatchFilters, BulkPriceUpdateOptions, ManualPriceUpdateItem } from '../../../core/types/models';
 
 export function registerBatchHandlers(router: IpcRouter, services: ServiceContainer): void {
   router.handle('batches:getByProduct', async (_user, productId: number) => {
@@ -43,12 +43,12 @@ export function registerBatchHandlers(router: IpcRouter, services: ServiceContai
   }) => {
     await services.batch.reportDamage(payload.batchId, payload.quantity, payload.reason ?? null, payload.type, user!.id);
     return { success: true };
-  }, { permission: 'inventory.batches.damage' });
+  }, { anyPermission: ['inventory.batches.damage', 'inventory.batches.adjust'] });
 
   // Frontend uses inventory:getAdjustments (not batches:getAdjustments)
-  router.handle('inventory:getAdjustments', async (_user, filters: any) => {
+  router.handle('inventory:getAdjustments', async (_user, filters?: AdjustmentFilters) => {
     return await services.batch.getAdjustments(filters ?? {});
-  }, { permission: 'inventory.batches.damage' });
+  }, { anyPermission: ['inventory.batches.view', 'inventory.batches.damage', 'inventory.batches.adjust'] });
 
   router.handle('inventory:reverseAdjustment', async (user, id: number) => {
     await services.batch.reverseAdjustment(id, user!.id);

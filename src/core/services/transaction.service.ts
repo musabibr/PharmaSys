@@ -19,7 +19,8 @@ import { Validate }        from '../common/validation';
 import { Money }           from '../common/money';
 import { allocateRefund, cashPartOfRefund, lineAmounts, splitAmount } from '../common/sale-math';
 import { isExpired, todayLocalISO } from '../common/expiry';
-import { NotFoundError, ValidationError, ConflictError, BusinessRuleError, InternalError } from '../types/errors';
+import type { SaleRights } from '../common/sale-permissions';
+import { NotFoundError, ValidationError, ConflictError, BusinessRuleError, InternalError, PermissionError } from '../types/errors';
 
 interface DeductedLine {
   batchId:      number;
@@ -83,7 +84,12 @@ export class TransactionService {
     return txn;
   }
 
-  async createSale(input: CreateTransactionInput, userId: number, userRole?: string): Promise<Transaction> {
+  async createSale(
+    input: CreateTransactionInput,
+    userId: number,
+    userRole?: string,
+    rights: SaleRights = { discounts: true, bankTransfers: true },
+  ): Promise<Transaction> {
     Validate.id(userId, 'User');
     if (!input.items || input.items.length === 0) {
       throw new ValidationError('Sale must contain at least one item', 'items');
@@ -93,6 +99,12 @@ export class TransactionService {
       transaction_type: 'sale',
       items: input.items.map((item) => this._checkedItem(item)),
     });
+    if (!rights.discounts && (data.discount_amount || data.items.some((item) => item.discount_percent))) {
+      throw new PermissionError('You do not have permission to give discounts.');
+    }
+    if (!rights.bankTransfers && data.payment_method !== 'cash') {
+      throw new PermissionError('You do not have permission to take bank transfers.');
+    }
 
     const shiftId = await this._openShiftId(userId, userRole, 'making a sale');
 
@@ -100,7 +112,7 @@ export class TransactionService {
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
       try {
         return await this.base.inTransaction(async () => {
-          const lines = await this._deductFIFO(data.items, userId);
+          const lines = await this._deductFIFO(data.items, rights.discounts);
           const sale = await this._commitTransaction(data, lines, userId, shiftId, null);
           if (data.cash_exchange) {
             if (!this.cashExchangeService) {
@@ -661,7 +673,7 @@ export class TransactionService {
    */
   private async _deductFIFO(
     items: CreateTransactionItemInput[],
-    userId: number
+    mayDiscount: boolean
   ): Promise<DeductedLine[]> {
     const lines: DeductedLine[] = [];
 
@@ -712,7 +724,7 @@ export class TransactionService {
 
       // First pass: deduct stock and pin down each fragment's price/cost.
       const discountPct = item.discount_percent ?? 0;
-      const fragments: Array<{ batchId: number; take: number; unitPrice: number; costPrice: number }> = [];
+      const fragments: Array<{ batchId: number; take: number; shelfPrice: number; unitPrice: number; costPrice: number }> = [];
 
       for (const batch of batches) {
         if (remainingBase <= 0) break;
@@ -726,25 +738,33 @@ export class TransactionService {
         );
         if (!success) throw new ConflictError('Batch modified concurrently. Please retry.');
 
-        // Determine unit price: use caller override if provided, else batch price
-        const unitPrice =
-          item.unit_price ??
-          (item.unit_type === 'parent'
-            ? (batch.selling_price_parent_override || batch.selling_price_parent || 0)
-            : (batch.selling_price_child_override  || batch.selling_price_child  || 0));
+        const shelfPrice = item.unit_type === 'parent'
+          ? (batch.selling_price_parent_override || batch.selling_price_parent || 0)
+          : (batch.selling_price_child_override  || batch.selling_price_child  || 0);
+        const unitPrice = item.unit_price ?? shelfPrice;
 
         const costPrice =
           item.unit_type === 'parent'
             ? batch.cost_per_parent
             : (batch.cost_per_child_override || batch.cost_per_child || 0);
 
-        fragments.push({ batchId: batch.id, take, unitPrice, costPrice });
+        fragments.push({ batchId: batch.id, take, shelfPrice, unitPrice, costPrice });
         remainingBase -= take;
       }
 
       if (remainingBase > 0) {
         throw new ValidationError(
           `Insufficient stock for product "${product.name}"`, 'stock'
+        );
+      }
+
+      // Selling below the shelf price is a discount too. The till quotes one
+      // price for the whole line, so the cheapest batch counts. The usual
+      // reason is a price that went up while the item was in the cart.
+      const lowestPrice = Math.min(...fragments.map((f) => f.shelfPrice));
+      if (!mayDiscount && fragments[0].unitPrice < lowestPrice) {
+        throw new BusinessRuleError(
+          `The price of "${product.name}" is now ${lowestPrice}. Remove it from the cart and add it again.`
         );
       }
 

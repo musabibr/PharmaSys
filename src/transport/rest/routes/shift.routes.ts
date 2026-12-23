@@ -1,10 +1,9 @@
 import { Router } from 'express';
 import type { ServiceContainer } from '../../../core/services/index';
 import type { ShiftFilters } from '../../../core/types/models';
-import { requireAuth, requireAdmin, requireMicroPerm, requireAnyMicroPerm } from '../../middleware/auth.middleware';
+import { requireAuth, requireAdmin, requireAnyMicroPerm } from '../../middleware/auth.middleware';
 import { filtersFrom, handle } from '../../middleware/route-helpers';
-import { resolvePermissions, hasPermission } from '../../../core/common/permissions';
-import { PermissionError } from '../../../core/types/errors';
+import * as own from '../../own-records';
 
 export function shiftRoutes(services: ServiceContainer): Router {
   const router = Router();
@@ -17,42 +16,20 @@ export function shiftRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.shift.getLastClosedCash(req.user!.id) });
   }));
 
-  // View shifts — view_own users see only their own
-  router.get('/', requireAnyMicroPerm(['finance.shifts.view', 'finance.shifts.view_own']), handle(async (req, res) => {
-    const user = req.user!;
-    const perms = resolvePermissions(user);
-    const canViewAll = hasPermission(user.role, perms, 'finance.shifts.view');
-    const filters = filtersFrom<ShiftFilters>(req);
-    if (!canViewAll) {
-      filters.user_id = user.id;
-    }
-    res.json({ data: await services.shift.getAll(filters) });
+  router.get('/', requireAuth, handle(async (req, res) => {
+    res.json({ data: await own.getShifts(services, req.user!, filtersFrom<ShiftFilters>(req)) });
   }));
 
-  router.get('/:id', requireAnyMicroPerm(['finance.shifts.view', 'finance.shifts.view_own']), handle(async (req, res) => {
-    const user = req.user!;
-    const perms = resolvePermissions(user);
-    const canViewAll = hasPermission(user.role, perms, 'finance.shifts.view');
-    const shift = await services.shift.getById(Number(req.params.id));
-    if (!canViewAll && shift.user_id !== user.id) {
-      throw new PermissionError('You can only view your own shifts.');
-    }
-    res.json({ data: shift });
+  router.get('/:id', requireAuth, handle(async (req, res) => {
+    res.json({ data: await own.getShift(services, req.user!, Number(req.params.id)) });
   }));
 
-  router.get('/:id/expected-cash', requireAnyMicroPerm(['finance.shifts.view', 'finance.shifts.view_own', 'finance.shifts.manage', 'finance.shifts.close', 'pos.sales']), handle(async (req, res) => {
-    res.json({ data: await services.shift.getExpectedCash(Number(req.params.id)) });
+  router.get('/:id/expected-cash', requireAuth, handle(async (req, res) => {
+    res.json({ data: await own.getExpectedCash(services, req.user!, Number(req.params.id)) });
   }));
 
-  router.get('/:id/report', requireAnyMicroPerm(['finance.shifts.view', 'finance.shifts.view_own']), handle(async (req, res) => {
-    const user = req.user!;
-    const perms = resolvePermissions(user);
-    const canViewAll = hasPermission(user.role, perms, 'finance.shifts.view');
-    const report = await services.shift.getReport(Number(req.params.id));
-    if (!canViewAll && report.shift && report.shift.user_id !== user.id) {
-      throw new PermissionError('You can only view your own shift reports.');
-    }
-    res.json({ data: report });
+  router.get('/:id/report', requireAuth, handle(async (req, res) => {
+    res.json({ data: await own.getShiftReport(services, req.user!, Number(req.params.id)) });
   }));
 
   // Any POS user can open/close their own shift

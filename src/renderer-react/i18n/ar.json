@@ -262,6 +262,7 @@
   "OK": "جيدة",
   "Loading...": "جاري التحميل...",
   "Your session has ended. Please log in again.": "انتهت جلستك. الرجاء تسجيل الدخول مرة أخرى.",
+  "Your account has no access to any page yet. Ask an administrator.": "لا يملك حسابك صلاحية الوصول إلى أي صفحة بعد. اطلب ذلك من المدير.",
   "Error": "خطأ",
   "Success": "نجاح",
   "Warning": "تحذير",

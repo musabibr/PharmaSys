@@ -35,7 +35,7 @@ export function reportRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.report.getInventoryValuation(filtersFrom<InventoryValuationFilters>(req)) });
   }));
 
-  router.get('/purchase-report', requireMicroPerm('purchases.view'), handle(async (req, res) => {
+  router.get('/purchase-report', requireAnyMicroPerm(['purchases.view', 'purchases.manage']), handle(async (req, res) => {
     res.json({ data: await services.report.getPurchaseReport(filtersFrom<PurchaseReportFilters>(req)) });
   }));
 
@@ -43,11 +43,11 @@ export function reportRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.report.getInventoryReconciliation() });
   }));
 
-  router.get('/product-stock-ledger', requireMicroPerm('inventory.valuation'), handle(async (req, res) => {
+  router.get('/product-stock-ledger', requireAnyMicroPerm(['inventory.stock_ledger', 'inventory.valuation']), handle(async (req, res) => {
     res.json({ data: await services.report.getProductStockLedger(filtersFrom(req)) });
   }));
 
-  router.get('/product-movements/:id', requireMicroPerm('inventory.valuation'), handle(async (req, res) => {
+  router.get('/product-movements/:id', requireAnyMicroPerm(['inventory.stock_ledger', 'inventory.valuation']), handle(async (req, res) => {
     res.json({ data: await services.report.getProductMovements(Number(req.params.id)) });
   }));
 

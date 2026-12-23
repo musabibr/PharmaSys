@@ -9,13 +9,7 @@ import * as path from 'path';
 import { createTestContext } from '../helpers/test-db';
 import { addDaysISO, todayLocalISO } from '@core/common/dates';
 import { createApp } from '@transport/rest/server';
-import { methodsOf, openDesktop, openLanClient } from './helpers/bridges';
-
-/** Not a question to the server, or needs a person at its screen. */
-const OUTSIDE = [
-  'app.restart', 'auth.onSessionExpired', 'backup.restoreFromFile', 'backup.saveAs', 'device.getConfig',
-  'device.saveConfig', 'discovery.scan', 'notifyReady', 'onStartupRecurringGenerated', 'pdf.parsePython',
-];
+import { methodsOf, openDesktop, openLanClient, OUTSIDE } from './helpers/bridges';
 
 const today = todayLocalISO();
 const from = addDaysISO(today, -30);

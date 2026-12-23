@@ -14,7 +14,9 @@ import { TourProvider } from '@/tours/TourProvider';
 import { LoginPage } from '@/components/auth/LoginPage';
 import { DeviceSetupWizard } from '@/components/setup/DeviceSetupWizard';
 import { AppShell } from '@/components/layout/AppShell';
+import { useFirstPage } from '@/components/layout/Sidebar';
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute';
+import { INVENTORY_PAGE } from '@/lib/permissions';
 import { DashboardPage } from '@/components/dashboard/DashboardPage';
 import { POSPage } from '@/components/pos/POSPage';
 import { InventoryPage } from '@/components/inventory/InventoryPage';
@@ -188,12 +190,25 @@ export function App() {
   );
 }
 
+/** The dashboard, or the first page of those who may not see it. */
+function HomePage() {
+  const { t } = useTranslation();
+  const firstPage = useFirstPage();
+  if (firstPage === '/') return <DashboardPage />;
+  if (firstPage) return <Navigate to={firstPage} replace />;
+  return (
+    <p className="py-20 text-center text-muted-foreground">
+      {t('Your account has no access to any page yet. Ask an administrator.')}
+    </p>
+  );
+}
+
 /** Everything behind the login. */
 function Pages() {
   return (
     <Routes>
       <Route element={<AppShell />}>
-        <Route path="/" element={<DashboardPage />} />
+        <Route path="/" element={<HomePage />} />
 
         {/* Phase 2 — POS */}
         <Route path="/pos" element={
@@ -204,7 +219,7 @@ function Pages() {
 
         {/* Phase 3 — Inventory */}
         <Route path="/inventory" element={
-          <ProtectedRoute anyPermission={['inventory.products.view', 'inventory.batches.view', 'inventory.categories.view', 'inventory.valuation', 'inventory.expiry_alerts', 'inventory.low_stock']}>
+          <ProtectedRoute anyPermission={INVENTORY_PAGE}>
             <InventoryPage />
           </ProtectedRoute>
         } />

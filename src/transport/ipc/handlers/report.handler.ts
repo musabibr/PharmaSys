@@ -26,7 +26,7 @@ export function registerReportHandlers(router: IpcRouter, services: ServiceConta
 
   router.handle('reports:purchaseReport', async (_user, filters: PurchaseReportFilters) => {
     return await services.report.getPurchaseReport(filters);
-  }, { permission: 'purchases.view' });
+  }, { anyPermission: ['purchases.view', 'purchases.manage'] });
 
   router.handle('reports:inventoryReconciliation', async (_user) => {
     return await services.report.getInventoryReconciliation();
@@ -34,11 +34,11 @@ export function registerReportHandlers(router: IpcRouter, services: ServiceConta
 
   router.handle('reports:productStockLedger', async (_user, opts?: { page?: number; limit?: number; search?: string; onlyVariance?: boolean }) => {
     return await services.report.getProductStockLedger(opts ?? {});
-  }, { permission: 'inventory.valuation' });
+  }, { anyPermission: ['inventory.stock_ledger', 'inventory.valuation'] });
 
   router.handle('reports:productMovements', async (_user, productId: number) => {
     return await services.report.getProductMovements(productId);
-  }, { permission: 'inventory.valuation' });
+  }, { anyPermission: ['inventory.stock_ledger', 'inventory.valuation'] });
 
   // Frontend uses 'dashboard:stats' (not 'reports:dashboard')
   router.handle('dashboard:stats', async (_user) => {

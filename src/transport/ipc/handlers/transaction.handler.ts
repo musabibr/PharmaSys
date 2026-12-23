@@ -1,67 +1,25 @@
 import type { IpcRouter }        from '../ipc-router';
 import type { ServiceContainer } from '../../../core/services/index';
 import type { CreateTransactionInput, CreateReturnInput, TransactionFilters, ProductSaleFilters } from '../../../core/types/models';
-import { resolvePermissions, hasPermission } from '../../../core/common/permissions';
-import { PermissionError } from '../../../core/types/errors';
+import { saleRights } from '../../../core/common/sale-permissions';
+import * as own from '../../own-records';
 
 export function registerTransactionHandlers(router: IpcRouter, services: ServiceContainer): void {
-  // View transactions — view_own users see only their own
   router.handle('transactions:getAll', async (user, filters?: TransactionFilters) => {
-    const perms = resolvePermissions(user!);
-    const canViewAll = hasPermission(user!.role, perms, 'finance.transactions.view');
-    const canViewOwn = hasPermission(user!.role, perms, 'finance.transactions.view_own');
-
-    if (!canViewAll && !canViewOwn) {
-      throw new PermissionError('You do not have permission for this action.');
-    }
-
-    const appliedFilters: TransactionFilters = { ...(filters ?? {}) };
-    if (!canViewAll && canViewOwn) {
-      appliedFilters.user_id = user!.id;
-    }
-    return await services.transaction.getAll(appliedFilters);
+    return await own.getTransactions(services, user!, filters);
   });
 
   router.handle('transactions:getById', async (user, id: number) => {
-    const perms = resolvePermissions(user!);
-    const canViewAll = hasPermission(user!.role, perms, 'finance.transactions.view');
-    const canViewOwn = hasPermission(user!.role, perms, 'finance.transactions.view_own');
-
-    if (!canViewAll && !canViewOwn) {
-      throw new PermissionError('You do not have permission for this action.');
-    }
-
-    const txn = await services.transaction.getById(id);
-    if (!canViewAll && canViewOwn && txn.user_id !== user!.id) {
-      throw new PermissionError('You can only view your own transactions.');
-    }
-    return txn;
+    return await own.getTransaction(services, user!, id);
   });
 
   // Frontend uses 'transactions:create' (not 'transactions:createSale')
   router.handle('transactions:create', async (user, data: CreateTransactionInput) => {
-    return await services.transaction.createSale(data, user!.id, user!.role);
+    return await services.transaction.createSale(data, user!.id, user!.role, saleRights(user!));
   }, { permission: 'pos.sales' });
 
-  // Return — return_own users can only return their own transactions
   router.handle('transactions:return', async (user, data: CreateReturnInput) => {
-    const perms = resolvePermissions(user!);
-    const canReturnAll = hasPermission(user!.role, perms, 'finance.transactions.return');
-    const canReturnOwn = hasPermission(user!.role, perms, 'finance.transactions.return_own');
-
-    if (!canReturnAll && !canReturnOwn) {
-      throw new PermissionError('You do not have permission for this action.');
-    }
-
-    // If user can only return own, verify ownership of original transaction
-    if (!canReturnAll && canReturnOwn) {
-      const origTxn = await services.transaction.getById(data.original_transaction_id);
-      if (origTxn.user_id !== user!.id) {
-        throw new PermissionError('You can only return your own transactions.');
-      }
-    }
-
-    return await services.transaction.createReturn(data, user!.id, user!.role);
+    return await own.createReturn(services, user!, data);
   });
 
   // Frontend sends { id, reason, force }
@@ -72,20 +30,10 @@ export function registerTransactionHandlers(router: IpcRouter, services: Service
 
   router.handle('transactions:getSalesByProduct', async (_user, filters: ProductSaleFilters) => {
     return await services.transaction.getSalesByProduct(filters);
-  });
+  }, { permission: 'inventory.batches.view' });
 
   // Frontend uses this to get returned quantities map for a given original transaction
   router.handle('transactions:getReturnedQty', async (user, originalTxnId: number) => {
-    const perms = resolvePermissions(user!);
-    const canViewAll = hasPermission(user!.role, perms, 'finance.transactions.view');
-    const canViewOwn = hasPermission(user!.role, perms, 'finance.transactions.view_own');
-    const canReturnAll = hasPermission(user!.role, perms, 'finance.transactions.return');
-    const canReturnOwn = hasPermission(user!.role, perms, 'finance.transactions.return_own');
-
-    if (!canViewAll && !canViewOwn && !canReturnAll && !canReturnOwn) {
-      throw new PermissionError('You do not have permission for this action.');
-    }
-
-    return await services.transaction.getReturnedQuantities(originalTxnId);
+    return await own.getReturnedQuantities(services, user!, originalTxnId);
   });
 }

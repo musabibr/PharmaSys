@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/api';
+import { useIsAdmin } from '@/hooks/usePermission';
 import type { Product, User, ProductSaleFilters, ProductSaleRecord } from '@/api/types';
 import { useDebounce } from '@/hooks/useDebounce';
 import { formatCurrency, formatQuantity } from '@/lib/utils';
@@ -69,6 +70,7 @@ export function SalesHistoryTab() {
   const [selectedProducts, setSelectedProducts] = useState<Product[]>([]);
 
   // ---- User filter ----
+  const isAdmin = useIsAdmin();
   const [allUsers, setAllUsers] = useState<User[]>([]);
   const [selectedUserId, setSelectedUserId] = useState<string>('all');
 
@@ -87,10 +89,8 @@ export function SalesHistoryTab() {
 
   // ---- Load users once ----
   useEffect(() => {
-    api.users.getAll()
-      .then((users) => setAllUsers(Array.isArray(users) ? users : []))
-      .catch(() => {});
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    if (isAdmin) api.users.getAll().then(setAllUsers).catch(() => {});
+  }, [isAdmin]);
 
   // ---- Product search results (server-side; excludes already-selected) ----
   useEffect(() => {
@@ -260,25 +260,27 @@ export function SalesHistoryTab() {
           {/* Row 2: user + dates + type */}
           <div className="flex flex-wrap items-end gap-3">
 
-            {/* User / Cashier */}
-            <div className="space-y-1.5">
-              <Label className="text-xs">{t('Cashier')}</Label>
-              <Combobox
-                value={selectedUserId}
-                onValueChange={setSelectedUserId}
-                options={allUsers.map((u) => ({
-                  value: String(u.id),
-                  label: u.full_name || u.username,
-                  keywords: u.username,
-                }))}
-                allOption={t('All users')}
-                allValue="all"
-                placeholder={t('All users')}
-                searchPlaceholder={t('Search users...')}
-                emptyText={t('No users found')}
-                className="h-9 w-44 text-sm"
-              />
-            </div>
+            {/* User / Cashier — the list of users is for administrators */}
+            {isAdmin && (
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('Cashier')}</Label>
+                <Combobox
+                  value={selectedUserId}
+                  onValueChange={setSelectedUserId}
+                  options={allUsers.map((u) => ({
+                    value: String(u.id),
+                    label: u.full_name || u.username,
+                    keywords: u.username,
+                  }))}
+                  allOption={t('All users')}
+                  allValue="all"
+                  placeholder={t('All users')}
+                  searchPlaceholder={t('Search users...')}
+                  emptyText={t('No users found')}
+                  className="h-9 w-44 text-sm"
+                />
+              </div>
+            )}
 
             {/* Date from */}
             <div className="space-y-1.5">

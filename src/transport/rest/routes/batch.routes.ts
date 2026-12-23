@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { ServiceContainer } from '../../../core/services/index';
 import type { AdjustmentFilters, BatchFilters } from '../../../core/types/models';
-import { requireAuth, requireMicroPerm, requireAnyMicroPerm, requireAdmin } from '../../middleware/auth.middleware';
+import { requireMicroPerm, requireAnyMicroPerm, requireAdmin } from '../../middleware/auth.middleware';
 import { filtersFrom, handle } from '../../middleware/route-helpers';
 
 export function batchRoutes(services: ServiceContainer): Router {
@@ -11,11 +11,11 @@ export function batchRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.batch.getAll(filtersFrom<BatchFilters>(req)) });
   }));
 
-  router.get('/available', requireAuth, handle(async (req, res) => {
+  router.get('/available', requireMicroPerm('inventory.batches.view'), handle(async (req, res) => {
     res.json({ data: await services.batch.getAllAvailable(filtersFrom<BatchFilters>(req)) });
   }));
 
-  router.get('/available/:productId', requireAuth, handle(async (req, res) => {
+  router.get('/available/:productId', requireAnyMicroPerm(['inventory.batches.view', 'pos.sales']), handle(async (req, res) => {
     res.json({ data: await services.batch.getAvailable(Number(req.params.productId)) });
   }));
 
@@ -31,7 +31,7 @@ export function batchRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.batch.getByProduct(Number(req.params.productId)) });
   }));
 
-  router.get('/adjustments', requireMicroPerm('inventory.batches.damage'), handle(async (req, res) => {
+  router.get('/adjustments', requireAnyMicroPerm(['inventory.batches.view', 'inventory.batches.damage', 'inventory.batches.adjust']), handle(async (req, res) => {
     res.json({ data: await services.batch.getAdjustments(filtersFrom<AdjustmentFilters>(req)) });
   }));
 
@@ -85,7 +85,7 @@ export function batchRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.batch.update(Number(req.params.id), req.body, req.user!.id) });
   }));
 
-  router.post('/:id/damage', requireMicroPerm('inventory.batches.damage'), handle(async (req, res) => {
+  router.post('/:id/damage', requireAnyMicroPerm(['inventory.batches.damage', 'inventory.batches.adjust']), handle(async (req, res) => {
     const { quantityBase, reason, type } = req.body;
     await services.batch.reportDamage(Number(req.params.id), quantityBase, reason ?? null, type, req.user!.id);
     res.json({ data: { success: true } });

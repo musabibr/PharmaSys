@@ -8,15 +8,17 @@ import { filtersFrom, handle } from '../../middleware/route-helpers';
 
 export function purchaseRoutes(services: ServiceContainer): Router {
   const router = Router();
+  /** The page shows the lists to everyone who may enter invoices. */
+  const canView = requireAnyMicroPerm(['purchases.view', 'purchases.manage']);
 
   // ─── Suppliers ─────────────────────────────────────────────────────────────
 
-  router.get('/suppliers', requireMicroPerm('purchases.view'), handle(async (req, res) => {
+  router.get('/suppliers', canView, handle(async (req, res) => {
     const includeInactive = req.query.includeInactive === 'true';
     res.json({ data: await services.purchase.getSuppliers(includeInactive) });
   }));
 
-  router.get('/suppliers/:id', requireMicroPerm('purchases.view'), handle(async (req, res) => {
+  router.get('/suppliers/:id', canView, handle(async (req, res) => {
     res.json({ data: await services.purchase.getSupplierById(Number(req.params.id)) });
   }));
 
@@ -46,29 +48,29 @@ export function purchaseRoutes(services: ServiceContainer): Router {
 
   // ─── Purchases ─────────────────────────────────────────────────────────────
 
-  router.get('/', requireMicroPerm('purchases.view'), handle(async (req, res) => {
+  router.get('/', canView, handle(async (req, res) => {
     res.json({ data: await services.purchase.getAll(filtersFrom<PurchaseFilters>(req)) });
   }));
 
-  router.get('/aging', requireMicroPerm('purchases.view'), handle(async (_req, res) => {
+  router.get('/aging', canView, handle(async (_req, res) => {
     res.json({ data: await services.purchase.getAgingPayments() });
   }));
 
-  router.get('/overdue-summary', requireMicroPerm('purchases.view'), handle(async (_req, res) => {
+  router.get('/overdue-summary', canView, handle(async (_req, res) => {
     res.json({ data: await services.purchase.getOverdueSummary() });
   }));
 
-  router.get('/upcoming-payments', requireMicroPerm('purchases.view'), handle(async (_req, res) => {
+  router.get('/upcoming-payments', canView, handle(async (_req, res) => {
     res.json({ data: await services.purchase.getUpcomingPayments() });
   }));
 
-  router.get('/upcoming-summary', requireMicroPerm('purchases.view'), handle(async (_req, res) => {
+  router.get('/upcoming-summary', canView, handle(async (_req, res) => {
     res.json({ data: await services.purchase.getUpcomingSummary() });
   }));
 
   // Global pending-items list. MUST be declared before GET /:id so Express does not
   // match the literal "pending-items" segment as a purchase id.
-  router.get('/pending-items', requireMicroPerm('purchases.view'), handle(async (req, res) => {
+  router.get('/pending-items', canView, handle(async (req, res) => {
     res.json({ data: await services.purchase.getAllPendingItems(filtersFrom(req)) });
   }));
 
@@ -81,19 +83,19 @@ export function purchaseRoutes(services: ServiceContainer): Router {
     });
   }));
 
-  router.get('/:id', requireMicroPerm('purchases.view'), handle(async (req, res) => {
+  router.get('/:id', canView, handle(async (req, res) => {
     res.json({ data: await services.purchase.getById(Number(req.params.id)) });
   }));
 
-  router.get('/:id/items', requireMicroPerm('purchases.view'), handle(async (req, res) => {
+  router.get('/:id/items', canView, handle(async (req, res) => {
     res.json({ data: await services.purchase.getItems(Number(req.params.id)) });
   }));
 
-  router.get('/:id/payments', requireMicroPerm('purchases.view'), handle(async (req, res) => {
+  router.get('/:id/payments', canView, handle(async (req, res) => {
     res.json({ data: await services.purchase.getPayments(Number(req.params.id)) });
   }));
 
-  router.get('/:id/pending-items', requireMicroPerm('purchases.view'), handle(async (req, res) => {
+  router.get('/:id/pending-items', canView, handle(async (req, res) => {
     res.json({ data: await services.purchase.getPendingItems(Number(req.params.id)) });
   }));
 
@@ -108,7 +110,7 @@ export function purchaseRoutes(services: ServiceContainer): Router {
   }));
 
   // "By product": every invoice line for one product.
-  router.get('/products/:id/history', requireMicroPerm('purchases.view'), handle(async (req, res) => {
+  router.get('/products/:id/history', canView, handle(async (req, res) => {
     res.json({ data: await services.productPurchaseHistory.getHistory(Number(req.params.id), filtersFrom<ProductPurchaseHistoryFilters>(req)) });
   }));
 

@@ -20,7 +20,7 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Undo2, Plus, Pencil, Search, RotateCcw } from 'lucide-react';
-import { usePermission } from '@/hooks/usePermission';
+import { useAnyPermission } from '@/hooks/usePermission';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useDebounce } from '@/hooks/useDebounce';
 import { DataPagination } from '@/components/ui/data-pagination';
@@ -62,7 +62,7 @@ export function AdjustmentsTab() {
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const canManage = usePermission('inventory.batches.damage');
+  const canManage = useAnyPermission(['inventory.batches.damage', 'inventory.batches.adjust']);
   const confirm = useConfirm();
 
   const fetchAdjustments = useCallback(async () => {

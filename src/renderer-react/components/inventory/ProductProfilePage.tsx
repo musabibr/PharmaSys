@@ -8,7 +8,7 @@ import type { Product, Batch, ProductMovements, AuditEntry } from '@/api/types';
 import { formatCurrency, formatCost, formatDate, formatQuantity, unitLabel, displayInvoiceId } from '@/lib/utils';
 import { actionLabel, actionBadgeVariant, summarizeFieldNames } from '@/lib/audit';
 import { AuditDetailDialog } from '@/components/admin/AuditDetailDialog';
-import { usePermission, useIsAdmin } from '@/hooks/usePermission';
+import { useAnyPermission, usePermission, useIsAdmin } from '@/hooks/usePermission';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { ProductForm } from './ProductForm';
 import { BatchForm } from './BatchForm';
@@ -136,7 +136,7 @@ export function ProductProfilePage() {
   const canManageProducts = usePermission('inventory.products.manage');
   const canDeleteProduct = usePermission('inventory.products.delete');
   const canManageBatches = usePermission('inventory.batches.manage');
-  const canReportDamage = usePermission('inventory.batches.damage');
+  const canReportDamage = useAnyPermission(['inventory.batches.damage', 'inventory.batches.adjust']);
 
   const [product, setProduct] = useState<Product | null>(null);
   const [loadingProduct, setLoadingProduct] = useState(true);

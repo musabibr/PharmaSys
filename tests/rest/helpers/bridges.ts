@@ -67,6 +67,12 @@ export async function openLanClient(services: ServiceContainer) {
   };
 }
 
+/** Not a question to the server, or needs a person at its screen. */
+export const OUTSIDE = [
+  'app.restart', 'auth.onSessionExpired', 'backup.restoreFromFile', 'backup.saveAs', 'device.getConfig',
+  'device.saveConfig', 'discovery.scan', 'notifyReady', 'onStartupRecurringGenerated', 'pdf.parsePython',
+];
+
 /** `namespace.method` for everything a bridge offers. */
 export function methodsOf(api: PharmaSysApi): string[] {
   return Object.entries(api).flatMap(([ns, group]) =>

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '@/stores/auth.store';
 import { useUiStore } from '@/stores/ui.store';
 import { useShiftStore } from '@/stores/shift.store';
-import { resolvePermissions, hasAnyPermission } from '@/lib/permissions';
+import { INVENTORY_PAGE, resolvePermissions, hasAnyPermission } from '@/lib/permissions';
 import type { PermissionKey } from '@/lib/permissions';
 import {
   Tooltip,
@@ -69,26 +69,23 @@ function useNavSections(): NavSection[] {
   const canCashFlow         = hasPerm('reports.cash_flow');
   const canProfitLoss       = hasPerm('reports.profit_loss');
   const canStockLedger      = hasPerm('inventory.stock_ledger');
+  const canDashboard        = hasPerm('reports.dashboard');
 
   return [
     {
       title: 'MAIN',
       items: [
-        { label: 'Dashboard', icon: LayoutDashboard, path: '/' },
+        { label: 'Dashboard', icon: LayoutDashboard, path: '/', visible: canDashboard },
         { label: 'Point of Sale', icon: ShoppingCart, path: '/pos', visible: canSales },
       ],
-      visible: () => true,
+      visible: () => canDashboard || canSales,
     },
     {
       title: 'INVENTORY',
       items: [
         { label: 'Inventory', icon: Package, path: '/inventory' },
       ],
-      visible: () => hasAnyPerm([
-        'inventory.products.view', 'inventory.batches.view',
-        'inventory.categories.view', 'inventory.valuation',
-        'inventory.expiry_alerts', 'inventory.low_stock',
-      ]),
+      visible: () => hasAnyPerm(INVENTORY_PAGE),
     },
     {
       title: 'FINANCE',
@@ -121,6 +118,11 @@ function useNavSections(): NavSection[] {
       visible: () => isAdmin,
     },
   ];
+}
+
+/** Where the user starts: the first page in the sidebar, if they have any. */
+export function useFirstPage(): string | undefined {
+  return useNavSections().filter((s) => s.visible()).flatMap((s) => s.items).find((item) => item.visible !== false)?.path;
 }
 
 // ─── Nav item ─────────────────────────────────────────────────────────────────
