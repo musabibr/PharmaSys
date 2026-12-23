@@ -608,7 +608,6 @@ export interface ShiftExpectedCash {
 }
 
 export interface AppInfo {
-  isDev: boolean;
   isFirstLaunch: boolean;
   version?: string;
   platform?: string;
@@ -1071,13 +1070,6 @@ export interface PharmaSysApi {
     onSessionExpired(callback: (data: { reason?: string }) => void): () => void;
   };
 
-  session: {
-    trackActivity(): Promise<void>;
-    extend(): Promise<void>;
-    onWarning(callback: (data: unknown) => void): () => void;
-    onExpired(callback: (data: unknown) => void): () => void;
-  };
-
   users: {
     getAll(): Promise<User[]>;
     getById(id: number): Promise<User>;
@@ -1132,7 +1124,7 @@ export interface PharmaSysApi {
   };
 
   cashDrops: {
-    create(amount: number, reason: string): Promise<{ success: boolean }>;
+    create(amount: number, reason: string): Promise<unknown>;
     getByShift(shiftId: number): Promise<unknown[]>;
   };
 
@@ -1174,7 +1166,6 @@ export interface PharmaSysApi {
     toggleActive(id: number): Promise<RecurringExpense>;
     preview(): Promise<{ items: GenerationPreviewItem[]; capped: boolean }>;
     generate(itemIds?: number[]): Promise<{ count: number }>;
-    restartTimer(): void;
   };
 
   shifts: {
@@ -1190,7 +1181,7 @@ export interface PharmaSysApi {
   };
 
   held: {
-    save(items: unknown[], customerNote?: string): Promise<{ success: boolean }>;
+    save(items: unknown[], customerNote?: string): Promise<HeldSale>;
     getAll(): Promise<HeldSale[]>;
     delete(id: number): Promise<{ success: boolean }>;
   };
@@ -1226,10 +1217,9 @@ export interface PharmaSysApi {
   backup: {
     create(): Promise<{ success: boolean; filename: string; path: string }>;
     list(): Promise<Array<{ filename: string; size: number; created_at: string }>>;
-    restore(filename: string): Promise<{ success: boolean }>;
+    restore(filename: string): Promise<{ success: boolean; restartRequired: boolean }>;
     saveAs(sourcePath: string): Promise<{ success: boolean; savedPath?: string }>;
     restoreFromFile(): Promise<{ success: boolean; restartRequired?: boolean; error?: string }>;
-    restartAutoBackupTimer(): void;
   };
 
   suppliers: {
@@ -1237,7 +1227,7 @@ export interface PharmaSysApi {
     getById(id: number): Promise<Supplier>;
     create(data: Partial<Supplier>): Promise<Supplier>;
     update(id: number, data: Partial<Supplier>): Promise<Supplier>;
-    delete(id: number): Promise<{ ok: boolean }>;
+    delete(id: number): Promise<{ success: boolean }>;
   };
 
   purchases: {
@@ -1258,7 +1248,7 @@ export interface PharmaSysApi {
       alert_days_before?: number;
       total_amount?: number;
     }): Promise<Purchase>;
-    delete(id: number, force?: boolean): Promise<{ ok: boolean }>;
+    delete(id: number, force?: boolean): Promise<{ success: boolean }>;
     addItems(purchaseId: number, data: { items: CreatePurchaseItemInput[] }): Promise<Purchase>;
     unmarkPaymentPaid(paymentId: number): Promise<PurchasePayment>;
     markPaymentPaid(paymentId: number, paymentMethod: ExpensePaymentMethod, referenceNumber?: string, paidAmount?: number, adjustmentStrategy?: PaymentAdjustmentStrategy): Promise<PurchasePayment>;
@@ -1270,12 +1260,12 @@ export interface PharmaSysApi {
     getUpcomingSummary(): Promise<{ count: number; total: number }>;
     getPendingItems(purchaseId: number): Promise<PurchasePendingItem[]>;
     completePendingItem(pendingItemId: number, itemData: CreatePurchaseItemInput): Promise<Purchase>;
-    deletePendingItem(pendingItemId: number): Promise<{ ok: boolean }>;
+    deletePendingItem(pendingItemId: number): Promise<{ success: boolean }>;
     updatePendingItem(pendingItemId: number, rawData: string, notes?: string | null): Promise<PurchasePendingItem>;
     updatePayment(paymentId: number, data: { amount?: number; due_date?: string; payment_method?: string; reference_number?: string | null }): Promise<PurchasePayment>;
-    deletePayment(paymentId: number): Promise<{ ok: boolean }>;
+    deletePayment(paymentId: number): Promise<{ success: boolean }>;
     updateItem(itemId: number, data: { quantity_received?: number; cost_per_parent?: number; selling_price_parent?: number }): Promise<PurchaseItem>;
-    deleteItem(itemId: number): Promise<{ ok: boolean }>;
+    deleteItem(itemId: number): Promise<{ success: boolean }>;
     merge(targetId: number, sourceIds: number[]): Promise<Purchase>;
     getAllPendingItems(filters?: { search?: string; supplier_id?: number; page?: number; limit?: number }): Promise<PaginatedResult<EnrichedPendingItem>>;
     getProductsBySupplier(supplierId: number, filters?: SupplierProductFilters): Promise<PaginatedResult<SupplierProductRecord>>;

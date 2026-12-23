@@ -14,7 +14,7 @@ export class CycleCountRepository {
        FROM cycle_counts c
        LEFT JOIN users u1 ON c.created_by = u1.id
        LEFT JOIN users u2 ON c.assigned_to = u2.id
-       ORDER BY c.created_at DESC`
+       ORDER BY c.created_at DESC, c.id DESC`
     );
   }
 

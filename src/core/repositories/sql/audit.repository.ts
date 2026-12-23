@@ -90,7 +90,7 @@ export class AuditRepository implements IAuditRepository {
        FROM audit_logs al
        LEFT JOIN users u ON al.user_id = u.id
        ${where}
-       ORDER BY al.created_at DESC
+       ORDER BY al.created_at DESC, al.id DESC
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );
@@ -135,7 +135,7 @@ export class AuditRepository implements IAuditRepository {
           OR (al.table_name = 'batches' AND al.record_id IN (
                 SELECT id FROM batches WHERE product_id = ?
               ))
-       ORDER BY al.created_at DESC
+       ORDER BY al.created_at DESC, al.id DESC
        LIMIT ?`,
       [productId, productId, cap]
     );
@@ -145,7 +145,7 @@ export class AuditRepository implements IAuditRepository {
     const log = await this.base.getOne<{ old_values: string }>(
       `SELECT old_values FROM audit_logs 
        WHERE table_name = 'batches' AND action = 'DELETE_BATCH' AND record_id = ?
-       ORDER BY created_at DESC LIMIT 1`,
+       ORDER BY created_at DESC, id DESC LIMIT 1`,
       [batchId]
     );
     if (!log || !log.old_values) return undefined;

@@ -94,7 +94,7 @@ describe('DELETE /api/v1/held-sales/:id', () => {
       .delete(`/api/v1/held-sales/${deleteTargetId}`)
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
   });
 
   it('rejects without token', async () => {

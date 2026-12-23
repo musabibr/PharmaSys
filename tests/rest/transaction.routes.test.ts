@@ -236,11 +236,10 @@ describe('POST /api/v1/transactions/:id/void', () => {
       .send({ reason: 'Test void' })
       .expect(200);
 
-    expect(res.body.data).toHaveProperty('id');
-    // voidTransaction returns the original transaction (now marked as voided)
-    // or a new void-type transaction — check for either
-    expect(res.body.data).toHaveProperty('transaction_type');
-    expect(res.body.data.id).toBe(voidTargetId);
+    // The same answer as in the server's own window.
+    expect(res.body.data).toEqual({ success: true, restored_items: 1 });
+    const txn = await authRequest(ctx.app, ctx.tokens.admin).get(`/api/v1/transactions/${voidTargetId}`).expect(200);
+    expect(txn.body.data.is_voided).toBe(1);
   });
 
   it('rejects voiding already-voided transaction', async () => {

@@ -61,7 +61,7 @@ export class ShiftRepository implements IShiftRepository {
          COALESCE((SELECT SUM(amount) FROM expenses WHERE shift_id = s.id AND is_revoked = 0 AND id NOT IN (SELECT expense_id FROM purchase_payments WHERE expense_id IS NOT NULL)), 0) as total_expenses
        FROM shifts s JOIN users u ON s.user_id = u.id
        ${where}
-       ORDER BY s.opened_at DESC
+       ORDER BY s.opened_at DESC, s.id DESC
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );
@@ -193,7 +193,7 @@ export class ShiftRepository implements IShiftRepository {
     const transactions = await this.base.getAll<Transaction>(
       `SELECT t.*, u.username FROM transactions t
        JOIN users u ON t.user_id = u.id
-       WHERE t.shift_id = ? ORDER BY t.created_at DESC`,
+       WHERE t.shift_id = ? ORDER BY t.created_at DESC, t.id DESC`,
       [shiftId]
     );
     const expenses = await this.base.getAll<Expense>(
@@ -212,7 +212,7 @@ export class ShiftRepository implements IShiftRepository {
     const cashExchanges = await this.base.getAll<CashExchange>(
       `SELECT ce.*, u.username FROM cash_exchanges ce
        JOIN users u ON ce.user_id = u.id
-       WHERE ce.shift_id = ? ORDER BY ce.created_at DESC`,
+       WHERE ce.shift_id = ? ORDER BY ce.created_at DESC, ce.id DESC`,
       [shiftId]
     );
 
@@ -242,7 +242,7 @@ export class ShiftRepository implements IShiftRepository {
    */
   async getLastNShiftIds(userId: number, n: number): Promise<number[]> {
     const rows = await this.base.getAll<{ id: number }>(
-      `SELECT id FROM shifts WHERE user_id = ? ORDER BY opened_at DESC LIMIT ?`,
+      `SELECT id FROM shifts WHERE user_id = ? ORDER BY opened_at DESC, id DESC LIMIT ?`,
       [userId, n]
     );
     return rows.map(r => r.id);
@@ -264,7 +264,7 @@ export class ShiftRepository implements IShiftRepository {
     const row = await this.base.getOne<{ actual_cash: number }>(
       `SELECT actual_cash FROM shifts
        WHERE status = 'closed' AND actual_cash IS NOT NULL
-       ORDER BY closed_at DESC LIMIT 1`
+       ORDER BY closed_at DESC, id DESC LIMIT 1`
     );
     return row?.actual_cash ?? 0;
   }

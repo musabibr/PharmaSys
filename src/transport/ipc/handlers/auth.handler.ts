@@ -1,5 +1,6 @@
 import type { IpcRouter }        from '../ipc-router';
 import type { ServiceContainer } from '../../../core/services/index';
+import { appInfo }               from '../../app-info';
 
 export function registerAuthHandlers(
   router: IpcRouter,
@@ -23,24 +24,6 @@ export function registerAuthHandlers(
   router.handle('auth:getCurrentUser', async (user) => {
     if (!user) return { success: false, user: null };
     return { success: true, user };
-  }, { requireAuth: false });
-
-  // Session keep-alive — throttled to once per 60 s per user to prevent frontend spam
-  const _activityTimestamps = new Map<number, number>();
-  const ACTIVITY_INTERVAL_MS = 60_000;
-  router.handle('session:activity', async (user) => {
-    if (!user) return { success: true };
-    const now = Date.now();
-    const last = _activityTimestamps.get(user.id) ?? 0;
-    if (now - last >= ACTIVITY_INTERVAL_MS) {
-      _activityTimestamps.set(user.id, now);
-    }
-    return { success: true };
-  }, { requireAuth: false });
-
-  // Session extend
-  router.handle('session:extend', async (_user) => {
-    return { success: true };
   }, { requireAuth: false });
 
   // Change own password (must be logged in)
@@ -85,13 +68,7 @@ export function registerAuthHandlers(
     return { success: true };
   });
 
-  // App info (version, isDev, isFirstLaunch)
   router.handle('app:info', async (_user) => {
-    const pkg = require('../../../../package.json');
-    return {
-      version: pkg.version ?? '1.0.0',
-      isDev: process.argv.includes('--dev') || !require('electron').app.isPackaged,
-      isFirstLaunch: await services.auth.isFirstLaunch(),
-    };
+    return await appInfo(services);
   }, { requireAuth: false });
 }

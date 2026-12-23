@@ -121,7 +121,7 @@ export class ExpenseRepository implements IExpenseRepository {
        LEFT JOIN expense_categories ec ON e.category_id = ec.id
        LEFT JOIN users u ON e.user_id = u.id
        ${where}
-       ORDER BY e.created_at DESC
+       ORDER BY e.created_at DESC, e.id DESC
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );
@@ -182,7 +182,7 @@ export class ExpenseRepository implements IExpenseRepository {
       `SELECT cd.*, u.username FROM cash_drops cd
        JOIN users u ON cd.user_id = u.id
        WHERE cd.shift_id = ?
-       ORDER BY cd.created_at DESC`,
+       ORDER BY cd.created_at DESC, cd.id DESC`,
       [shiftId]
     );
   }

@@ -192,7 +192,7 @@ describe('DELETE /api/v1/expenses/:id', () => {
       .send({ reason: 'Entered twice' })
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
   });
 
   it('rejects cashier', async () => {

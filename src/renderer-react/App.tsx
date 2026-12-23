@@ -132,27 +132,6 @@ export function App() {
     }
   }, [i18n]);
 
-  // Session activity tracker
-  useEffect(() => {
-    if (!isAuthenticated || !window.api?.session) return;
-
-    let lastTrack = 0;
-    const track = () => {
-      const now = Date.now();
-      if (now - lastTrack > 60_000) {
-        lastTrack = now;
-        window.api.session.trackActivity().catch(() => {});
-      }
-    };
-
-    window.addEventListener('mousemove', track);
-    window.addEventListener('keydown', track);
-    return () => {
-      window.removeEventListener('mousemove', track);
-      window.removeEventListener('keydown', track);
-    };
-  }, [isAuthenticated]);
-
   // Session expiry listener
   useEffect(() => {
     if (!window.api?.auth?.onSessionExpired) return;

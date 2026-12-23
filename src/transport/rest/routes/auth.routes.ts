@@ -18,7 +18,7 @@ export function authRoutes(services: ServiceContainer): Router {
   router.post('/logout', requireAuth, (req, res) => {
     const token = req.headers.authorization?.slice(7) ?? req.headers['x-session-token'] as string;
     destroySession(token);
-    res.json({ data: { ok: true } });
+    res.json({ data: { success: true } });
   });
 
   // GET /api/v1/auth/me
@@ -34,7 +34,7 @@ export function authRoutes(services: ServiceContainer): Router {
     const currentToken = (req.headers.authorization?.slice(7) ?? req.headers['x-session-token']) as string;
     await services.auth.changePassword(userId, currentPassword, newPassword);
     destroySessionsByUserId(userId, currentToken);
-    res.json({ data: { ok: true } });
+    res.json({ data: { success: true } });
   }));
 
   // POST /api/v1/auth/admin-reset-password
@@ -43,7 +43,7 @@ export function authRoutes(services: ServiceContainer): Router {
     await services.auth.adminResetPassword(targetUserId, newPassword, req.user!.id, mustChange ?? true);
     // Invalidate the target user's sessions
     destroySessionsByUserId(Number(targetUserId));
-    res.json({ data: { ok: true } });
+    res.json({ data: { success: true } });
   }));
 
   // GET /api/v1/auth/security-question?username=...
@@ -56,20 +56,20 @@ export function authRoutes(services: ServiceContainer): Router {
   router.post('/reset-password', handle(async (req, res) => {
     const { username, answer, newPassword } = req.body;
     await services.auth.resetPasswordWithSecurityAnswer(username, answer, newPassword);
-    res.json({ data: { ok: true } });
+    res.json({ data: { success: true } });
   }));
 
   // POST /api/v1/auth/security-question/set
   router.post('/security-question/set', requireAuth, handle(async (req, res) => {
     const { question, answer } = req.body;
     await services.auth.setSecurityQuestion(req.user!.id, question, answer);
-    res.json({ data: { ok: true } });
+    res.json({ data: { success: true } });
   }));
 
   // POST /api/v1/auth/unlock/:userId
   router.post('/unlock/:userId', requireAdmin, handle(async (req, res) => {
     await services.auth.unlockAccount(Number(req.params.userId), req.user!.id);
-    res.json({ data: { ok: true } });
+    res.json({ data: { success: true } });
   }));
 
   return router;

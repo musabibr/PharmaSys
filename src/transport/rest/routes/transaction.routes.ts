@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import type { ServiceContainer } from '../../../core/services/index';
-import type { ProductSaleFilters } from '../../../core/types/models';
+import type { ProductSaleFilters, TransactionFilters } from '../../../core/types/models';
 import { requireAuth, requireMicroPerm, requireAnyMicroPerm } from '../../middleware/auth.middleware';
-import { handle }          from '../../middleware/route-helpers';
+import { filtersFrom, handle } from '../../middleware/route-helpers';
 import { resolvePermissions, hasPermission } from '../../../core/common/permissions';
 import { PermissionError } from '../../../core/types/errors';
 
@@ -14,11 +14,16 @@ export function transactionRoutes(services: ServiceContainer): Router {
     const user = req.user!;
     const perms = resolvePermissions(user);
     const canViewAll = hasPermission(user.role, perms, 'finance.transactions.view');
-    const filters: any = { ...(req.query as any) };
+    const filters = filtersFrom<TransactionFilters>(req);
     if (!canViewAll) {
       filters.user_id = user.id;
     }
     res.json({ data: await services.transaction.getAll(filters) });
+  }));
+
+  // Before /:id, which would take "by-product" for an id.
+  router.get('/by-product', requireAuth, handle(async (req, res) => {
+    res.json({ data: await services.transaction.getSalesByProduct(filtersFrom<ProductSaleFilters>(req)) });
   }));
 
   router.get('/:id', requireAnyMicroPerm(['finance.transactions.view', 'finance.transactions.view_own']), handle(async (req, res) => {
@@ -58,22 +63,8 @@ export function transactionRoutes(services: ServiceContainer): Router {
   }));
 
   router.post('/:id/void', requireMicroPerm('finance.transactions.void'), handle(async (req, res) => {
-    res.json({ data: await services.transaction.voidTransaction(Number(req.params.id), req.body.reason, req.user!.id, req.body.force, req.user!.role) });
-  }));
-
-  router.get('/by-product', requireAuth, handle(async (req, res) => {
-    const rawIds = req.query.product_ids ? String(req.query.product_ids) : undefined;
-    const filters: ProductSaleFilters = {
-      product_ids:      rawIds ? rawIds.split(',').map(Number).filter(Boolean) : undefined,
-      batch_id:         req.query.batch_id          ? Number(req.query.batch_id)        : undefined,
-      user_id:          req.query.user_id            ? Number(req.query.user_id)         : undefined,
-      start_date:       req.query.start_date         ? String(req.query.start_date)     : undefined,
-      end_date:         req.query.end_date           ? String(req.query.end_date)       : undefined,
-      transaction_type: req.query.transaction_type  as 'sale' | 'return' | undefined,
-      page:             req.query.page               ? Number(req.query.page)           : undefined,
-      limit:            req.query.limit              ? Number(req.query.limit)          : undefined,
-    };
-    res.json({ data: await services.transaction.getSalesByProduct(filters) });
+    const txn = await services.transaction.voidTransaction(Number(req.params.id), req.body.reason, req.user!.id, req.body.force, req.user!.role);
+    res.json({ data: { success: true, restored_items: txn.items?.length ?? 0 } });
   }));
 
   return router;

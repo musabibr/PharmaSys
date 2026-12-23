@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import type { ServiceContainer } from '../../../core/services/index';
+import type { ShiftFilters } from '../../../core/types/models';
 import { requireAuth, requireAdmin, requireMicroPerm, requireAnyMicroPerm } from '../../middleware/auth.middleware';
-import { handle }                        from '../../middleware/route-helpers';
+import { filtersFrom, handle } from '../../middleware/route-helpers';
 import { resolvePermissions, hasPermission } from '../../../core/common/permissions';
 import { PermissionError } from '../../../core/types/errors';
 
@@ -21,7 +22,7 @@ export function shiftRoutes(services: ServiceContainer): Router {
     const user = req.user!;
     const perms = resolvePermissions(user);
     const canViewAll = hasPermission(user.role, perms, 'finance.shifts.view');
-    const filters: any = { ...(req.query as any) };
+    const filters = filtersFrom<ShiftFilters>(req);
     if (!canViewAll) {
       filters.user_id = user.id;
     }
@@ -65,13 +66,15 @@ export function shiftRoutes(services: ServiceContainer): Router {
 
   router.post('/:id/close', requireAnyMicroPerm(['finance.shifts.close', 'pos.sales']), handle(async (req, res) => {
     const { actualCash, notes } = req.body;
-    res.json({ data: await services.shift.close(Number(req.params.id), actualCash, notes ?? null, req.user!.id, req.user!.role) });
+    const shift = await services.shift.close(Number(req.params.id), actualCash, notes ?? null, req.user!.id, req.user!.role);
+    res.json({ data: { success: true, ...shift } });
   }));
 
   // Admin-only: force-close any user's shift
   router.post('/:id/force-close', requireAdmin, handle(async (req, res) => {
     const { actualCash, notes } = req.body;
-    res.json({ data: await services.shift.forceClose(Number(req.params.id), actualCash, notes ?? null, req.user!.id) });
+    const shift = await services.shift.forceClose(Number(req.params.id), actualCash, notes ?? null, req.user!.id);
+    res.json({ data: { success: true, ...shift } });
   }));
 
   return router;

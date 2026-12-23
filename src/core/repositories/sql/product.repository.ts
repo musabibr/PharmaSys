@@ -78,7 +78,7 @@ export class ProductRepository implements IProductRepository {
        FROM products p
        LEFT JOIN categories c ON p.category_id = c.id
        ${where}
-       ORDER BY ${sortCol} ${sortDir}
+       ORDER BY ${sortCol} ${sortDir}, p.id ${sortDir}
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );

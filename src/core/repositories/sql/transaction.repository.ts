@@ -57,7 +57,7 @@ export class TransactionRepository implements ITransactionRepository {
          GROUP BY parent_transaction_id
        ) ret ON ret.parent_transaction_id = t.id
        ${where}
-       ORDER BY t.created_at DESC
+       ORDER BY t.created_at DESC, t.id DESC
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );
@@ -105,7 +105,7 @@ export class TransactionRepository implements ITransactionRepository {
        FROM transactions t
        JOIN users u ON t.user_id = u.id
        WHERE t.parent_transaction_id = ? AND t.transaction_type = 'return' AND t.is_voided = 0
-       ORDER BY t.created_at ASC`,
+       ORDER BY t.created_at ASC, t.id ASC`,
       [parentId]
     );
   }
@@ -166,7 +166,7 @@ export class TransactionRepository implements ITransactionRepository {
        JOIN products     p ON ti.product_id = p.id
        LEFT JOIN batches b ON ti.batch_id = b.id
        ${where}
-       ORDER BY t.created_at DESC
+       ORDER BY t.created_at DESC, t.id DESC
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );

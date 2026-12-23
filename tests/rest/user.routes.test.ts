@@ -178,7 +178,7 @@ describe('POST /api/v1/users/:id/reset-password', () => {
       .send({ newPassword: 'reset789' })
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
 
     // Reset back
     await authRequest(ctx.app, ctx.tokens.admin)
@@ -203,7 +203,7 @@ describe('POST /api/v1/users/:id/unlock', () => {
       .post(`/api/v1/users/${ctx.users.cashier.id}/unlock`)
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
   });
 
   it('rejects non-admin', async () => {

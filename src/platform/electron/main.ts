@@ -199,6 +199,7 @@ const getCurrentUser = (): UserPublic | null => currentUser;
 const setCurrentUser = (u: UserPublic | null): void => { currentUser = u; };
 
 let baseRepo: BaseRepository | null = null;
+let bus: EventBus | null = null;
 let pendingRecovery: Recovery | null = null;
 let correctionError: string | null = null;
 
@@ -224,7 +225,7 @@ async function initDatabase(): Promise<ServiceContainer> {
     console.warn('[Startup] Backup migration warning:', (err as Error).message);
   }
 
-  const bus = new EventBus();
+  bus = new EventBus();
   const svc = new ServiceContainer(repos, bus, dataPath);
 
   return svc;
@@ -563,7 +564,6 @@ async function bootMainApp(): Promise<void> {
     }, Math.min(Math.max(wait, 60_000), 2 ** 31 - 1)); // not while the app is starting, and no more than a timer can count
   }
   void scheduleAutoBackup();
-  ipcMain.on('autoBackupTimerRestart', () => { void scheduleAutoBackup(); });
 
   // ── Recurring expense timer ────────────────────────────────────────
   let recurringExpenseTimer: ReturnType<typeof setTimeout> | null = null;
@@ -588,7 +588,13 @@ async function bootMainApp(): Promise<void> {
     console.log(`[RecurringExpenses] Next generation at ${target.toLocaleString()}`);
   }
   startRecurringExpenseTimer();
-  ipcMain.on('recurringExpenseTimerRestart', () => { startRecurringExpenseTimer(); });
+
+  // Both follow their settings at once, also when a LAN client changes them.
+  bus!.on('entity:mutated', ({ action, newValues }) => {
+    if (action !== 'UPDATE_SETTING') return;
+    if (newValues?.key === 'auto_backup_hours') void scheduleAutoBackup();
+    if (String(newValues?.key).startsWith('recurring_generation_')) void startRecurringExpenseTimer();
+  });
 
   createWindow();
 

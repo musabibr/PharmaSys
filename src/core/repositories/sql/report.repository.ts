@@ -280,7 +280,7 @@ export class ReportRepository implements IReportRepository {
       `SELECT payment_method, COALESCE(SUM(total_amount), 0) as total, COUNT(*) as count
        FROM transactions
        WHERE DATE(created_at) BETWEEN ? AND ? AND is_voided = 0 AND transaction_type = 'sale'
-       GROUP BY payment_method ORDER BY total DESC`,
+       GROUP BY payment_method ORDER BY total DESC, payment_method`,
       [startDate, endDate]
     );
 
@@ -344,7 +344,7 @@ export class ReportRepository implements IReportRepository {
        FROM expenses e JOIN expense_categories ec ON e.category_id = ec.id
        WHERE e.expense_date BETWEEN ? AND ?
          AND ${COUNTED_EXPENSE_SQL}
-       GROUP BY e.category_id ORDER BY total DESC`,
+       GROUP BY e.category_id ORDER BY total DESC, e.category_id`,
       [startDate, endDate]
     );
 
@@ -360,7 +360,7 @@ export class ReportRepository implements IReportRepository {
        JOIN products p ON ti.product_id = p.id
        JOIN transactions t ON ti.transaction_id = t.id
        WHERE DATE(t.created_at) BETWEEN ? AND ? AND t.is_voided = 0
-       GROUP BY ti.product_id ORDER BY revenue DESC LIMIT 20`,
+       GROUP BY ti.product_id ORDER BY revenue DESC, ti.product_id LIMIT 20`,
       [startDate, endDate]
     );
 
@@ -408,7 +408,7 @@ export class ReportRepository implements IReportRepository {
              AND COALESCE(SUM(b.quantity_base), 0) / (COALESCE(v.sold_base_30d, 0) * 1.0 / ${daysStockedSql}) <= 14)
       ORDER BY CASE WHEN (COALESCE(v.sold_base_30d, 0) * 1.0 / ${daysStockedSql}) > 0
                     THEN COALESCE(SUM(b.quantity_base), 0) / (COALESCE(v.sold_base_30d, 0) * 1.0 / ${daysStockedSql})
-                    ELSE 9999 END ASC
+                    ELSE 9999 END ASC, p.name, p.id
     `);
   }
 
@@ -442,7 +442,7 @@ export class ReportRepository implements IReportRepository {
       GROUP BY p.id
       HAVING COALESCE(SUM(b.quantity_base), 0) > 0
          AND (ls.last_sold IS NULL OR ls.last_sold < ?)
-      ORDER BY stock_value DESC
+      ORDER BY stock_value DESC, p.id
     `, [cutoff]);
   }
 
@@ -491,7 +491,7 @@ export class ReportRepository implements IReportRepository {
       ${where}
       GROUP BY p.id
       HAVING total_stock_base > 0
-      ORDER BY cost_value DESC
+      ORDER BY cost_value DESC, p.id
       LIMIT ? OFFSET ?
     `, [...params, limit, offset]);
 
@@ -764,7 +764,7 @@ export class ReportRepository implements IReportRepository {
       LEFT JOIN AdjustmentsTotals adt ON p.id = adt.product_id
       LEFT JOIN ActualTotals act ON p.id = act.product_id
       WHERE variance != 0
-      ORDER BY ABS(variance) DESC
+      ORDER BY ABS(variance) DESC, p.id
     `);
   }
 }

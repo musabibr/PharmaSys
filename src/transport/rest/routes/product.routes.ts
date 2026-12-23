@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import type { ServiceContainer } from '../../../core/services/index';
+import type { ProductFilters } from '../../../core/types/models';
 import { requireAuth, requireMicroPerm } from '../../middleware/auth.middleware';
-import { handle }                        from '../../middleware/route-helpers';
+import { filtersFrom, handle } from '../../middleware/route-helpers';
 
 export function productRoutes(services: ServiceContainer): Router {
   const router = Router();
@@ -12,15 +13,7 @@ export function productRoutes(services: ServiceContainer): Router {
   }));
 
   router.get('/list', requireAuth, handle(async (req, res) => {
-    const filters = {
-      search: req.query.search as string | undefined,
-      category_id: req.query.category_id ? Number(req.query.category_id) : undefined,
-      sort_by: req.query.sort_by as 'name' | 'created_at' | undefined,
-      sort_dir: req.query.sort_dir as 'asc' | 'desc' | undefined,
-      page: req.query.page ? Number(req.query.page) : undefined,
-      limit: req.query.limit ? Number(req.query.limit) : undefined,
-    };
-    res.json({ data: await services.product.getList(filters) });
+    res.json({ data: await services.product.getList(filtersFrom<ProductFilters>(req)) });
   }));
 
   router.get('/search', requireAuth, handle(async (req, res) => {
@@ -46,7 +39,7 @@ export function productRoutes(services: ServiceContainer): Router {
 
   router.delete('/:id', requireMicroPerm('inventory.products.delete'), handle(async (req, res) => {
     await services.product.delete(Number(req.params.id), req.user!.id);
-    res.json({ data: { ok: true } });
+    res.json({ data: { success: true } });
   }));
 
   router.post('/bulk', requireMicroPerm('inventory.products.bulk_import'), handle(async (req, res) => {

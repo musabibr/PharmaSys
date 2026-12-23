@@ -71,7 +71,7 @@ export class PurchaseRepository implements IPurchaseRepository {
        LEFT JOIN suppliers s ON p.supplier_id = s.id
        JOIN users u ON p.user_id = u.id
        ${where}
-       ORDER BY p.created_at DESC
+       ORDER BY p.created_at DESC, p.id DESC
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );
@@ -524,7 +524,7 @@ export class PurchaseRepository implements IPurchaseRepository {
        LEFT JOIN suppliers s ON pu.supplier_id = s.id
        WHERE pp.is_paid = 0
          AND pp.due_date < ${TODAY_SQL}
-       ORDER BY pp.due_date ASC`
+       ORDER BY pp.due_date ASC, pp.id ASC`
     );
   }
 
@@ -555,7 +555,7 @@ export class PurchaseRepository implements IPurchaseRepository {
        WHERE pp.is_paid = 0
          AND pp.due_date >= ${TODAY_SQL}
          AND JULIANDAY(pp.due_date) - JULIANDAY(${TODAY_SQL}) <= pu.alert_days_before
-       ORDER BY pp.due_date ASC`
+       ORDER BY pp.due_date ASC, pp.id ASC`
     );
   }
 
@@ -663,7 +663,7 @@ export class PurchaseRepository implements IPurchaseRepository {
        JOIN purchases p ON ppi.purchase_id = p.id
        LEFT JOIN suppliers s ON p.supplier_id = s.id
        ${where}
-       ORDER BY ppi.created_at DESC
+       ORDER BY ppi.created_at DESC, ppi.id DESC
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );
@@ -900,7 +900,7 @@ export class PurchaseRepository implements IPurchaseRepository {
       LEFT JOIN batch_min_expiry bme ON bme.product_id = p.id
       LEFT JOIN fifo_sell fs ON fs.product_id = p.id
       ${where}
-      ORDER BY ${orderBy}
+      ORDER BY ${orderBy}, p.id
       LIMIT ? OFFSET ?`;
 
     const data = await this.base.getAll<SupplierProductRecord>(
@@ -978,7 +978,7 @@ export class PurchaseRepository implements IPurchaseRepository {
       JOIN suppliers s ON s.id = sa.supplier_id
       LEFT JOIN last_cost lc ON lc.supplier_id = sa.supplier_id
       LEFT JOIN prev_cost pc ON pc.supplier_id = sa.supplier_id
-      ORDER BY sa.last_purchase_date DESC
+      ORDER BY sa.last_purchase_date DESC, sa.supplier_id
       LIMIT ? OFFSET ?`;
 
     const data = await this.base.getAll<ProductSupplierRecord>(

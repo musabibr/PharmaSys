@@ -213,6 +213,8 @@ export function SettingsPage() {
   const [restoringBackup, setRestoringBackup] = useState<string | null>(null);
   const [restoringFromFile, setRestoringFromFile] = useState(false);
   const [backupInterval, setBackupInterval] = useState('2');
+  // Backups are files on the server: a LAN client can't pick or copy one.
+  const [isLanClient, setIsLanClient] = useState(false);
   const [savingBackupInterval, setSavingBackupInterval] = useState(false);
 
   // ── Recurring Expense Generation ─────────────────────────────────────────
@@ -297,6 +299,10 @@ export function SettingsPage() {
 
   useEffect(() => {
     let cancelled = false;
+
+    api.device.getConfig()
+      .then((device) => { if (!cancelled) setIsLanClient(device.mode === 'client'); })
+      .catch(() => { /* not known: offer everything, the server refuses what it can't do */ });
 
     (async () => {
       await fetchSettings();
@@ -501,6 +507,7 @@ export function SettingsPage() {
       if (result?.success) {
         toast.success(`${t('Backup created')}: ${result.filename}`);
         await fetchBackups();
+        if (isLanClient) return;
         // Prompt user to save to a custom location
         try {
           const saveResult = await api.backup.saveAs(result.path);
@@ -568,7 +575,6 @@ export function SettingsPage() {
     setSavingBackupInterval(true);
     try {
       await api.settings.set('auto_backup_hours', backupInterval);
-      api.backup.restartAutoBackupTimer();
       toast.success(t('Backup interval saved'));
       await loadSettings();
     } catch (err) {
@@ -583,7 +589,6 @@ export function SettingsPage() {
     try {
       await api.settings.set('recurring_generation_mode', generationMode);
       await api.settings.set('recurring_generation_hour', generationHour);
-      api.recurringExpenses.restartTimer();
       toast.success(t('Generation settings saved'));
       await loadSettings();
     } catch (err) {
@@ -1099,19 +1104,21 @@ export function SettingsPage() {
                   {t('Create Backup')}
                 </Button>
 
-                <Button
-                  variant="outline"
-                  onClick={handleRestoreFromFile}
-                  disabled={restoringFromFile}
-                  className="gap-1.5"
-                >
-                  {restoringFromFile ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Upload className="h-4 w-4" />
-                  )}
-                  {t('Restore from File')}
-                </Button>
+                {!isLanClient && (
+                  <Button
+                    variant="outline"
+                    onClick={handleRestoreFromFile}
+                    disabled={restoringFromFile}
+                    className="gap-1.5"
+                  >
+                    {restoringFromFile ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Upload className="h-4 w-4" />
+                    )}
+                    {t('Restore from File')}
+                  </Button>
+                )}
 
                 <Button
                   variant="outline"

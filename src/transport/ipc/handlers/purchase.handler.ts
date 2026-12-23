@@ -30,7 +30,7 @@ export function registerPurchaseHandlers(router: IpcRouter, services: ServiceCon
 
   router.handle('suppliers:delete', async (user, id: number) => {
     await services.purchase.deleteSupplier(id, user!.id);
-    return { ok: true };
+    return { success: true };
   }, { adminOnly: true });
 
   // ─── Purchases ─────────────────────────────────────────────────────────────
@@ -72,7 +72,7 @@ export function registerPurchaseHandlers(router: IpcRouter, services: ServiceCon
 
   router.handle('purchases:delete', async (user, id: number, force?: boolean) => {
     await services.purchase.deletePurchase(id, user!.id, force && user!.role === 'admin');
-    return { ok: true };
+    return { success: true };
   }, { permission: 'purchases.delete' });
 
   router.handle('purchases:addItems', async (user, purchaseId: number, data: { items: CreatePurchaseItemInput[] }) => {
@@ -125,7 +125,7 @@ export function registerPurchaseHandlers(router: IpcRouter, services: ServiceCon
 
   router.handle('purchases:deletePayment', async (user, paymentId: number) => {
     await services.purchase.deletePayment(paymentId, user!.id);
-    return { ok: true };
+    return { success: true };
   }, { permission: 'purchases.edit' });
 
   // ─── Item Editing ──────────────────────────────────────────────────────────
@@ -139,7 +139,7 @@ export function registerPurchaseHandlers(router: IpcRouter, services: ServiceCon
 
   router.handle('purchases:deleteItem', async (user, itemId: number) => {
     await services.purchase.deletePurchaseItem(itemId, user!.id);
-    return { ok: true };
+    return { success: true };
   }, { permission: 'purchases.edit' });
 
   // ─── Pending Items ──────────────────────────────────────────────────────────
@@ -154,7 +154,7 @@ export function registerPurchaseHandlers(router: IpcRouter, services: ServiceCon
 
   router.handle('purchases:deletePendingItem', async (user, pendingItemId: number) => {
     await services.purchase.deletePendingItem(pendingItemId, user!.id);
-    return { ok: true };
+    return { success: true };
   }, { permission: 'purchases.manage' });
 
   router.handle('purchases:updatePendingItem', async (user, pendingItemId: number, rawData: string, notes?: string | null) => {

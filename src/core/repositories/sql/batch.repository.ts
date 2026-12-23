@@ -141,7 +141,7 @@ export class BatchRepository implements IBatchRepository {
        FROM batches b
        JOIN products p ON b.product_id = p.id
        ${where}
-       ORDER BY b.expiry_date, p.name
+       ORDER BY b.expiry_date, p.name, b.id
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );
@@ -240,7 +240,7 @@ export class BatchRepository implements IBatchRepository {
          AND b.quantity_base > 0
          AND b.expiry_date >= ${TODAY_SQL}
          AND b.expiry_date <= date('now', 'localtime', ?)
-       ORDER BY b.expiry_date, p.name`,
+       ORDER BY b.expiry_date, p.name, b.id`,
       [`+${days} days`]
     );
   }
@@ -251,7 +251,7 @@ export class BatchRepository implements IBatchRepository {
        FROM batches b
        JOIN products p ON b.product_id = p.id
        WHERE b.expiry_date < ${TODAY_SQL} AND b.status IN ('active', 'quarantine') AND b.quantity_base > 0
-       ORDER BY b.expiry_date, p.name`
+       ORDER BY b.expiry_date, p.name, b.id`
     );
   }
 
@@ -319,7 +319,7 @@ export class BatchRepository implements IBatchRepository {
        LEFT JOIN batches b ON ia.batch_id = b.id
        LEFT JOIN users u ON ia.user_id = u.id
        ${where}
-       ORDER BY ia.created_at DESC
+       ORDER BY ia.created_at DESC, ia.id DESC
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );
@@ -345,7 +345,7 @@ export class BatchRepository implements IBatchRepository {
       `SELECT id, batch_number, quantity_base, expiry_date FROM batches
        WHERE product_id = ? AND status = 'active' AND quantity_base > 0
          AND expiry_date >= ${TODAY_SQL}
-       ORDER BY expiry_date`,
+       ORDER BY expiry_date, id`,
       [productId]
     );
   }

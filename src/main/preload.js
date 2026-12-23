@@ -60,34 +60,6 @@ contextBridge.exposeInMainWorld('api', {
     },
 
     // ════════════════════════════════════════
-    //  SESSION MANAGEMENT
-    // ════════════════════════════════════════
-
-    session: {
-        // Track user activity to reset idle timeout
-        trackActivity: () =>
-            invoke('session:activity'),
-
-        // Manually extend session (called from warning dialog)
-        extend: () =>
-            invoke('session:extend'),
-
-        // Listen for session timeout warning (5 minutes before expiry)
-        onWarning: (callback) => {
-            const handler = (_event, data) => callback(data);
-            ipcRenderer.on('session:warning', handler);
-            return () => ipcRenderer.removeListener('session:warning', handler);
-        },
-
-        // Listen for session expiry (30 minutes idle)
-        onExpired: (callback) => {
-            const handler = (_event, data) => callback(data);
-            ipcRenderer.on('session:expired', handler);
-            return () => ipcRenderer.removeListener('session:expired', handler);
-        },
-    },
-
-    // ════════════════════════════════════════
     //  USER MANAGEMENT (admin only)
     // ════════════════════════════════════════
 
@@ -355,9 +327,6 @@ contextBridge.exposeInMainWorld('api', {
 
         generate: (itemIds) =>
             invoke('recurringExpenses:generate', itemIds),
-
-        restartTimer: () =>
-            ipcRenderer.send('recurringExpenseTimerRestart'),
     },
 
     // ════════════════════════════════════════
@@ -502,9 +471,6 @@ contextBridge.exposeInMainWorld('api', {
 
         restoreFromFile: () =>
             invoke('backup:restoreFromFile'),
-
-        restartAutoBackupTimer: () =>
-            ipcRenderer.send('autoBackupTimerRestart'),
     },
 
     // ════════════════════════════════════════

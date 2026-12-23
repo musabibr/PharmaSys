@@ -11,7 +11,6 @@ interface AuthState {
   currentUser: User | null;
   isAuthenticated: boolean;
   isFirstLaunch: boolean;
-  isDev: boolean;
   isLoading: boolean;
 
   login: (username: string, password: string) => Promise<User>;
@@ -32,7 +31,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   currentUser: null,
   isAuthenticated: false,
   isFirstLaunch: false,
-  isDev: false,
   isLoading: true,
 
   login: async (username: string, password: string) => {
@@ -92,7 +90,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   loadAppInfo: async () => {
     try {
       const info = await api.app.info();
-      set({ isFirstLaunch: info.isFirstLaunch, isDev: info.isDev });
+      set({ isFirstLaunch: info.isFirstLaunch });
     } catch {
       // Ignore
     }

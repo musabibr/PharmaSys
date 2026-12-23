@@ -79,7 +79,13 @@ async function request(method, path, body) {
 function get(path)        { return request('GET',    path); }
 function post(path, body) { return request('POST',   path, body); }
 function put(path, body)  { return request('PUT',    path, body); }
+function patch(path, body) { return request('PATCH', path, body); }
 function del(path, body)  { return request('DELETE', path, body); }
+
+/** For what needs the disk or a program of the server itself. */
+function onServerOnly(message) {
+  return async () => { throw apiError(message, 'NOT_AVAILABLE'); };
+}
 
 /** Build query string from an object, filtering out null/undefined/empty values */
 function qs(params) {
@@ -127,37 +133,19 @@ contextBridge.exposeInMainWorld('api', {
       }
     },
 
-    changePassword: async (currentPassword, newPassword) => {
-      await post('/api/v1/auth/change-password', { currentPassword, newPassword });
-      return { success: true };
-    },
+    changePassword: async (currentPassword, newPassword) =>
+      post('/api/v1/auth/change-password', { currentPassword, newPassword }),
 
-    getSecurityQuestion: async (username) => {
-      return await get(`/api/v1/auth/security-question?username=${encodeURIComponent(username)}`);
-    },
+    getSecurityQuestion: async (username) =>
+      get(`/api/v1/auth/security-question?username=${encodeURIComponent(username)}`),
 
-    resetPasswordWithSecurityAnswer: async (username, answer, newPassword) => {
-      await post('/api/v1/auth/reset-password', { username, answer, newPassword });
-      return { success: true };
-    },
+    resetPasswordWithSecurityAnswer: async (username, answer, newPassword) =>
+      post('/api/v1/auth/reset-password', { username, answer, newPassword }),
 
-    setSecurityQuestion: async (question, answer) => {
-      await post('/api/v1/auth/security-question/set', { question, answer });
-      return { success: true };
-    },
+    setSecurityQuestion: async (question, answer) =>
+      post('/api/v1/auth/security-question/set', { question, answer }),
 
     onSessionExpired: noop,
-  },
-
-  // ════════════════════════════════════════
-  //  SESSION MANAGEMENT
-  // ════════════════════════════════════════
-
-  session: {
-    trackActivity: async () => { /* no-op — REST sessions managed server-side */ },
-    extend:        async () => { /* no-op */ },
-    onWarning:     noop,
-    onExpired:     noop,
   },
 
   // ════════════════════════════════════════
@@ -170,15 +158,10 @@ contextBridge.exposeInMainWorld('api', {
     create:   async (userData)  => post('/api/v1/users', userData),
     update:   async (id, data)  => put(`/api/v1/users/${id}`, data),
 
-    resetPassword: async (userId, newPassword) => {
-      await post(`/api/v1/users/${userId}/reset-password`, { newPassword });
-      return { success: true };
-    },
+    resetPassword: async (userId, newPassword) =>
+      post(`/api/v1/users/${userId}/reset-password`, { newPassword }),
 
-    unlockAccount: async (userId) => {
-      await post(`/api/v1/users/${userId}/unlock`, {});
-      return { success: true };
-    },
+    unlockAccount: async (userId) => post(`/api/v1/users/${userId}/unlock`, {}),
   },
 
   // ════════════════════════════════════════
@@ -272,13 +255,13 @@ contextBridge.exposeInMainWorld('api', {
       post('/api/v1/cash-exchanges', exchangeData),
 
     getValidationSettings: async () =>
-      get('/api/v1/cash-exchanges/validation-settings'),
+      get('/api/v1/cash-exchanges/settings/validation'),
 
     updateValidationSettings: async (settings) =>
-      put('/api/v1/cash-exchanges/validation-settings', settings),
+      put('/api/v1/cash-exchanges/settings/validation', settings),
 
     validateCashAvailability: async (data) =>
-      post('/api/v1/cash-exchanges/validate-availability', data),
+      post('/api/v1/cash-exchanges/validate/cash-availability', data),
   },
 
   // ════════════════════════════════════════
@@ -298,6 +281,9 @@ contextBridge.exposeInMainWorld('api', {
 
     createReturn: async (returnData) =>
       post('/api/v1/transactions/return', returnData),
+
+    getSalesByProduct: async (filters) =>
+      get(`/api/v1/transactions/by-product${qs(filters)}`),
   },
 
   // ════════════════════════════════════════
@@ -329,16 +315,16 @@ contextBridge.exposeInMainWorld('api', {
     getExpectedCash: async (shiftId) =>
       get(`/api/v1/shifts/${shiftId}/expected-cash`),
 
-    close: async (shiftId, actualCash, notes) => {
-      const result = await post(`/api/v1/shifts/${shiftId}/close`, { actualCash, notes });
-      return { success: true, ...result };
-    },
+    close: async (shiftId, actualCash, notes) =>
+      post(`/api/v1/shifts/${shiftId}/close`, { actualCash, notes }),
 
-    getCurrent: async () => {
-      const result = await get('/api/v1/shifts/current');
-      // REST returns null when no current shift, which is { data: null }
-      return result;
-    },
+    forceClose: async (shiftId, actualCash, notes) =>
+      post(`/api/v1/shifts/${shiftId}/force-close`, { actualCash, notes }),
+
+    updateOpeningAmount: async (shiftId, openingAmount, reason) =>
+      patch(`/api/v1/shifts/${shiftId}/opening-amount`, { openingAmount, reason }),
+
+    getCurrent: async () => get('/api/v1/shifts/current'),
 
     getReport: async (shiftId) =>
       get(`/api/v1/shifts/${shiftId}/report`),
@@ -352,18 +338,13 @@ contextBridge.exposeInMainWorld('api', {
   // ════════════════════════════════════════
 
   held: {
-    save: async (items, customerNote) => {
-      await post('/api/v1/held-sales', { items, customerNote });
-      return { success: true };
-    },
+    save: async (items, customerNote) =>
+      post('/api/v1/held-sales', { items, customerNote }),
 
     getAll: async () =>
       get('/api/v1/held-sales'),
 
-    delete: async (id) => {
-      await del(`/api/v1/held-sales/${id}`);
-      return { success: true };
-    },
+    delete: async (id) => del(`/api/v1/held-sales/${id}`),
   },
 
   // ════════════════════════════════════════
@@ -385,6 +366,14 @@ contextBridge.exposeInMainWorld('api', {
 
     inventoryValuation: async (filters) =>
       get(`/api/v1/reports/inventory-valuation${qs(filters)}`),
+
+    purchaseReport: async (startDate, endDate, supplierId, paymentStatus) =>
+      get(`/api/v1/reports/purchase-report${qs({
+        start_date: startDate, end_date: endDate, supplier_id: supplierId, payment_status: paymentStatus,
+      })}`),
+
+    inventoryReconciliation: async () =>
+      get('/api/v1/reports/inventory-reconciliation'),
 
     productStockLedger: async (opts) =>
       get(`/api/v1/reports/product-stock-ledger${qs(opts)}`),
@@ -426,10 +415,7 @@ contextBridge.exposeInMainWorld('api', {
     getAll: async () =>
       get('/api/v1/settings'),
 
-    set: async (key, value) => {
-      await put(`/api/v1/settings/${encodeURIComponent(key)}`, { value });
-      return { success: true };
-    },
+    set: async (key, value) => put(`/api/v1/settings/${encodeURIComponent(key)}`, { value }),
   },
 
   // ════════════════════════════════════════
@@ -440,6 +426,8 @@ contextBridge.exposeInMainWorld('api', {
     create:  async ()         => post('/api/v1/backups', {}),
     list:    async ()         => get('/api/v1/backups'),
     restore: async (filename) => post('/api/v1/backups/restore', { filename }),
+    saveAs:          onServerOnly('Backup files can only be saved elsewhere on the server device'),
+    restoreFromFile: onServerOnly('A backup file can only be opened on the server device'),
   },
 
   // ════════════════════════════════════════
@@ -487,6 +475,7 @@ contextBridge.exposeInMainWorld('api', {
     merge:                  async (targetId, sourceIds)    => post(`/api/v1/purchases/${targetId}/merge`, { sourceIds }),
     getAllPendingItems:     async (filters)                => get(`/api/v1/purchases/pending-items${qs(filters)}`),
     getProductsBySupplier:  async (supplierId, filters)    => get(`/api/v1/purchases/suppliers/${supplierId}/products${qs(filters)}`),
+    getSuppliersByProduct:  async (productId, page, limit) => get(`/api/v1/purchases/products/${productId}/suppliers${qs({ page, limit })}`),
     getProductHistory:      async (productId, filters)     => get(`/api/v1/purchases/products/${productId}/history${qs(filters)}`),
     matchContext:           async (productIds)             => post('/api/v1/purchases/match-context', { product_ids: productIds }),
   },
@@ -515,10 +504,9 @@ contextBridge.exposeInMainWorld('api', {
     create:       async (data)     => post('/api/v1/recurring-expenses', data),
     update:       async (id, data) => put(`/api/v1/recurring-expenses/${id}`, data),
     delete:       async (id)       => del(`/api/v1/recurring-expenses/${id}`),
-    toggleActive: async (id)       => post(`/api/v1/recurring-expenses/${id}/toggle`, {}),
+    toggleActive: async (id)       => patch(`/api/v1/recurring-expenses/${id}/toggle`, {}),
     preview:      async ()         => get('/api/v1/recurring-expenses/preview'),
     generate:     async (itemIds)  => post('/api/v1/recurring-expenses/generate', { itemIds }),
-    restartTimer: async ()         => { /* no-op in client mode — timer runs on server */ },
   },
 
   // ════════════════════════════════════════
@@ -581,7 +569,7 @@ contextBridge.exposeInMainWorld('api', {
   // ════════════════════════════════════════
 
   pdf: {
-    parsePython: async () => ({ error: 'PDF parsing is only available on the server device', code: 'NOT_AVAILABLE' }),
+    parsePython: onServerOnly('PDF parsing is only available on the server device'),
   },
 
   // ════════════════════════════════════════

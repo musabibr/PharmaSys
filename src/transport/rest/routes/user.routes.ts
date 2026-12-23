@@ -24,12 +24,12 @@ export function userRoutes(services: ServiceContainer): Router {
 
   router.post('/:id/reset-password', requireAdmin, handle(async (req, res) => {
     await services.user.resetPassword(Number(req.params.id), req.body.newPassword, req.user!.id);
-    res.json({ data: { ok: true } });
+    res.json({ data: { success: true } });
   }));
 
   router.post('/:id/unlock', requireAdmin, handle(async (req, res) => {
     await services.user.unlock(Number(req.params.id), req.user!.id);
-    res.json({ data: { ok: true } });
+    res.json({ data: { success: true } });
   }));
 
   return router;

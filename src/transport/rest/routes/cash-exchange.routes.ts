@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import type { ServiceContainer } from '../../../core/services/index';
+import type { CashExchangeFilters } from '../../../core/types/models';
 import { requireAnyMicroPerm, requireMicroPerm } from '../../middleware/auth.middleware';
-import { handle } from '../../middleware/route-helpers';
+import { filtersFrom, handle } from '../../middleware/route-helpers';
 import { resolvePermissions, hasPermission } from '../../../core/common/permissions';
 import { PermissionError } from '../../../core/types/errors';
 
@@ -17,7 +18,7 @@ export function cashExchangeRoutes(services: ServiceContainer): Router {
       throw new PermissionError('You do not have permission to view cash exchanges.');
     }
 
-    const filters = { ...(req.query as any) };
+    const filters = filtersFrom<CashExchangeFilters>(req);
     if (!canViewAll && canViewOwn) {
       filters.user_id = req.user!.id;
     }

@@ -96,7 +96,7 @@ describe('POST /api/v1/auth/logout', () => {
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
 
     // Token is now invalid
     await request(ctx.app)
@@ -148,7 +148,7 @@ describe('POST /api/v1/auth/change-password', () => {
       .send({ currentPassword: 'pharma123', newPassword: 'newpass456' })
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
 
     // Change it back
     await authRequest(ctx.app, ctx.tokens.pharmacist)
@@ -183,7 +183,7 @@ describe('POST /api/v1/auth/admin-reset-password', () => {
       .send({ targetUserId: ctx.users.cashier.id, newPassword: 'reset456', mustChange: false })
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
 
     // Reset back to original
     await authRequest(ctx.app, ctx.tokens.admin)
@@ -242,7 +242,7 @@ describe('POST /api/v1/auth/security-question/set', () => {
       .send({ question: 'Favourite colour?', answer: 'blue' })
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
   });
 
   it('rejects without token', async () => {
@@ -263,7 +263,7 @@ describe('POST /api/v1/auth/reset-password', () => {
       .send({ username: 'admin', answer: 'fluffy', newPassword: 'admin123' })
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
   });
 
   it('rejects wrong answer', async () => {
@@ -284,7 +284,7 @@ describe('POST /api/v1/auth/unlock/:userId', () => {
       .post(`/api/v1/auth/unlock/${ctx.users.cashier.id}`)
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
   });
 
   it('rejects non-admin', async () => {

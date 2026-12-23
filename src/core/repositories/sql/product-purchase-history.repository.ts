@@ -113,7 +113,7 @@ export class ProductPurchaseHistoryRepository {
        JOIN purchases pu ON pu.id = ppi.purchase_id
        LEFT JOIN suppliers s ON s.id = pu.supplier_id
        WHERE ${matches.map((m) => m.sql).join(' OR ')}
-       ORDER BY pu.purchase_date DESC LIMIT ?`,
+       ORDER BY pu.purchase_date DESC, ppi.id DESC LIMIT ?`,
       [...matches.flatMap((m) => m.params), limit]
     );
   }

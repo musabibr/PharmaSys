@@ -232,7 +232,7 @@ describe('DELETE /api/v1/products/:id', () => {
       .delete(`/api/v1/products/${deleteTargetId}`)
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
   });
 
   it('product is not returned in getAll after soft-delete', async () => {
