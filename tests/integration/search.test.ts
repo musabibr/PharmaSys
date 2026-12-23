@@ -91,3 +91,13 @@ describe('searching for text with a percent sign or an underscore', () => {
     expect(await ctx.services.product.search('\\')).toEqual([]);
   });
 });
+
+it('a scanned barcode is found by its index, not by reading every product', async () => {
+  let query: [string, unknown[]] | undefined;
+  const { base } = ctx.repos;
+  const getOne = jest.spyOn(base, 'getOne').mockImplementation(async (sql, params = []) => { query = [sql, params]; return undefined; });
+  await ctx.services.product.findByBarcode('622');
+  getOne.mockRestore();
+  const plan = await base.getAll<{ detail: string }>(`EXPLAIN QUERY PLAN ${query![0]}`, query![1]);
+  expect(plan[0].detail).toContain('idx_products_barcode');
+});

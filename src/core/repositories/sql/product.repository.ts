@@ -126,7 +126,7 @@ export class ProductRepository implements IProductRepository {
               ${ProductRepository.SELL_PRICE_SUBQUERY}
        FROM products p
        LEFT JOIN categories c ON p.category_id = c.id
-       WHERE p.is_active = 1 AND p.barcode = ?`,
+       WHERE p.barcode = ? AND +p.is_active = 1`, // the + makes SQLite go by the barcode, not through all products
       [barcode]
     );
   }
