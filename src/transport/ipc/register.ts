@@ -32,7 +32,7 @@ export function registerAllHandlers(
   services: ServiceContainer,
   getCurrentUser: () => UserPublic | null,
   setCurrentUser: (user: UserPublic | null) => void
-): void {
+): IpcRouter {
   const router = new IpcRouter(ipcMain, getCurrentUser);
 
   registerAuthHandlers(router, services, setCurrentUser);
@@ -53,4 +53,5 @@ export function registerAllHandlers(
   registerRecurringExpenseHandlers(router, services);
   registerCycleCountHandlers(router, services);
   registerPurchaseOrderHandlers(router, services);
+  return router;
 }

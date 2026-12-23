@@ -27,12 +27,18 @@ const DB_TYPE = process.env.DB_TYPE ?? 'sqlite';
 async function bootSqlite(): Promise<{ repos: any; shutdown: () => void }> {
   const { createRepositories } = await import('../../core/repositories/sql/index');
   const { MigrationRepository } = await import('../../core/repositories/sql/migration.repository');
+  const { recoverDatabase } = await import('../../core/repositories/sql/database-file');
 
   const DB_FILE = path.join(DB_DIR, 'pharmasys.db');
   fs.mkdirSync(DB_DIR, { recursive: true });
 
-  // createRepositories opens the database file (creates if missing),
-  // sets WAL mode + foreign keys, all via better-sqlite3.
+  const recovery = await recoverDatabase(DB_FILE, path.join(DB_DIR, 'backups'));
+  if (recovery) {
+    console.error(`[Server] The database was damaged (kept as ${recovery.damaged}). `
+      + (recovery.backup ? `Running on the backup ${recovery.backup}; later entries are missing.` : 'There was no usable backup, starting empty.'));
+  }
+
+  // Opens the database file and creates it if missing.
   const repos = createRepositories(DB_FILE, DB_DIR);
 
   const migration = new MigrationRepository(repos.base, DB_DIR);

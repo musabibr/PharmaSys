@@ -65,6 +65,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'UPDATE_CATEGORY':             'Category Updated',
   'UPDATE_SETTING':               'Setting Updated',
   'MANUAL_BACKUP':               'Backup Created',
+  'AUTO_BACKUP':                 'Automatic Backup Created',
   'RESTORE_BACKUP':              'Backup Restored',
   'HOLD_SALE':                   'Sale Held',
   'DELETE_HELD_SALE':            'Held Sale Deleted',

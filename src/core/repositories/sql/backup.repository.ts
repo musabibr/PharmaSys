@@ -2,18 +2,36 @@ import * as fs from 'fs';
 import * as fsp from 'fs/promises';
 import * as path from 'path';
 import * as crypto from 'crypto';
+import { pipeline } from 'stream/promises';
 import type { BaseRepository } from './base.repository';
 import type { IBackupRepository, BackupEntry } from '../../types/repositories';
+import { AppError, BusinessRuleError, NotFoundError } from '../../types/errors';
+import { listBackupFiles, removeDatabaseFile, verifyCopy } from './database-file';
 
-const MAX_BACKUPS = 50;
+/** Label of the backups the app makes by itself. Only these are ever deleted to make room. */
+export const AUTOMATIC = 'auto';
+/** Automatic backups to keep: the latest ones, and the last of each day before that. */
+const KEEP_LATEST = 24;
+const KEEP_DAYS   = 30;
 
-/** Backups with this label are never removed to make room: the one taken before past records were corrected. */
-export const KEPT_BACKUP_LABEL = 'before_correction';
+const PREFIX = 'pharmasys-backup-';
 
 // Magic bytes for format detection
 const PORTABLE_MAGIC   = 'PSBK';
 const PORTABLE_VERSION = 1;
 const SQLITE_MAGIC     = 'SQLite format 3';
+
+/** When a backup was made, from its name: the file's own date changes when it is copied. */
+export function backupTime(filename: string): Date | null {
+  const m = /^pharmasys-backup-(\d{4}-\d\d-\d\dT\d\d)-(\d\d)-(\d\d)-(\d{3}Z)/.exec(filename);
+  return m && new Date(`${m[1]}:${m[2]}:${m[3]}.${m[4]}`);
+}
+
+async function sha256(file: string): Promise<string> {
+  const hash = crypto.createHash('sha256');
+  await pipeline(fs.createReadStream(file), hash);
+  return hash.digest('hex');
+}
 
 export class BackupRepository implements IBackupRepository {
   constructor(
@@ -29,10 +47,102 @@ export class BackupRepository implements IBackupRepository {
     return path.join(this.dataPath, 'pharmasys.db');
   }
 
-  private _ensureBackupDir(): void {
-    if (!fs.existsSync(this.backupDir)) {
-      fs.mkdirSync(this.backupDir, { recursive: true });
+  // ── Create ─────────────────────────────────────────────────────────────────
+
+  /** Copy the database while it stays in use. The copy only counts once it has been checked. */
+  async create(label?: string): Promise<BackupEntry> {
+    await fsp.mkdir(this.backupDir, { recursive: true });
+    const created_at = new Date().toISOString();
+    const suffix   = label ? `-${label.replace(/[^a-zA-Z0-9]/g, '_')}` : '';
+    const filename = `${PREFIX}${created_at.replace(/[:.]/g, '-')}${suffix}.bak`;
+    const filePath = path.join(this.backupDir, filename);
+
+    const unfinished = `${filePath}.tmp`;
+    try {
+      await this.base.db.backup(unfinished);
+      await verifyCopy(unfinished);
+      await fsp.writeFile(`${filePath}.sha256`, `${await sha256(unfinished)}  ${filename}\n`);
+      await fsp.rename(unfinished, filePath);
+    } catch (err) {
+      removeDatabaseFile(unfinished);
+      if (err instanceof AppError) throw err;
+      throw new BusinessRuleError(`The backup could not be made: ${(err as Error).message}`);
     }
+    this._makeRoom();
+    return { filename, path: filePath, size: (await fsp.stat(filePath)).size, created_at };
+  }
+
+  /**
+   * Delete automatic backups that are no longer needed. One per day is kept
+   * for a month, because a mistake is often noticed only days later.
+   */
+  private _makeRoom(): void {
+    const automatic = listBackupFiles(this.backupDir).filter((f) => f.endsWith(`-${AUTOMATIC}.bak`));
+    const days = new Set<string>();
+    const lastOfDay = automatic.filter((f) => {
+      const day = f.slice(PREFIX.length, PREFIX.length + 'YYYY-MM-DD'.length);
+      return !days.has(day) && days.add(day);
+    });
+    const keep = new Set([...automatic.slice(0, KEEP_LATEST), ...lastOfDay.slice(0, KEEP_DAYS)]);
+    for (const f of automatic) {
+      if (keep.has(f)) continue;
+      try {
+        fs.rmSync(path.join(this.backupDir, f), { force: true });
+        fs.rmSync(path.join(this.backupDir, `${f}.sha256`), { force: true });
+      } catch { /* in use; next time */ }
+    }
+  }
+
+  // ── List ───────────────────────────────────────────────────────────────────
+
+  async list(): Promise<BackupEntry[]> {
+    return listBackupFiles(this.backupDir).map((filename) => {
+      const filePath = path.join(this.backupDir, filename);
+      const stat     = fs.statSync(filePath);
+      return { filename, path: filePath, size: stat.size, created_at: (backupTime(filename) ?? stat.mtime).toISOString() };
+    });
+  }
+
+  // ── Restore ────────────────────────────────────────────────────────────────
+
+  /**
+   * Replace the database with a backup. Nothing is touched until the backup
+   * has been checked and the current data is safe.
+   */
+  async restore(filename: string): Promise<void> {
+    const source = path.join(this.backupDir, filename);
+    if (!fs.existsSync(source)) throw new NotFoundError('Backup');
+    const checksum = `${source}.sha256`;
+    if (fs.existsSync(checksum) && (await fsp.readFile(checksum, 'utf-8')).split(' ')[0].trim() !== await sha256(source)) {
+      throw new BusinessRuleError('This backup has changed since it was made and may be damaged.');
+    }
+
+    const incoming = `${this.dbFile}.restore.tmp`;
+    try {
+      await this._extractTo(source, incoming);
+      await verifyCopy(incoming);
+      let keepAs: string | undefined;
+      try {
+        await this.create('pre-restore');
+      } catch (err) {
+        // The current database may be damaged, or the disk full. That must not
+        // stop a restore, so the file itself is kept instead of a backup.
+        keepAs = `${this.dbFile}.corrupted.${Date.now()}`;
+        console.warn(`[Backup] No backup before restoring; the current file is kept as ${path.basename(keepAs)}:`, err);
+      }
+      await this.base.replaceWith(incoming, keepAs);
+    } finally {
+      removeDatabaseFile(incoming);
+    }
+    console.log(`[Backup] Restored from ${filename}`);
+  }
+
+  private async _extractTo(source: string, target: string): Promise<void> {
+    const start = Buffer.alloc(SQLITE_MAGIC.length);
+    const file = await fsp.open(source, 'r');
+    try { await file.read(start, 0, start.length, 0); } finally { await file.close(); }
+    if (start.toString('ascii') === SQLITE_MAGIC) await fsp.copyFile(source, target);
+    else await fsp.writeFile(target, this._extractSqlite(await fsp.readFile(source)));
   }
 
   // ── Legacy encryption helpers (kept for restoring old encrypted backups) ────
@@ -60,38 +170,14 @@ export class BackupRepository implements IBackupRepository {
     return Buffer.concat([decipher.update(data), decipher.final()]);
   }
 
-  // ── Rotation ───────────────────────────────────────────────────────────────
-
-  private _isBackupFile(f: string): boolean {
-    return f.startsWith('pharmasys-backup-') &&
-      (f.endsWith('.bak') || f.endsWith('.enc') || f.endsWith('.sqlite'));
-  }
-
-  private _rotate(): void {
-    try {
-      const files = fs.readdirSync(this.backupDir)
-        .filter(f => this._isBackupFile(f) && !f.includes(KEPT_BACKUP_LABEL))
-        .sort().reverse();
-      files.slice(MAX_BACKUPS).forEach(f => {
-        try {
-          fs.unlinkSync(path.join(this.backupDir, f));
-          const cs = path.join(this.backupDir, f + '.sha256');
-          if (fs.existsSync(cs)) fs.unlinkSync(cs);
-        } catch { /* best effort */ }
-      });
-    } catch { /* best effort */ }
-  }
-
   // ── Migration: convert old encrypted backups to raw SQLite ──────────────
 
   /**
    * One-time migration: converts all .enc backups to .bak (raw SQLite).
-   * Called on startup. After conversion, deletes .backup-key since it's no longer needed.
+   * Called on startup. Deletes .backup-key once nothing needs it any more.
    */
   migrateEncryptedBackups(): void {
-    this._ensureBackupDir();
-    const encFiles = fs.readdirSync(this.backupDir)
-      .filter(f => f.startsWith('pharmasys-backup-') && f.endsWith('.enc'));
+    const encFiles = listBackupFiles(this.backupDir).filter((f) => f.endsWith('.enc'));
 
     if (encFiles.length === 0) return;
 
@@ -130,107 +216,15 @@ export class BackupRepository implements IBackupRepository {
 
     console.log(`[BackupRepo] Migration complete: ${converted}/${encFiles.length} converted`);
 
-    // Delete .backup-key if all encrypted backups are gone
-    const remainingEnc = fs.readdirSync(this.backupDir)
-      .filter(f => f.startsWith('pharmasys-backup-') && f.endsWith('.enc'));
-    if (remainingEnc.length === 0) {
+    // Without the key, a backup that failed for another reason, such as a
+    // full disk, could never be read again.
+    if (converted === encFiles.length) {
       const keyPath = path.join(this.dataPath, '.backup-key');
       if (fs.existsSync(keyPath)) {
         fs.unlinkSync(keyPath);
         console.log('[BackupRepo] Deleted .backup-key — no longer needed');
       }
     }
-  }
-
-  // ── Create ─────────────────────────────────────────────────────────────────
-
-  async create(label?: string): Promise<BackupEntry> {
-    this._ensureBackupDir();
-
-    // Checkpoint WAL to ensure all data is in the main db file
-    this.base.db.pragma('wal_checkpoint(PASSIVE)');
-
-    const ts = new Date().toISOString().replace(/[:.]/g, '-');
-    const suffix = label ? `-${label.replace(/[^a-zA-Z0-9]/g, '_')}` : '';
-    const filename  = `pharmasys-backup-${ts}${suffix}.bak`;
-    const filePath  = path.join(this.backupDir, filename);
-
-    // Copy the database file directly (it's a real file on disk now)
-    fs.copyFileSync(this.dbFile, filePath);
-
-    const raw = fs.readFileSync(filePath);
-    const checksum = crypto.createHash('sha256').update(raw).digest('hex');
-    await fsp.writeFile(filePath + '.sha256', `${checksum}  ${filename}\n`);
-
-    this._rotate();
-
-    return {
-      filename,
-      path: filePath,
-      size: raw.length,
-      created_at: new Date().toISOString(),
-    };
-  }
-
-  // ── List ───────────────────────────────────────────────────────────────────
-
-  async list(): Promise<BackupEntry[]> {
-    this._ensureBackupDir();
-    return fs.readdirSync(this.backupDir)
-      .filter(f => this._isBackupFile(f))
-      .sort().reverse()
-      .map(f => {
-        const filePath = path.join(this.backupDir, f);
-        const stat     = fs.statSync(filePath);
-        return {
-          filename:   f,
-          path:       filePath,
-          size:       stat.size,
-          created_at: stat.birthtime.toISOString(),
-        };
-      });
-  }
-
-  // ── Restore (handles all formats) ──────────────────────────────────────────
-
-  async restore(filename: string): Promise<void> {
-    const filePath = path.join(this.backupDir, filename);
-    if (!fs.existsSync(filePath)) throw new Error('Backup file not found');
-
-    const fileBuffer = await fsp.readFile(filePath);
-
-    // Verify checksum if available
-    const csFile = filePath + '.sha256';
-    try {
-      const expected = (await fsp.readFile(csFile, 'utf-8')).split(' ')[0].trim();
-      const actual   = crypto.createHash('sha256').update(fileBuffer).digest('hex');
-      if (expected !== actual) throw new Error('Backup integrity check failed — file may be corrupted');
-    } catch (e: any) {
-      if (e.code !== 'ENOENT') throw e; // Only ignore missing checksum file
-    }
-
-    // Safety backup before restore
-    await this.create('pre-restore');
-
-    // Detect format and extract raw SQLite bytes
-    const dbBuffer = this._extractSqlite(fileBuffer);
-
-    // Write restored database to a temp file
-    const tmp = this.dbFile + '.restore.tmp';
-    fs.writeFileSync(tmp, dbBuffer);
-
-    // Verify the file was written correctly
-    const written = fs.readFileSync(tmp);
-    if (written.length !== dbBuffer.length) {
-      throw new Error(`Restore verification failed: wrote ${dbBuffer.length} bytes but file is ${written.length} bytes`);
-    }
-
-    // Close current database, swap file, reopen
-    this.base.db.close();
-    fs.renameSync(tmp, this.dbFile);
-    this.base.replaceDb();
-
-    console.log(`[BackupRepo] Restore complete — database reopened from restored file (${dbBuffer.length} bytes).`);
   }
 
   /**
@@ -254,7 +248,7 @@ export class BackupRepository implements IBackupRepository {
     if (buf.length > 37 && buf.slice(0, 4).toString() === PORTABLE_MAGIC) {
       const version = buf.readUInt8(4);
       if (version !== PORTABLE_VERSION) {
-        throw new Error(`Unsupported portable backup version: ${version}`);
+        throw new BusinessRuleError(`Unsupported portable backup version: ${version}`);
       }
       const embeddedKey = buf.slice(5, 37);
       const encData     = buf.slice(37);
@@ -267,7 +261,7 @@ export class BackupRepository implements IBackupRepository {
       try {
         return this._decrypt(encData, embeddedKey);
       } catch (err) {
-        throw new Error(`Failed to decrypt portable backup: ${(err as Error).message}`);
+        throw new BusinessRuleError(`Failed to decrypt portable backup: ${(err as Error).message}`);
       }
     }
 
@@ -275,7 +269,7 @@ export class BackupRepository implements IBackupRepository {
     console.log('[BackupRepo] Detected legacy encrypted backup — looking for .backup-key');
     const key = this._getEncryptionKey();
     if (!key) {
-      throw new Error(
+      throw new BusinessRuleError(
         'Cannot restore this backup — the encryption key (.backup-key) is missing. ' +
         'This backup was created with an older version and the key was lost during reinstall. ' +
         'If you have the original .backup-key file, place it in the data directory and try again.'
@@ -285,7 +279,7 @@ export class BackupRepository implements IBackupRepository {
     try {
       return this._decrypt(buf, key);
     } catch (err) {
-      throw new Error(
+      throw new BusinessRuleError(
         `Failed to decrypt backup — the encryption key may not match this backup. ${(err as Error).message}`
       );
     }

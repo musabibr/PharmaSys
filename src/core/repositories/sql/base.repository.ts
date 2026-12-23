@@ -10,7 +10,9 @@
 
 import Database from 'better-sqlite3';
 import { AsyncLocalStorage } from 'async_hooks';
+import * as fs from 'fs';
 import type { IBaseRepository, RunResult } from '../../types/repositories';
+import { moveDatabaseFile, removeDatabaseFile } from './database-file';
 
 // Re-export for consumers that need the type
 export type BetterDatabase = Database.Database;
@@ -148,7 +150,7 @@ export class BaseRepository implements IBaseRepository {
     } catch (err) {
       // Left open, it would swallow every later write until the next start.
       console.error('[BaseRepository] ROLLBACK failed, reopening the database:', err);
-      this.replaceDb();
+      this._reopen();
     }
   }
 
@@ -172,8 +174,35 @@ export class BaseRepository implements IBaseRepository {
     }
   }
 
-  /** Close and reopen the database (used after a restore replaces the file). */
-  replaceDb(): void {
+  /**
+   * Put another file in place of the database, once no transaction is open.
+   * The old one is moved to `keepAs`, or deleted.
+   */
+  async replaceWith(file: string, keepAs?: string): Promise<void> {
+    while (this._open) await this._queue;
+    // From here on nothing else can run until the new file is open.
+    try {
+      this.db.pragma('wal_checkpoint(TRUNCATE)');
+    } catch (err) {
+      if (!keepAs) throw err;
+    }
+    this.close();
+    const old = keepAs ?? `${this.dbPath}.old`;
+    try {
+      moveDatabaseFile(this.dbPath, old);
+      try {
+        fs.renameSync(file, this.dbPath);
+      } catch (err) {
+        moveDatabaseFile(old, this.dbPath);
+        throw err;
+      }
+      if (!keepAs) removeDatabaseFile(old);
+    } finally {
+      this.db = this._connect();
+    }
+  }
+
+  private _reopen(): void {
     this.close();
     this.db = this._connect();
   }

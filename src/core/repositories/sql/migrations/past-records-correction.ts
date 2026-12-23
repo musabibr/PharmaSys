@@ -22,7 +22,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { BaseRepository } from '../base.repository';
 import { AuditRepository } from '../audit.repository';
-import { BackupRepository, KEPT_BACKUP_LABEL } from '../backup.repository';
+import { BackupRepository } from '../backup.repository';
 import { allocateRefund, cashPartOfRefund, lineAmounts, splitAmount } from '../../../common/sale-math';
 import { addDaysISO, daysBetweenISO, daysInMonth, todayLocalISO } from '../../../common/dates';
 import { CORRECTION_FLAG } from '../../../common/constants';
@@ -54,11 +54,6 @@ export interface OpenQuestion {
 export interface CorrectionPlan {
   changes: RecordChange[];
   toCheck: OpenQuestion[];
-}
-
-export interface CorrectionResult extends CorrectionPlan {
-  backup: string | null;
-  report: string | null;
 }
 
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
@@ -504,28 +499,44 @@ async function apply(base: BaseRepository, change: RecordChange): Promise<void> 
 }
 
 /**
- * Correct this database if that hasn't happened yet. Returns what was done, or
- * null if it had been done before. If it fails, nothing is changed and the next
- * start tries again.
+ * What the correction did, kept in the settings under CORRECTION_FLAG. `seen`
+ * is set once the shop has been told.
  */
-export async function correctPastRecords(base: BaseRepository, dataPath: string): Promise<CorrectionResult | null> {
+export interface CorrectionRecord extends ReturnType<typeof summarize> {
+  date: string;
+  backup: string | null;
+  report: string | null;
+  seen?: boolean;
+}
+
+/** Correct past records if this database hasn't been through it. Returns whether it ran now. */
+export async function correctPastRecords(base: BaseRepository, dataPath: string): Promise<CorrectionRecord | null> {
   const done = await base.getOne('SELECT 1 FROM settings WHERE key = ?', [CORRECTION_FLAG]);
   if (done) return null;
 
   const plan = await planCorrections(base);
-  const result: CorrectionResult = { ...plan, backup: null, report: null };
-  if (plan.changes.length > 0) {
-    result.backup = (await new BackupRepository(base, dataPath).create(KEPT_BACKUP_LABEL)).path;
-  }
-  if (plan.changes.length + plan.toCheck.length > 0) result.report = writeReport(plan, dataPath);
-
+  const record: CorrectionRecord = {
+    date: todayLocalISO(), ...summarize(plan),
+    backup: plan.changes.length > 0 ? (await new BackupRepository(base, dataPath).create('before_correction')).path : null,
+    report: null,
+  };
   await base.inTransaction(async () => {
     for (const change of plan.changes) await apply(base, change);
-    await base.run('INSERT INTO settings (key, value) VALUES (?, ?)', [CORRECTION_FLAG, JSON.stringify({
-      date: todayLocalISO(), ...summarize(plan), backup: result.backup && path.basename(result.backup),
-    })]);
+    if (plan.changes.length + plan.toCheck.length > 0) record.report = writeReport(plan, dataPath);
+    await base.run('INSERT INTO settings (key, value) VALUES (?, ?)', [CORRECTION_FLAG, JSON.stringify(record)]);
   });
-  return result;
+  return record;
+}
+
+/** The record of the correction, until the shop has been told about it. */
+export async function unseenCorrection(base: BaseRepository): Promise<CorrectionRecord | null> {
+  const row = await base.getOne<{ value: string }>('SELECT value FROM settings WHERE key = ?', [CORRECTION_FLAG]);
+  const record = row ? JSON.parse(row.value) as CorrectionRecord : null;
+  return record && !record.seen ? record : null;
+}
+
+export async function markCorrectionSeen(base: BaseRepository, record: CorrectionRecord): Promise<void> {
+  await base.run('UPDATE settings SET value = ? WHERE key = ?', [JSON.stringify({ ...record, seen: true }), CORRECTION_FLAG]);
 }
 
 export function summarize({ changes, toCheck }: CorrectionPlan) {

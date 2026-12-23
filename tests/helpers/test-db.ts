@@ -26,14 +26,15 @@ export interface TestContext {
 
 /** An isolated in-memory database, or one in `file` for tests that need it on disk. */
 export async function createTestContext(file = ':memory:'): Promise<TestContext> {
-  const repos = createRepositories(file, file === ':memory:' ? '/tmp/test-data' : path.dirname(file));
+  const dataPath = file === ':memory:' ? '/tmp/test-data' : path.dirname(file);
+  const repos = createRepositories(file, dataPath);
 
   // Run full schema + migrations + seed data (demo products/users, no historical transactions)
   const migration = new MigrationRepository(repos.base, '/tmp/test-data');
   await migration.initialise(true, false);
 
   const bus      = new EventBus();
-  const services = new ServiceContainer(repos, bus);
+  const services = new ServiceContainer(repos, bus, dataPath);
 
   return {
     repos,

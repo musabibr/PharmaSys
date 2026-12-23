@@ -30,7 +30,14 @@ afterEach(() => {
 });
 
 const all = (sql: string, ...params: unknown[]) => ctx.repos.base.db.prepare(sql).all(...params) as any[];
-const start = async () => (await new MigrationRepository(ctx.repos.base, dir).initialise(false)).correction as any;
+const record = () => { const [row] = all('SELECT value FROM settings WHERE key = ?', CORRECTION_FLAG); return row && JSON.parse(row.value); };
+/** Start the new version. Returns what it did, or null if this database had been through the correction. */
+async function start(): Promise<any> {
+  const done = record();
+  const plan = await planCorrections(ctx.repos.base);
+  const { correctionError } = await new MigrationRepository(ctx.repos.base, dir).initialise(false);
+  return correctionError ? { error: correctionError } : done ? null : { ...plan, ...record() };
+}
 const txn = (id: number) => all('SELECT * FROM transactions WHERE id = ?', id)[0];
 const snapshot = () => JSON.stringify(['transactions', 'transaction_items', 'expenses', 'batches'].map((t) => all(`SELECT * FROM ${t} ORDER BY id`)));
 

@@ -4,6 +4,7 @@
  */
 
 import type { Repositories } from '../repositories/sql/index';
+import { MigrationRepository } from '../repositories/sql/migration.repository';
 import type { EventBus }     from '../events/event-bus';
 import { AuditListener }     from '../events/audit.listener';
 
@@ -53,7 +54,7 @@ export class ServiceContainer {
   constructor(
     private readonly repos: Repositories,
     private readonly bus:   EventBus,
-    private readonly dataPath?: string
+    private readonly dataPath: string
   ) {
     // Wire the audit listener — it subscribes to EventBus and writes audit logs.
     // repos.base is passed so audit writes emitted mid-transaction are
@@ -182,8 +183,8 @@ export class ServiceContainer {
   get backup(): BackupService {
     return (this._backup ??= new BackupService(
       this.repos.backup,
-      this.repos.audit,
-      this.bus
+      this.bus,
+      () => new MigrationRepository(this.repos.base, this.dataPath).initialise(false)
     ));
   }
 

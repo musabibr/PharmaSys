@@ -31,21 +31,34 @@ function loadNodeSqlite(): NodeSqlite {
   return mod;
 }
 
+/** Error names as better-sqlite3 reports them, for the primary codes the app looks at. */
+const CODES: Record<number, string> = { 5: 'SQLITE_BUSY', 11: 'SQLITE_CORRUPT', 13: 'SQLITE_FULL', 14: 'SQLITE_CANTOPEN', 26: 'SQLITE_NOTADB' };
+
+function named<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (err) {
+    const { errcode } = err as { errcode?: number };
+    const code = errcode === undefined ? undefined : CODES[errcode & 0xff];
+    throw code ? Object.assign(err as Error, { code }) : err;
+  }
+}
+
 export interface RunInfo { changes: number; lastInsertRowid: number | bigint }
 
 class Statement {
   constructor(private readonly stmt: StatementSync) {}
 
   get(...params: unknown[]): unknown {
-    return this.stmt.get(...(params as SQLInputValue[]));
+    return named(() => this.stmt.get(...(params as SQLInputValue[])));
   }
 
   all(...params: unknown[]): unknown[] {
-    return this.stmt.all(...(params as SQLInputValue[]));
+    return named(() => this.stmt.all(...(params as SQLInputValue[])));
   }
 
   run(...params: unknown[]): RunInfo {
-    const info = this.stmt.run(...(params as SQLInputValue[]));
+    const info = named(() => this.stmt.run(...(params as SQLInputValue[])));
     return { changes: Number(info.changes), lastInsertRowid: info.lastInsertRowid };
   }
 }
@@ -62,16 +75,16 @@ export default class Database {
   }
 
   prepare(sql: string): Statement {
-    return new Statement(this.db.prepare(sql));
+    return new Statement(named(() => this.db.prepare(sql)));
   }
 
   exec(sql: string): this {
-    this.db.exec(sql);
+    named(() => this.db.exec(sql));
     return this;
   }
 
   pragma(source: string, options: { simple?: boolean } = {}): unknown {
-    const rows = this.db.prepare(`PRAGMA ${source}`).all() as Array<Record<string, unknown>>;
+    const rows = named(() => this.db.prepare(`PRAGMA ${source}`).all()) as Array<Record<string, unknown>>;
     // better-sqlite3 is compiled with SQLITE_DEFAULT_WAL_SYNCHRONOUS=1 (NORMAL).
     if (/^journal_mode\s*=\s*wal$/i.test(source)) this.db.exec('PRAGMA synchronous = NORMAL');
     if (!options.simple) return rows;

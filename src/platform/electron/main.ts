@@ -13,11 +13,13 @@ import { app, BrowserWindow, ipcMain, dialog, screen, shell } from 'electron';
 import * as path   from 'path';
 import * as fs     from 'fs';
 import { execFile } from 'child_process';
-import Database     from 'better-sqlite3';
 
 import type { BaseRepository }   from '../../core/repositories/sql/base.repository';
-import { MigrationRepository, type CorrectionOutcome } from '../../core/repositories/sql/migration.repository';
-import { correctionMessage }    from './correction-message';
+import { registerBackupDialogs } from './backup-dialogs';
+import { MigrationRepository }  from '../../core/repositories/sql/migration.repository';
+import { recoverDatabase, type Recovery } from '../../core/repositories/sql/database-file';
+import { markCorrectionSeen, unseenCorrection } from '../../core/repositories/sql/migrations/past-records-correction';
+import { backupFailedMessage, correctionFailedMessage, correctionMessage, recoveryMessage, type Message } from './startup-messages';
 import { createRepositories }   from '../../core/repositories/sql/index';
 import { ServiceContainer }     from '../../core/services/index';
 import { EventBus }             from '../../core/events/event-bus';
@@ -197,8 +199,8 @@ const getCurrentUser = (): UserPublic | null => currentUser;
 const setCurrentUser = (u: UserPublic | null): void => { currentUser = u; };
 
 let baseRepo: BaseRepository | null = null;
-let pendingCorruptionAlert: string | null = null;
-let pendingCorrection: CorrectionOutcome = null;
+let pendingRecovery: Recovery | null = null;
+let correctionError: string | null = null;
 
 // ─── Database Initialisation ─────────────────────────────────────────────────
 
@@ -207,83 +209,7 @@ async function initDatabase(): Promise<ServiceContainer> {
 
   const dbFile = path.join(dataPath, 'pharmasys.db');
 
-  // ── Corruption recovery ────────────────────────────────────────────────
-  // Try to open the database file. If it's corrupted, attempt auto-restore
-  // from the most recent backup.
-  if (fs.existsSync(dbFile)) {
-    try {
-      // Quick open + sanity check
-      const testDb = new Database(dbFile, { readonly: true });
-      try {
-        // better-sqlite3 opens lazily, so a corrupt / all-zero / non-SQLite file
-        // does NOT fail on `new Database(...)`. Force a real header + schema read
-        // here so corruption is detected. This MUST be outside the users-table
-        // check below — otherwise SQLITE_NOTADB gets swallowed as "table missing".
-        testDb.prepare('SELECT name FROM sqlite_master LIMIT 1').get();
-        try {
-          const row = testDb.prepare('SELECT COUNT(*) as cnt FROM users').get() as any;
-          console.log(`[DB] Database loaded — ${row?.cnt ?? 0} user(s) found`);
-        } catch { /* table may not exist yet — that's OK */ }
-      } finally {
-        testDb.close();
-      }
-    } catch (loadErr) {
-      // Database file is corrupted — preserve it and attempt recovery
-      const corruptPath = `${dbFile}.corrupted.${Date.now()}`;
-      try { fs.renameSync(dbFile, corruptPath); } catch { /* best effort */ }
-      console.error(`[DB] Corrupted database file — renamed to ${path.basename(corruptPath)}`);
-      console.error(`[DB] Load error: ${(loadErr as Error).message}`);
-
-      let restored = false;
-      const backupDir = path.join(dataPath, 'backups');
-      if (fs.existsSync(backupDir)) {
-        const baks = fs.readdirSync(backupDir)
-          .filter(f => f.startsWith('pharmasys-backup-') && f.endsWith('.bak'))
-          .sort().reverse();
-        for (const bak of baks) {
-          try {
-            const bakPath = path.join(backupDir, bak);
-            // Validate backup is a valid SQLite file
-            const bakDb = new Database(bakPath, { readonly: true });
-            bakDb.close();
-            // Copy backup to db path
-            fs.copyFileSync(bakPath, dbFile);
-            console.log(`[DB] Restored from backup: ${bak}`);
-            const tsMatch = bak.match(/pharmasys-backup-([\dT:.\-]+Z?)/);
-            let ageDescription = '';
-            if (tsMatch) {
-              const isoLike = tsMatch[1].replace(/-(\d{2})-(\d{2})-(\d{3}Z?)$/, ':$1:$2.$3');
-              const bakDate = new Date(isoLike);
-              if (!isNaN(bakDate.getTime())) {
-                const ageMs = Date.now() - bakDate.getTime();
-                const hours = Math.floor(ageMs / 3_600_000);
-                const minutes = Math.floor((ageMs % 3_600_000) / 60_000);
-                ageDescription = hours > 0
-                  ? `Backup is ${hours}h ${minutes}m old (taken ${bakDate.toLocaleString()}). `
-                  : `Backup is ${minutes}m old (taken ${bakDate.toLocaleString()}). `;
-              }
-            }
-            pendingCorruptionAlert =
-              `Restored from: ${bak}\n` +
-              `${ageDescription}\n` +
-              `The corrupted file has been preserved at:\n${path.basename(corruptPath)}`;
-            restored = true;
-            break;
-          } catch { /* backup unreadable — try next */ }
-        }
-      }
-
-      if (!restored) {
-        console.log('[DB] No usable backup found — starting with fresh empty database');
-        pendingCorruptionAlert =
-          'Database was corrupted and no backup was available to restore from.\n\n' +
-          'A fresh empty database has been created. Previous data has been lost.\n\n' +
-          `The corrupted file has been preserved at:\n${corruptPath}`;
-      }
-    }
-  } else {
-    console.log(`[DB] No database file found at ${dbFile} — creating new database`);
-  }
+  pendingRecovery = await recoverDatabase(dbFile, path.join(dataPath, 'backups'));
 
   // ── Open database (better-sqlite3 creates the file if it doesn't exist) ──
   // WAL mode + foreign keys are set inside BaseRepository constructor.
@@ -291,8 +217,7 @@ async function initDatabase(): Promise<ServiceContainer> {
   baseRepo = repos.base;
 
   // Run schema creation, migrations, seed data — safe to call on every startup
-  const migration = new MigrationRepository(repos.base, dataPath);
-  pendingCorrection = (await migration.initialise(isDev)).correction;
+  ({ correctionError } = await new MigrationRepository(repos.base, dataPath).initialise(isDev));
 
   // Convert any old encrypted backups (.enc) to raw SQLite (.bak) while key exists
   try { repos.backup.migrateEncryptedBackups(); } catch (err) {
@@ -477,7 +402,8 @@ function registerPdfParseHandler(): void {
 
 function registerAllAppHandlers(): void {
   if (!services) return;
-  registerAllHandlers(ipcMain, services, getCurrentUser, setCurrentUser);
+  const router = registerAllHandlers(ipcMain, services, getCurrentUser, setCurrentUser);
+  registerBackupDialogs(router, services, dataPath);
   registerPdfParseHandler();
 }
 
@@ -598,76 +524,6 @@ async function bootMainApp(): Promise<void> {
   // ── Register IPC/REST handlers ─────────────────────────────────────
   registerAllAppHandlers();
 
-  // Backup save-as dialog
-  ipcMain.handle('backup:saveAs', async (_event, sourcePath: string) => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-    if (!win) return { success: false, error: 'No window available' };
-    const backupDir = path.resolve(path.join(dataPath, 'backups'));
-    const resolvedSource = path.resolve(sourcePath);
-    if (!resolvedSource.startsWith(backupDir + path.sep) && resolvedSource !== backupDir) {
-      return { success: false, error: 'Invalid backup source path' };
-    }
-    const defaultName = path.basename(sourcePath);
-    const ext = path.extname(defaultName).replace('.', '') || 'bak';
-    const { filePath, canceled } = await dialog.showSaveDialog(win, {
-      title: 'Save Backup As',
-      defaultPath: defaultName,
-      filters: [{ name: 'PharmaSys Backup', extensions: [ext] }],
-    });
-    win.webContents.focus(); // native dialog can leave inputs unresponsive until refocus
-    if (canceled || !filePath) return { success: false };
-    try {
-      fs.copyFileSync(sourcePath, filePath);
-      return { success: true, savedPath: filePath };
-    } catch (err) {
-      return { success: false, error: `Failed to save backup: ${(err as Error).message}` };
-    }
-  });
-
-  // Restore backup from external file
-  ipcMain.handle('backup:restoreFromFile', async () => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-    if (!win) return { success: false, error: 'No window available' };
-    const { filePaths, canceled } = await dialog.showOpenDialog(win, {
-      title: 'Select Backup File',
-      filters: [{ name: 'PharmaSys Backup', extensions: ['bak', 'enc', 'sqlite'] }],
-      properties: ['openFile'],
-    });
-    win.webContents.focus(); // native dialog can leave inputs unresponsive until refocus
-    if (canceled || filePaths.length === 0) return { success: false };
-    const selectedFile = filePaths[0];
-    const backupDir = path.join(dataPath, 'backups');
-    if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
-
-    // Temp-then-promote: copy to a temporary file first
-    const tmpFilename = `restore-${Date.now()}.tmp`;
-    const tmpPath = path.join(backupDir, tmpFilename);
-    fs.copyFileSync(selectedFile, tmpPath);
-    
-    try {
-      // Whitelist the extension (dialog already restricts these) and verify the promoted
-      // path stays inside the backup directory — symmetry with backup:saveAs (defense-in-depth).
-      const rawExt = path.extname(selectedFile).toLowerCase();
-      const ext = ['.bak', '.enc', '.sqlite'].includes(rawExt) ? rawExt : '.bak';
-      const finalFilename = `pharmasys-backup-${new Date().toISOString().replace(/[:.]/g, '-')}-imported${ext}`;
-      const resolvedBackupDir = path.resolve(backupDir);
-      const finalPath = path.resolve(resolvedBackupDir, finalFilename);
-      if (!finalPath.startsWith(resolvedBackupDir + path.sep)) {
-        throw new Error('Invalid backup destination path');
-      }
-      await services!.backup.restore(tmpFilename, currentUser?.id ?? 0, finalFilename);
-
-      // If successful, promote the temp file to a permanent backup file
-      fs.renameSync(tmpPath, finalPath);
-
-      return { success: true, restartRequired: true };
-    } catch (err) {
-      // If it fails, remove the temp file so we don't pollute the directory
-      try { fs.unlinkSync(tmpPath); } catch { /* ignore */ }
-      return { success: false, error: (err as Error).message };
-    }
-  });
-
   // ── REST server ────────────────────────────────────────────────────
   if (deviceMode === 'server' || isDev || process.argv.includes('--rest')) {
     const port = Number(process.env.REST_PORT ?? deviceConfig.serverPort);
@@ -681,23 +537,33 @@ async function bootMainApp(): Promise<void> {
   }
 
   // ── Auto-backup timer ──────────────────────────────────────────────
-  let autoBackupTimer: ReturnType<typeof setInterval> | null = null;
-  async function startAutoBackupTimer() {
-    if (autoBackupTimer) clearInterval(autoBackupTimer);
-    // Default 1 hour (halved from 2h) so the maximum data-loss window after an
-    // auto-restore is shorter. User can override via the auto_backup_hours setting.
-    const hours = parseInt(await services!.settings.get('auto_backup_hours') ?? '1', 10) || 1;
-    if (hours <= 0) return;
-    console.log(`[AutoBackup] Scheduled every ${hours} hours`);
-    autoBackupTimer = setInterval(async () => {
+  let autoBackupTimer: ReturnType<typeof setTimeout> | null = null;
+  let backupWarningShown = false;
+  async function scheduleAutoBackup(failed = false): Promise<void> {
+    if (autoBackupTimer) clearTimeout(autoBackupTimer);
+    const saved = parseFloat(await services!.settings.get('auto_backup_hours') ?? '');
+    const hours = Number.isNaN(saved) ? 1 : saved;
+    if (hours <= 0) return; // 0 turns automatic backups off
+    const interval = hours * 3_600_000;
+    const wait = failed ? interval : await services!.backup.untilNextAutomatic(hours);
+    autoBackupTimer = setTimeout(async () => {
+      let error: unknown = null;
       try {
-        const entry = await services!.backup.create(0, 'auto');
+        const entry = await services!.backup.createAutomatic();
         console.log(`[AutoBackup] Created: ${entry.filename}`);
-      } catch (err) { console.error('[AutoBackup] Failed:', err); }
-    }, hours * 3_600_000);
+      } catch (err) {
+        error = err;
+        console.error('[AutoBackup] Failed:', err);
+      }
+      void scheduleAutoBackup(error !== null);
+      if (error !== null && !backupWarningShown) {
+        backupWarningShown = true;
+        await showMessage(backupFailedMessage(error instanceof Error ? error.message : String(error), await services!.settings.get('language')));
+      }
+    }, Math.min(Math.max(wait, 60_000), 2 ** 31 - 1)); // not while the app is starting, and no more than a timer can count
   }
-  startAutoBackupTimer();
-  ipcMain.on('autoBackupTimerRestart', () => { startAutoBackupTimer(); });
+  void scheduleAutoBackup();
+  ipcMain.on('autoBackupTimerRestart', () => { void scheduleAutoBackup(); });
 
   // ── Recurring expense timer ────────────────────────────────────────
   let recurringExpenseTimer: ReturnType<typeof setTimeout> | null = null;
@@ -726,46 +592,33 @@ async function bootMainApp(): Promise<void> {
 
   createWindow();
 
-  // Tell the shop, once, what the correction of past records did.
-  const correction = pendingCorrection;
-  pendingCorrection = null;
-  const message = correctionMessage(correction, await services.settings.get('language'));
-  if (message) {
-    setTimeout(async () => {
-      if (!mainWindow || mainWindow.isDestroyed()) return;
-      const { response } = await dialog.showMessageBox(mainWindow, { ...message, noLink: true });
-      if (response === 1 && correction && 'report' in correction && correction.report) await shell.openPath(correction.report);
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.focus();
-    }, 1500); // brief delay so the main window has time to render first
-  }
+  setTimeout(() => { void showStartupMessages(); }, 1500); // brief delay so the main window has time to render first
+}
 
-  // Show deferred corruption alert (if database was corrupted on startup).
-  // Use the SYNC variant — the user must acknowledge that data may be missing
-  // before they start working. A non-blocking toast was previously dismissed by
-  // accident and the user only realized days later that recent data was gone.
-  if (pendingCorruptionAlert) {
-    const msg = pendingCorruptionAlert;
-    pendingCorruptionAlert = null;
-    setTimeout(() => {
-      try {
-        dialog.showMessageBoxSync(mainWindow!, {
-          type: 'warning',
-          title: 'Database Recovered — Data Loss Possible',
-          message: 'Database was recovered from a backup. Some recent data may be missing.',
-          detail: msg,
-          buttons: ['I understand'],
-          defaultId: 0,
-          noLink: true,
-        });
-      } catch {
-        /* mainWindow may have been destroyed during a reconfigure — best effort */
-      }
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.focus();
-        mainWindow.webContents.focus();
-      }
-    }, 1500); // brief delay so the main window has time to render first
+/** Show a message box and wait until it is closed. Returns the button that was pressed. */
+async function showMessage(message: Message): Promise<number> {
+  if (!mainWindow || mainWindow.isDestroyed()) return 0;
+  const { response } = await dialog.showMessageBox(mainWindow, { ...message, defaultId: 0, noLink: true });
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.focus();
+    mainWindow.webContents.focus(); // native dialog can leave inputs unresponsive until refocus
   }
+  return response;
+}
+
+/** Tell the shop what happened to its data at startup: a recovery, the correction of past records. */
+async function showStartupMessages(): Promise<void> {
+  if (!services || !baseRepo) return;
+  const language = await services.settings.get('language');
+  if (pendingRecovery) await showMessage(recoveryMessage(pendingRecovery, language));
+  pendingRecovery = null;
+
+  if (correctionError) await showMessage(correctionFailedMessage(correctionError, language));
+  const correction = await unseenCorrection(baseRepo);
+  if (!correction) return;
+  const message = correctionMessage(correction, language);
+  if (message && await showMessage(message) === 1 && correction.report) await shell.openPath(correction.report);
+  await markCorrectionSeen(baseRepo, correction);
 }
 
 // ─── Application Lifecycle ────────────────────────────────────────────────────
