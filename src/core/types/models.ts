@@ -1149,6 +1149,16 @@ export interface CreatePurchaseItemInput {
   expiry_date: string;
   batch_number?: string;
   /**
+   * The units the quantity, cost and prices above are given in (product_id
+   * lines; new_product has its own). Where the product's differ, the line is
+   * restated in the product's.
+   */
+  line_units?: {
+    parent_unit: string;
+    child_unit?: string | null;
+    conversion_factor?: number;
+  };
+  /**
    * Match step: give the matched product (product_id) the invoice's units
    * before this line is received. `rescale_stock` says what existing stock
    * keeps when the conversion factor changes: its unit count (default) or its

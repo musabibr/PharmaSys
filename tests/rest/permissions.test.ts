@@ -145,6 +145,22 @@ describe.each([['the server\'s window', () => office], ['a LAN client', () => ti
     await expect(ask().transactions.create(mixed)).resolves.toMatchObject({ payment_method: 'mixed' });
   });
 
+  it('changes a product\'s units with an invoice only with the right to manage products', async () => {
+    const line = {
+      product_id: product, quantity: 1, cost_per_parent: 500, selling_price_parent: 1000, expiry_date: '2040-01-31',
+      product_units: { parent_unit: 'Box', child_unit: 'Bottle', conversion_factor: 6 },
+    };
+    const invoice = { purchase_date: '2026-12-01', total_amount: 500, payment_plan: { type: 'full', payment_method: 'cash' }, pending_items: [{ raw_data: '{"quantity":1,"costPerParent":500}' }] };
+    await mayDo('purchases.view', 'purchases.manage');
+    const { id } = await ask().purchases.create(invoice as any);
+    const [parked] = await ask().purchases.getPendingItems(id);
+    await refused(ask().purchases.create({ ...invoice, items: [line], pending_items: [] } as any)).toMatchObject({ code: 'PERMISSION_ERROR' });
+    await refused(ask().purchases.addItems(id, { items: [line] } as any)).toMatchObject({ code: 'PERMISSION_ERROR' });
+    await refused(ask().purchases.completePendingItem(parked.id, line as any)).toMatchObject({ code: 'PERMISSION_ERROR' });
+    await mayDo('purchases.view', 'purchases.manage', 'inventory.products.manage');
+    await expect(ask().purchases.completePendingItem(parked.id, line as any)).resolves.toMatchObject({ id });
+  });
+
   it('keeps "own" to the user\'s own sales and shifts', async () => {
     if (!await ctx.services.shift.getCurrent(1)) await ctx.services.shift.open(1, 7000);
     const mine = (await ctx.services.shift.getCurrent(sara))!.id;

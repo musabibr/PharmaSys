@@ -12,12 +12,13 @@ import type {
   UpdatePurchaseInput, ExpensePaymentMethod,
   PaymentAdjustmentStrategy, PurchasePendingItem, EnrichedPendingItem,
   SupplierProductFilters, SupplierProductRecord,
-  ProductSupplierRecord, PurchaseMatchContext,
+  Product, ProductSupplierRecord, PurchaseMatchContext,
   PurchasePaymentStatus,
 } from '../types/models';
 import { Validate } from '../common/validation';
 import { Money } from '../common/money';
 import { lineTotal, parkedLineTotal } from '../common/purchase-lines';
+import { restateLine } from '../common/purchase-match';
 import { batchExpiry, isExpired, isNoExpiry, todayLocalISO } from '../common/expiry';
 import { NotFoundError, ValidationError, BusinessRuleError, InternalError, TotalMismatchError } from '../types/errors';
 import { diffValues } from '../common/audit-diff';
@@ -883,6 +884,27 @@ export class PurchaseService {
     return result;
   }
 
+  /** A line restated in the units of the product it is received for (a box of 10 strips as boxes of 3). */
+  private static _inUnitsOf(
+    product: Product,
+    item: CreatePurchaseItemInput,
+    units: { parent_unit?: string; child_unit?: string | null; conversion_factor?: number } | undefined,
+  ): CreatePurchaseItemInput {
+    if (!units) return item;
+    const line = restateLine(
+      { quantity: item.quantity, cost: item.cost_per_parent, sellPrice: item.selling_price_parent, sellPriceChild: item.selling_price_child ?? 0 },
+      { parentUnit: units.parent_unit ?? '', childUnit: units.child_unit ?? '', convFactor: units.conversion_factor ?? 1 },
+      { parentUnit: product.parent_unit ?? '', childUnit: product.child_unit ?? '', convFactor: product.conversion_factor || 1 },
+    );
+    return {
+      ...item,
+      quantity: line.quantity,
+      cost_per_parent: line.cost,
+      selling_price_parent: line.sellPrice,
+      selling_price_child: line.sellPriceChild || undefined,
+    };
+  }
+
   /**
    * Process purchase items: create new products/batches or add batches to existing products.
    * Called inside the createPurchase transaction.
@@ -914,6 +936,10 @@ export class PurchaseService {
         }
         const product = await this.productRepo.getById(item.product_id);
         if (!product) throw new NotFoundError('Product', item.product_id);
+        if (product.is_active === 0) {
+          throw new BusinessRuleError(`"${product.name}" has been deleted, so nothing can be received for it`);
+        }
+        const received = PurchaseService._inUnitsOf(product, item, item.line_units);
         await this._fillProductDetails(product, item, userId);
 
         // Update barcode on existing product if it has none and the invoice provides one.
@@ -931,22 +957,22 @@ export class PurchaseService {
 
         const cf = product.conversion_factor || 1;
         const expiry = batchExpiry(item.expiry_date, product.name);
-        const batchId = await this._createBatch(item.product_id, cf, { ...item, expiry_date: expiry });
+        const batchId = await this._createBatch(item.product_id, cf, { ...received, expiry_date: expiry });
 
         // Propagate the new batch's selling price to all OTHER active batches of
         // this product. Without this, POS sells from the oldest-expiry batch first
         // (FIFO) — so a freshly raised price wouldn't take effect until the older
         // stock was fully sold. Cost is intentionally NOT touched: per-batch cost
         // is required for accurate margin and FIFO COGS.
-        await this._propagateSellingPrice(item.product_id, cf, batchId, item, userId);
+        await this._propagateSellingPrice(item.product_id, cf, batchId, received, userId);
 
         await this.purchaseRepo.insertItem({
           purchase_id: purchaseId,
           product_id: item.product_id,
           batch_id: batchId,
-          quantity_received: item.quantity,
-          cost_per_parent: Money.roundCost(item.cost_per_parent),
-          selling_price_parent: Money.round(item.selling_price_parent),
+          quantity_received: received.quantity,
+          cost_per_parent: Money.roundCost(received.cost_per_parent),
+          selling_price_parent: Money.round(received.selling_price_parent),
           line_total: lineTotal(item.quantity, item.cost_per_parent),
           expiry_date: isNoExpiry(expiry) ? null : expiry,
           batch_number: item.batch_number ?? null,
@@ -1019,23 +1045,24 @@ export class PurchaseService {
         }
 
         const cf = existingProduct ? (existingProduct.conversion_factor || 1) : (np.conversion_factor ?? 1);
+        const received = existingProduct ? PurchaseService._inUnitsOf(existingProduct, item, np) : item;
         const expiry = batchExpiry(item.expiry_date, np.name);
-        const batchId = await this._createBatch(productId, cf, { ...item, expiry_date: expiry });
+        const batchId = await this._createBatch(productId, cf, { ...received, expiry_date: expiry });
 
         // For barcode-matched existing products, propagate the new selling price
         // to other active batches (same rationale as the existing-product path).
         // For brand-new products there are no prior batches to update — skip.
         if (existingProduct) {
-          await this._propagateSellingPrice(productId, cf, batchId, item, userId);
+          await this._propagateSellingPrice(productId, cf, batchId, received, userId);
         }
 
         await this.purchaseRepo.insertItem({
           purchase_id: purchaseId,
           product_id: productId,
           batch_id: batchId,
-          quantity_received: item.quantity,
-          cost_per_parent: Money.roundCost(item.cost_per_parent),
-          selling_price_parent: Money.round(item.selling_price_parent),
+          quantity_received: received.quantity,
+          cost_per_parent: Money.roundCost(received.cost_per_parent),
+          selling_price_parent: Money.round(received.selling_price_parent),
           line_total: lineTotal(item.quantity, item.cost_per_parent),
           expiry_date: isNoExpiry(expiry) ? null : expiry,
           batch_number: item.batch_number ?? null,

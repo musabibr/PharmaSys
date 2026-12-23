@@ -163,6 +163,34 @@ export function toReceivingUnits(quantity: number, cost: number, countsIn: Count
   return receiveLine(quantity, cost, countsIn === 'child' && cf > 1 ? { num: 1, den: cf } : { num: 1, den: 1 });
 }
 
+/** What a line brings in: quantity, and cost and prices per pack of its units (0: no small-unit price given). */
+export interface PricedLine {
+  quantity: number;
+  cost: number;
+  sellPrice: number;
+  sellPriceChild: number;
+}
+
+/**
+ * A line restated in other units: the same goods at the same value. Two
+ * boxes of 10 strips become 6.67 boxes of 3, each at three tenths of the
+ * price. Goes by unit names and pack sizes only; units with nothing in common
+ * are taken one for one.
+ */
+export function restateLine(line: PricedLine, from: Units, to: Units): PricedLine {
+  const target = normalizeUnits(to);
+  const { countsIn } = guessCountsIn({ unit: from.parentUnit, cost: line.cost, childUnit: from.childUnit, convFactor: from.convFactor }, target, null);
+  const reading = countingFor(countsIn, from, target);
+  const { quantity, costPerParent } = receiveLine(line.quantity, line.cost, reading);
+  const sameSmallUnit = target.convFactor > 1 && sameUnit(normalizeUnits(from).childUnit, target.childUnit);
+  return {
+    quantity,
+    cost: costPerParent,
+    sellPrice: Math.round((line.sellPrice * reading.den) / reading.num),
+    sellPriceChild: sameSmallUnit ? line.sellPriceChild : countsIn === 'child' ? line.sellPrice : 0,
+  };
+}
+
 /** Markup of a price over a cost, % (one decimal); null without a cost. */
 export function markupPct(price: number, cost: number): number | null {
   const c = Number(cost) || 0;

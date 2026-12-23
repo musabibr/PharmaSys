@@ -151,6 +151,7 @@ export function registerPurchaseHandlers(router: IpcRouter, services: ServiceCon
   }, canView);
 
   router.handle('purchases:completePendingItem', async (user, pendingItemId: number, itemData: CreatePurchaseItemInput) => {
+    assertProductUnitsAllowed(user!, [itemData]);
     return await services.purchase.completePendingItem(pendingItemId, itemData, user!.id);
   }, { permission: 'purchases.manage' });
 

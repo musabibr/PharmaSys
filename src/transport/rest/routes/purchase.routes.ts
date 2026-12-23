@@ -185,6 +185,7 @@ export function purchaseRoutes(services: ServiceContainer): Router {
   // ─── Pending Items ─────────────────────────────────────────────────────────────
 
   router.post('/pending-items/:pendingItemId/complete', requireMicroPerm('purchases.manage'), handle(async (req, res) => {
+    assertProductUnitsAllowed(req.user!, [req.body]);
     res.json({ data: await services.purchase.completePendingItem(Number(req.params.pendingItemId), req.body, req.user!.id) });
   }));
 
