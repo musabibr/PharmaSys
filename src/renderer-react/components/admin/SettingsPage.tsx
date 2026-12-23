@@ -196,7 +196,7 @@ export function SettingsPage() {
   const [savingPreferences, setSavingPreferences] = useState(false);
 
   // ── Security Settings (admin-only) ──────────────────────────────────────
-  const [sessionTimeout, setSessionTimeout] = useState('30');
+  const [sessionTimeout, setSessionTimeout] = useState('0');
   const [lockoutAttempts, setLockoutAttempts] = useState('5');
   const [lockoutDuration, setLockoutDuration] = useState('15');
   const [savingSecurity, setSavingSecurity] = useState(false);
@@ -264,7 +264,7 @@ export function SettingsPage() {
       setReturnWindowShifts(number('return_window_shifts'));
       setReturnWindowDays(number('return_window_days'));
       setVoidWindowHours(number('void_window_hours'));
-      setSessionTimeout(s['session_timeout_minutes'] || '30');
+      setSessionTimeout(number('session_timeout_minutes'));
       setLockoutAttempts(number('account_lockout_attempts'));
       setLockoutDuration(number('account_lockout_duration_minutes'));
       setBankAccounts(parseBankAccounts(s['bank_config']));
@@ -458,18 +458,14 @@ export function SettingsPage() {
   }
 
   async function handleSaveSecuritySettings() {
-    const timeout = parseInt(sessionTimeout, 10);
-    if (isNaN(timeout) || timeout < 1) {
-      toast.error(t('Session timeout must be at least 1 minute'));
-      return;
-    }
     if (hasBadNumber([
+      ['session_timeout_minutes', 'Session Timeout (minutes)', sessionTimeout],
       ['account_lockout_attempts', 'Lockout Attempts', lockoutAttempts],
       ['account_lockout_duration_minutes', 'Lockout Duration (minutes)', lockoutDuration],
     ])) return;
     await saveKeys(
       {
-        session_timeout_minutes: String(timeout),
+        session_timeout_minutes: sessionTimeout,
         account_lockout_attempts: lockoutAttempts,
         account_lockout_duration_minutes: lockoutDuration,
       },
@@ -1357,11 +1353,14 @@ export function SettingsPage() {
                       <Input
                         id="session-timeout"
                         type="number"
-                        min={1}
+                        min={0}
                         step={1}
                         value={sessionTimeout}
                         onChange={(e) => setSessionTimeout(e.target.value)}
                       />
+                      <p className="text-xs text-muted-foreground">
+                        {t('Asks for the password after this long without use, except during a sale. 0 turns it off.')}
+                      </p>
                     </div>
 
                     <div className="space-y-1.5">

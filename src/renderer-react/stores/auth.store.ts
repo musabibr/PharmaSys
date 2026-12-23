@@ -12,16 +12,15 @@ interface AuthState {
   isAuthenticated: boolean;
   isFirstLaunch: boolean;
   isLoading: boolean;
-  /** Set on the login page if the user didn't choose to log out. */
-  endedBecause: 'expired' | null;
-  /** Whose sale is in the cart. */
-  cartOwnerId: number | null;
+  /** The session ended by itself. The page waits under a password prompt (SessionLock). */
+  locked: 'expired' | 'idle' | null;
 
   login: (username: string, password: string) => Promise<User>;
   completeLogin: () => void;
   logout: () => Promise<void>;
-  /** Back to the login page without being asked. The cart waits for the same user. */
-  endSession: (reason: 'expired') => void;
+  endSession: (reason: 'expired' | 'idle') => void;
+  /** Carry on after endSession(), as the same user. */
+  unlock: (password: string) => Promise<void>;
   checkSession: () => Promise<void>;
   loadAppInfo: () => Promise<void>;
 
@@ -32,24 +31,27 @@ interface AuthState {
   isAdmin: () => boolean;
 }
 
+async function signIn(username: string, password: string): Promise<User> {
+  const result = await api.auth.login(username, password);
+  if ('error' in result) {
+    throw new Error(result.error);
+  }
+  // IPC returns { success, user } or raw User — extract the user object
+  return ('user' in result ? result.user : result) as User;
+}
+
 export const useAuthStore = create<AuthState>((set, get) => ({
   currentUser: null,
   isAuthenticated: false,
   isFirstLaunch: false,
   isLoading: true,
-  endedBecause: null,
-  cartOwnerId: null,
+  locked: null,
 
   login: async (username: string, password: string) => {
-    const result = await api.auth.login(username, password);
-    if ('error' in result) {
-      throw new Error(result.error);
-    }
-    // IPC returns { success, user } or raw User — extract the user object
-    const user = ('user' in result ? result.user : result) as User;
-    if (user.id !== get().cartOwnerId) useCartStore.getState().clear();
+    const user = await signIn(username, password);
+    useCartStore.getState().clear();
     set({
-      currentUser: user, cartOwnerId: user.id, endedBecause: null,
+      currentUser: user, locked: null,
       // With a password they were given, LoginPage first asks for a new one
       // and then calls completeLogin().
       isAuthenticated: user.must_change_password !== 1,
@@ -67,15 +69,25 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   logout: async () => {
     useCartStore.getState().clear();
     useShiftStore.getState().reset();
-    set({ currentUser: null, isAuthenticated: false, endedBecause: null });
+    set({ currentUser: null, isAuthenticated: false, locked: null });
     // The server may be gone, or have ended the session itself.
     await api.auth.logout().catch(() => {});
   },
 
   endSession: (reason) => {
-    if (!get().currentUser) return;
-    useShiftStore.getState().reset();
-    set({ currentUser: null, isAuthenticated: false, endedBecause: reason });
+    const { currentUser, isAuthenticated, locked } = get();
+    if (!currentUser || locked) return;
+    // Without a page to keep: the login page, waiting for a new password
+    set(isAuthenticated ? { locked: reason } : { currentUser: null });
+    if (reason === 'idle') api.auth.logout().catch(() => {});
+  },
+
+  unlock: async (password) => {
+    const user = await signIn(get().currentUser!.username, password);
+    // Given a new password in the meantime, which only the login page can replace
+    if (user.must_change_password === 1) return await get().logout();
+    set({ currentUser: user, locked: null });
+    await useShiftStore.getState().loadCurrentShift();
   },
 
   checkSession: async () => {
@@ -87,7 +99,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         : result;
       const u = user as User | null;
       const authenticated = !!u && u.must_change_password !== 1;
-      set({ currentUser: u, cartOwnerId: u?.id ?? null, isAuthenticated: authenticated, isLoading: false });
+      set({ currentUser: u, isAuthenticated: authenticated, isLoading: false });
     } catch {
       set({ currentUser: null, isAuthenticated: false, isLoading: false });
     }

@@ -4,11 +4,13 @@ import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { ConnectionOverlay } from './ConnectionOverlay';
+import { useIdleLock } from '@/hooks/useIdleLock';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 
 /** App shell — sidebar + header + page content outlet. */
 export function AppShell() {
   useKeyboardShortcuts();
+  useIdleLock();
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
   return (

@@ -12,6 +12,7 @@ import { useSettingsStore } from '@/stores/settings.store';
 import { useShiftStore } from '@/stores/shift.store';
 import { TourProvider } from '@/tours/TourProvider';
 import { LoginPage } from '@/components/auth/LoginPage';
+import { SessionLock } from '@/components/auth/SessionLock';
 import { DeviceSetupWizard } from '@/components/setup/DeviceSetupWizard';
 import { AppShell } from '@/components/layout/AppShell';
 import { useFirstPage } from '@/components/layout/Sidebar';
@@ -49,7 +50,7 @@ function LazyFallback() {
 /** Root app component — handles initialization, theme, and routing. */
 export function App() {
   const { t, i18n } = useTranslation();
-  const { isAuthenticated, isLoading, checkSession, loadAppInfo } = useAuthStore();
+  const { isAuthenticated, isLoading, locked, checkSession, loadAppInfo } = useAuthStore();
   const theme = useUiStore((s) => s.theme);
   const { loadSettings, isLoaded: settingsLoaded } = useSettingsStore();
   const storedLanguage = useSettingsStore((s) => s.settings['language'] || 'en');
@@ -178,6 +179,7 @@ export function App() {
   return (
     <DirectionProvider dir={dir}>
       {screen}
+      {locked && <SessionLock />}
       <Toaster
         position={dir === 'rtl' ? 'top-left' : 'top-right'}
         dir={dir}
