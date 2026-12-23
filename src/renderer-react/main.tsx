@@ -54,9 +54,6 @@ try {
     throw new Error('Root element #root not found');
   }
 
-  console.log('[PharmaSys] Mounting React app...');
-  console.log('[PharmaSys] window.api available:', !!window.api);
-
   ReactDOM.createRoot(rootEl).render(
     <React.StrictMode>
       <ErrorBoundary>

@@ -6,7 +6,9 @@ const loaders: Array<() => Promise<unknown>> = [];
 function page<Name extends string>(load: () => Promise<Record<NoInfer<Name>, ComponentType>>, name: Name): ComponentType {
   let Loaded: ComponentType | undefined;
   const loadPage = async () => ({ default: (Loaded = (await load())[name]) });
-  const Later = lazy(loadPage);
+  // lazy() remembers a failure for good; the next visit gets a new one
+  const later = (): ComponentType => lazy(() => loadPage().catch((err) => { Later = later(); throw err; }));
+  let Later = later();
   loaders.push(loadPage);
   return function Page() {
     // lazy() flickers even if the file is there. The choice stays while the page is open.

@@ -1791,6 +1791,8 @@
   "Recalculate prices": "إعادة احتساب الأسعار",
   "Recalculate overwrites all new prices, including manual edits.": "إعادة الاحتساب تستبدل جميع الأسعار الجديدة، بما فيها التعديلات اليدوية.",
   "Reload": "إعادة تحميل",
+  "This page could not be shown": "تعذّر عرض هذه الصفحة",
+  "The other pages still work, and a sale in the cart is kept.": "بقية الصفحات تعمل، والبيع الموجود في السلة محفوظ.",
   "Low margin only": "الهامش المنخفض فقط",
   "New margin": "الهامش الجديد",
   "Select all filtered rows": "تحديد كل الصفوف المعروضة",

@@ -593,5 +593,3 @@ contextBridge.exposeInMainWorld('api', {
   // Shown on the server itself.
   onStartupRecurringGenerated: () => () => {},
 });
-
-console.log(`[Preload-REST] PharmaSys client mode → ${SERVER_URL}`);

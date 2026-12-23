@@ -2,6 +2,7 @@ import { Suspense, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
+import { PageBoundary } from './PageBoundary';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { ConnectionOverlay } from './ConnectionOverlay';
 import { useIdleLock } from '@/hooks/useIdleLock';
@@ -28,9 +29,11 @@ export function AppShell() {
       <div className="flex flex-1 flex-col overflow-hidden">
         <Header onChangePassword={() => setChangePasswordOpen(true)} />
         <main className="flex-1 overflow-auto p-density">
-          <Suspense fallback={<PageLoading />}>
-            <Outlet />
-          </Suspense>
+          <PageBoundary>
+            <Suspense fallback={<PageLoading />}>
+              <Outlet />
+            </Suspense>
+          </PageBoundary>
         </main>
       </div>
       <ChangePasswordDialog

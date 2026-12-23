@@ -210,6 +210,12 @@ function createWindow(): void {
     win.loadFile(builtPage);
   }
 
+  // What goes wrong on a screen is kept with the other errors
+  win.webContents.on('console-message', (_event, level, message) => {
+    if (level === 3 && /^(\[PharmaSys\]|Uncaught)/.test(message)) console.error('[Screen]', message);
+  });
+  win.webContents.on('render-process-gone', (_event, { reason }) => console.error('[Screen] stopped:', reason));
+
   win.once('ready-to-show', () => {
     win.show();
     // DevTools: use Ctrl+Shift+I manually if needed
