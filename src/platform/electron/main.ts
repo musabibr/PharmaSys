@@ -23,10 +23,9 @@ import { backupFailedMessage, correctionFailedMessage, correctionMessage, recove
 import { createRepositories }   from '../../core/repositories/sql/index';
 import { ServiceContainer }     from '../../core/services/index';
 import { EventBus }             from '../../core/events/event-bus';
-import { registerAllHandlers }  from '../../transport/ipc/register';
+import { registerAllHandlers, type WindowSession } from '../../transport/ipc/register';
 import { startRestServer, getLanIp, getAllLanIps } from '../../transport/rest/index';
 import { startDiscoveryResponder, discoverServers } from '../../transport/discovery';
-import type { UserPublic }      from '../../core/types/models';
 
 // License system
 import { decodeKey }                                        from '../../license/activation-key';
@@ -119,11 +118,9 @@ let deviceMode: DeviceMode =
 
 let mainWindow:    BrowserWindow | null = null;
 let services:      ServiceContainer | null = null;
-let currentUser:   UserPublic | null = null;
 let isReconfiguringWindow = false; // Guard: prevent app.quit() during window recreation
 
-const getCurrentUser = (): UserPublic | null => currentUser;
-const setCurrentUser = (u: UserPublic | null): void => { currentUser = u; };
+const session: WindowSession = { login: null };
 
 let baseRepo: BaseRepository | null = null;
 let bus: EventBus | null = null;
@@ -245,7 +242,7 @@ function createWindow(): void {
   mainWindow.on('restore', () => mainWindow?.webContents.focus());
   mainWindow.on('closed', () => {
     mainWindow = null;
-    currentUser = null;
+    session.login = null;
   });
   mainWindow.webContents.on('will-navigate', (e) => e.preventDefault());
 }
@@ -330,7 +327,7 @@ function registerPdfParseHandler(): void {
 
 function registerAllAppHandlers(): void {
   if (!services) return;
-  const router = registerAllHandlers(ipcMain, services, getCurrentUser, setCurrentUser);
+  const router = registerAllHandlers(ipcMain, services, session);
   registerBackupDialogs(router, services, dataPath);
   registerPdfParseHandler();
 }

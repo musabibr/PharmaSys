@@ -105,10 +105,10 @@ describe('POST /api/v1/auth/logout', () => {
       .expect(401);
   });
 
-  it('rejects without token', async () => {
+  it('is fine with nobody logged in', async () => {
     await request(ctx.app)
       .post('/api/v1/auth/logout')
-      .expect(401);
+      .expect(200);
   });
 });
 
@@ -264,6 +264,11 @@ describe('POST /api/v1/auth/reset-password', () => {
       .expect(200);
 
     expect(res.body.data).toEqual({ success: true });
+
+    // Whoever was logged in with the old password no longer is.
+    await authRequest(ctx.app, ctx.tokens.admin).get('/api/v1/auth/me').expect(401);
+    const login = await request(ctx.app).post('/api/v1/auth/login').send({ username: 'admin', password: 'admin123' }).expect(200);
+    ctx.tokens.admin = login.body.data.token;
   });
 
   it('rejects wrong answer', async () => {

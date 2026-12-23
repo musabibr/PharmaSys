@@ -1,6 +1,7 @@
 import type { BaseRepository } from './base.repository';
 import type { IAuthRepository } from '../../types/repositories';
-import type { User } from '../../types/models';
+import type { User, UserPublic } from '../../types/models';
+import { PUBLIC_USER_COLUMNS } from './user.repository';
 
 export class AuthRepository implements IAuthRepository {
   constructor(private readonly base: BaseRepository) {}
@@ -16,6 +17,24 @@ export class AuthRepository implements IAuthRepository {
               created_at, updated_at
        FROM users WHERE username = ? AND is_active = 1`,
       [username]
+    );
+  }
+
+  /** The salt in front of a password's hash is new for every password. */
+  async getPasswordSalt(userId: number): Promise<string | undefined> {
+    const row = await this.base.getOne<{ salt: string }>(
+      `SELECT substr(password_hash, 1, instr(password_hash, ':') - 1) AS salt FROM users WHERE id = ?`,
+      [userId]
+    );
+    return row?.salt;
+  }
+
+  /** The user, if active and still with the password that has this salt. */
+  async findLoggedIn(userId: number, salt: string): Promise<UserPublic | undefined> {
+    return await this.base.getOne<UserPublic>(
+      `SELECT ${PUBLIC_USER_COLUMNS} FROM users
+       WHERE id = ? AND is_active = 1 AND instr(password_hash, ? || ':') = 1`,
+      [userId, salt]
     );
   }
 

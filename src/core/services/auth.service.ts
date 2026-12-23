@@ -39,9 +39,20 @@ function lockoutUntil(minutes: number): string {
   return new Date(Date.now() + minutes * 60 * 1000).toISOString();
 }
 
+/**
+ * What a login leaves behind: who, and the salt of the password it was made
+ * with. It counts until that password changes or the user is deactivated,
+ * wherever that is done: on any device, or by restoring a backup.
+ */
+export interface Login {
+  readonly userId: number;
+  readonly salt: string;
+}
+
 export interface LoginResult {
   user: UserPublic;
   mustChangePassword: boolean;
+  login: Login;
 }
 
 export class AuthService {
@@ -99,7 +110,21 @@ export class AuthService {
     });
 
     const pub = await this.userRepo.getById(user.id);
-    return { user: pub!, mustChangePassword: user.must_change_password === 1 };
+    return {
+      user: pub!,
+      mustChangePassword: user.must_change_password === 1,
+      login: await this.loginOf(user.id),
+    };
+  }
+
+  /** For someone who just proved who they are, or changed their own password. */
+  async loginOf(userId: number): Promise<Login> {
+    return { userId, salt: await this.repo.getPasswordSalt(userId) ?? '' };
+  }
+
+  /** The user as they are right now, so new rights count at once; undefined if the login no longer does. */
+  async whoIs({ userId, salt }: Login): Promise<UserPublic | undefined> {
+    return await this.repo.findLoggedIn(userId, salt);
   }
 
   async changePassword(

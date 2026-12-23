@@ -26,7 +26,14 @@ export class ValidationError extends AppError {
   }
 }
 
-/** 401 — Not authenticated */
+/** 401 — Nobody is logged in, or no longer. Clients go back to the login page. */
+export class SessionExpiredError extends AppError {
+  constructor() {
+    super('Your session has ended. Please log in again.', 401, 'SESSION_EXPIRED');
+  }
+}
+
+/** 401 — Wrong username or password */
 export class AuthenticationError extends AppError {
   constructor(message = 'Authentication required') {
     super(message, 401, 'AUTHENTICATION_ERROR');

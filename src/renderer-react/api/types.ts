@@ -1067,7 +1067,8 @@ export interface PharmaSysApi {
     getSecurityQuestion(username: string): Promise<{ question: string } | null>;
     resetPasswordWithSecurityAnswer(username: string, answer: string, newPassword: string): Promise<{ success: boolean; error?: string }>;
     setSecurityQuestion(question: string, answer: string): Promise<{ success: boolean; error?: string }>;
-    onSessionExpired(callback: (data: { reason?: string }) => void): () => void;
+    /** Returns a function that stops listening. */
+    onSessionExpired(callback: () => void): () => void;
   };
 
   users: {

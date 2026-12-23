@@ -5,6 +5,9 @@ const { contextBridge, ipcRenderer } = require('electron');
  * The IPC layer returns { success: false, error: "..." } on failure instead of
  * throwing, so without this wrapper, errors are silently swallowed by callers.
  */
+/** Told when the server no longer accepts the login on this device. */
+const sessionListeners = new Set();
+
 async function invoke(channel, ...args) {
     const result = await ipcRenderer.invoke(channel, ...args);
     if (
@@ -16,6 +19,7 @@ async function invoke(channel, ...args) {
         const err = new Error(result.error);
         err.code = result.code;
         err.statusCode = result.statusCode;
+        if (err.code === 'SESSION_EXPIRED') sessionListeners.forEach((listener) => listener());
         throw err;
     }
     return result;
@@ -50,12 +54,10 @@ contextBridge.exposeInMainWorld('api', {
         setSecurityQuestion: (question, answer) =>
             invoke('auth:setSecurityQuestion', { question, answer }),
 
-        // Listen for forced session expiry (e.g., after backup restore)
+        /** Returns a function that stops listening. */
         onSessionExpired: (callback) => {
-            const handler = (_event, data) => callback(data);
-            ipcRenderer.on('auth:sessionExpired', handler);
-            // Return cleanup function
-            return () => ipcRenderer.removeListener('auth:sessionExpired', handler);
+            sessionListeners.add(callback);
+            return () => sessionListeners.delete(callback);
         },
     },
 

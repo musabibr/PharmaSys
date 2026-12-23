@@ -99,6 +99,15 @@ export function expressErrorHandler(
     res.status(err.statusCode).json({ error: err.message, code: err.code });
     return;
   }
+  const status = (err as { status?: unknown } | null)?.status;
+  if (status === 413) {
+    res.status(413).json({ error: 'Request payload too large', code: 'PAYLOAD_TOO_LARGE' });
+    return;
+  }
+  if (typeof status === 'number' && status >= 400 && status < 500) {
+    res.status(status).json({ error: 'The request could not be read', code: 'INVALID_REQUEST' });
+    return;
+  }
   console.error('[REST Error]', err);
   const msg = process.env.NODE_ENV !== 'production' && err instanceof Error
     ? err.message

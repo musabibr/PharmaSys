@@ -8,7 +8,8 @@ import cors                          from 'cors';
 import rateLimit                     from 'express-rate-limit';
 import type { ServiceContainer }     from '../../core/services/index';
 import { expressErrorHandler }       from '../middleware/error-handler';
-import { pruneExpiredSessions }      from '../middleware/auth.middleware';
+import { identify }                  from '../middleware/auth.middleware';
+import { Sessions }                  from './sessions';
 
 import { authRoutes }                from './routes/auth.routes';
 import { userRoutes }                from './routes/user.routes';
@@ -30,6 +31,7 @@ import { purchaseOrderRoutes }      from './routes/purchase-order.routes';
 
 export function createApp(services: ServiceContainer): Application {
   const app = express();
+  const sessions = new Sessions(services.auth);
 
   // ─── Global Middleware ───────────────────────────────────────────────────────
 
@@ -61,29 +63,19 @@ export function createApp(services: ServiceContainer): Application {
     next();
   });
 
-  // Rate limiting — stricter on auth endpoints, general limit elsewhere
-  // Disabled in test environment to prevent test interference
-  const isTest = process.env.NODE_ENV === 'test';
-  const authLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    max: isTest ? 0 : 10,     // 0 = disabled
-    standardHeaders: true,
-    legacyHeaders: false,
-    skip: () => isTest,
-    message: { error: 'Too many requests. Please try again later.', code: 'RATE_LIMIT_EXCEEDED' },
+  // Only for strangers: one scanned item takes several requests, and a busy
+  // till would run into any limit that protects.
+  const strangerLimiter = rateLimit({
+    windowMs: 60 * 1000, max: 100, skip: (req) => req.user !== undefined,
+    standardHeaders: true, legacyHeaders: false,
+    message: { error: 'Too many requests. Please try again in a minute.', code: 'RATE_LIMIT_EXCEEDED' },
   });
-  const generalLimiter = rateLimit({
-    windowMs: 60 * 1000, // 1 minute
-    max: isTest ? 0 : 100,
-    standardHeaders: true,
-    legacyHeaders: false,
-    skip: () => isTest,
-    message: { error: 'Too many requests. Please try again later.', code: 'RATE_LIMIT_EXCEEDED' },
+  // Wrong passwords and security answers from one device. Right ones don't count.
+  const guessLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, max: 10, skipSuccessfulRequests: true,
+    standardHeaders: true, legacyHeaders: false,
+    message: { error: 'Too many attempts. Please try again in 15 minutes.', code: 'RATE_LIMIT_EXCEEDED' },
   });
-
-  // Prune expired sessions periodically. unref(): housekeeping must not keep the
-  // process (or a test run) alive on its own.
-  setInterval(pruneExpiredSessions, 5 * 60 * 1000).unref();
 
   // ─── Health Check ────────────────────────────────────────────────────────────
   app.get('/health', (_req, res) => {
@@ -93,8 +85,9 @@ export function createApp(services: ServiceContainer): Application {
   // ─── API Routes ──────────────────────────────────────────────────────────────
   const api = express.Router();
 
-  api.use('/auth',         authLimiter, authRoutes(services));
-  api.use('/users',        userRoutes(services));
+  api.use(['/auth/login', '/auth/reset-password', '/auth/security-question'], guessLimiter);
+  api.use('/auth',         authRoutes(services, sessions));
+  api.use('/users',        userRoutes(services, sessions));
   api.use('/categories',   categoryRoutes(services));
   api.use('/products',     productRoutes(services));
   api.use('/batches',      batchRoutes(services));
@@ -113,7 +106,7 @@ export function createApp(services: ServiceContainer): Application {
   api.use('/purchase-orders',      purchaseOrderRoutes(services));
   api.use('/app',          appInfoRoutes(services));
 
-  app.use('/api/v1', generalLimiter, api);
+  app.use('/api/v1', identify(sessions), strangerLimiter, api);
 
   // 404 handler
   app.use((_req, res) => {

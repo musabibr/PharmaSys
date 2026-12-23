@@ -1,22 +1,23 @@
 import type { IpcRouter }        from '../ipc-router';
 import type { ServiceContainer } from '../../../core/services/index';
+import type { WindowSession }    from '../register';
 import { appInfo }               from '../../app-info';
 
 export function registerAuthHandlers(
   router: IpcRouter,
   services: ServiceContainer,
-  setCurrentUser: (u: import('../../../core/types/models').UserPublic | null) => void
+  session: WindowSession
 ): void {
   // Login — no auth required
   router.handle('auth:login', async (_user, payload: { username: string; password: string }) => {
     const result = await services.auth.login(payload.username, payload.password);
-    setCurrentUser(result.user);
+    session.login = result.login;
     return { success: true, user: result.user };
   }, { requireAuth: false });
 
   // Logout
-  router.handle('auth:logout', async (user) => {
-    setCurrentUser(null);
+  router.handle('auth:logout', async (_user) => {
+    session.login = null;
     return { success: true };
   }, { requireAuth: false });
 
@@ -32,9 +33,7 @@ export function registerAuthHandlers(
     newPassword: string;
   }) => {
     await services.auth.changePassword(user!.id, payload.currentPassword, payload.newPassword);
-    // Refresh in-memory currentUser so getCurrentUser returns updated must_change_password
-    const updated = await services.user.getById(user!.id);
-    setCurrentUser(updated);
+    session.login = await services.auth.loginOf(user!.id);
     return { success: true };
   });
 
@@ -62,9 +61,6 @@ export function registerAuthHandlers(
     answer: string;
   }) => {
     await services.auth.setSecurityQuestion(user!.id, payload.question, payload.answer);
-    // Refresh in-memory currentUser
-    const updated = await services.user.getById(user!.id);
-    setCurrentUser(updated);
     return { success: true };
   });
 

@@ -449,7 +449,7 @@ export function UsersPage() {
         // If we just edited the current user, refresh the auth store so
         // permission changes take effect immediately in the frontend
         if (isSelf && updatedUser) {
-          useAuthStore.getState().setUser(updatedUser as User);
+          useAuthStore.setState({ currentUser: updatedUser as User });
         }
         toast.success(t('User updated successfully'));
       } else {

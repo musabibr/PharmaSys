@@ -78,6 +78,8 @@ export const securityUser: User = {
 export function createMockAuthRepo() {
   return {
     findByUsername: jest.fn().mockResolvedValue(undefined),
+    getPasswordSalt: jest.fn().mockResolvedValue('salt'),
+    findLoggedIn: jest.fn().mockResolvedValue(undefined),
     incrementFailedAttempts: jest.fn().mockResolvedValue(undefined),
     lockAccount: jest.fn().mockResolvedValue(undefined),
     resetFailedAttempts: jest.fn().mockResolvedValue(undefined),

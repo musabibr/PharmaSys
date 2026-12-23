@@ -12,11 +12,16 @@ interface AuthState {
   isAuthenticated: boolean;
   isFirstLaunch: boolean;
   isLoading: boolean;
+  /** Set on the login page if the user didn't choose to log out. */
+  endedBecause: 'expired' | null;
+  /** Whose sale is in the cart. */
+  cartOwnerId: number | null;
 
   login: (username: string, password: string) => Promise<User>;
   completeLogin: () => void;
   logout: () => Promise<void>;
-  setUser: (user: User | null) => void;
+  /** Back to the login page without being asked. The cart waits for the same user. */
+  endSession: (reason: 'expired') => void;
   checkSession: () => Promise<void>;
   loadAppInfo: () => Promise<void>;
 
@@ -32,6 +37,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isAuthenticated: false,
   isFirstLaunch: false,
   isLoading: true,
+  endedBecause: null,
+  cartOwnerId: null,
 
   login: async (username: string, password: string) => {
     const result = await api.auth.login(username, password);
@@ -40,13 +47,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
     // IPC returns { success, user } or raw User — extract the user object
     const user = ('user' in result ? result.user : result) as User;
-    // If must_change_password is set, store user but DON'T set isAuthenticated yet.
-    // LoginPage will show the password-change dialog and call completeLogin() after.
-    if (user.must_change_password === 1) {
-      set({ currentUser: user, isAuthenticated: false });
-    } else {
-      set({ currentUser: user, isAuthenticated: true });
-    }
+    if (user.id !== get().cartOwnerId) useCartStore.getState().clear();
+    set({
+      currentUser: user, cartOwnerId: user.id, endedBecause: null,
+      // With a password they were given, LoginPage first asks for a new one
+      // and then calls completeLogin().
+      isAuthenticated: user.must_change_password !== 1,
+    });
     return user;
   },
 
@@ -55,21 +62,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (user) set({ isAuthenticated: true });
   },
 
+  // Settings are global (not per-user) and stay loaded: resetting them would
+  // change language and direction and take the focus from the login page.
   logout: async () => {
-    await api.auth.logout();
     useCartStore.getState().clear();
     useShiftStore.getState().reset();
-    // Settings are global (not per-user) — don't reset on logout.
-    // Resetting causes language/direction change → re-render cascade → focus loss.
-    // Defensive — the header DropdownMenu that called logout may unmount mid-close
-    // and leave pointer-events: none on body, freezing inputs on LoginPage.
-    document.body.style.pointerEvents = '';
-    document.body.removeAttribute('data-scroll-locked');
-    set({ currentUser: null, isAuthenticated: false });
+    set({ currentUser: null, isAuthenticated: false, endedBecause: null });
+    // The server may be gone, or have ended the session itself.
+    await api.auth.logout().catch(() => {});
   },
 
-  setUser: (user) => {
-    set({ currentUser: user, isAuthenticated: !!user });
+  endSession: (reason) => {
+    if (!get().currentUser) return;
+    useShiftStore.getState().reset();
+    set({ currentUser: null, isAuthenticated: false, endedBecause: reason });
   },
 
   checkSession: async () => {
@@ -81,7 +87,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         : result;
       const u = user as User | null;
       const authenticated = !!u && u.must_change_password !== 1;
-      set({ currentUser: u, isAuthenticated: authenticated, isLoading: false });
+      set({ currentUser: u, cartOwnerId: u?.id ?? null, isAuthenticated: authenticated, isLoading: false });
     } catch {
       set({ currentUser: null, isAuthenticated: false, isLoading: false });
     }

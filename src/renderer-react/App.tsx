@@ -47,7 +47,7 @@ function LazyFallback() {
 
 /** Root app component — handles initialization, theme, and routing. */
 export function App() {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { isAuthenticated, isLoading, checkSession, loadAppInfo } = useAuthStore();
   const theme = useUiStore((s) => s.theme);
   const { loadSettings, isLoaded: settingsLoaded } = useSettingsStore();
@@ -135,10 +135,8 @@ export function App() {
   // Session expiry listener
   useEffect(() => {
     if (!window.api?.auth?.onSessionExpired) return;
-    const cleanup = window.api.auth.onSessionExpired(() => {
-      useAuthStore.getState().setUser(null);
-    });
-    return cleanup;
+    const stop = window.api.auth.onSessionExpired(() => useAuthStore.getState().endSession('expired'));
+    return () => { stop(); };
   }, []);
 
   // Radix UI needs an explicit DirectionProvider — without it, all Radix
@@ -146,169 +144,154 @@ export function App() {
   // of the HTML dir attribute.
   const dir = i18n.dir();
 
-  // Loading screen — also wait for settings to load after login so components
-  // get the real default_markup_percent, not the hardcoded fallback '20'.
+  // Which screen: also wait for the settings after a login, so pages get the
+  // real default_markup_percent and not the fallback.
+  let screen: JSX.Element;
   if (isLoading || deviceMode === null || (isAuthenticated && !settingsLoaded)) {
-    return (
-      <DirectionProvider dir={dir}>
-        <div className="flex h-screen items-center justify-center">
-          <div className="flex flex-col items-center gap-3">
-            <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-            <p className="text-sm text-muted-foreground">Loading...</p>
-          </div>
+    screen = (
+      <div className="flex h-screen items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          <p className="text-sm text-muted-foreground">{t('Loading...')}</p>
         </div>
-      </DirectionProvider>
+      </div>
+    );
+  } else if (deviceMode === 'standalone') {
+    screen = <DeviceSetupWizard />; // fresh install
+  } else if (!isAuthenticated) {
+    screen = <LoginPage />;
+  } else {
+    screen = (
+      <ConfirmProvider>
+        <PromptProvider>
+          <TourProvider>
+            <TooltipProvider delayDuration={300}>
+              <Pages />
+            </TooltipProvider>
+          </TourProvider>
+        </PromptProvider>
+      </ConfirmProvider>
     );
   }
 
-  // Fresh install (standalone mode) → show setup wizard before anything
-  if (deviceMode === 'standalone') {
-    return (
-      <DirectionProvider dir={dir}>
-        <DeviceSetupWizard />
-        <Toaster
-          position={dir === 'rtl' ? 'top-left' : 'top-right'}
-          dir={dir}
-          richColors
-          closeButton
-          toastOptions={{ duration: 4000, className: 'text-sm' }}
-        />
-      </DirectionProvider>
-    );
-  }
-
-  // Not logged in → show login page
-  if (!isAuthenticated) {
-    return (
-      <DirectionProvider dir={dir}>
-        <LoginPage />
-      </DirectionProvider>
-    );
-  }
-
-  // Authenticated → show app shell with routes
   return (
     <DirectionProvider dir={dir}>
-    <ConfirmProvider>
-    <PromptProvider>
-    <TourProvider>
-    <TooltipProvider delayDuration={300}>
-      <Routes>
-        <Route element={<AppShell />}>
-          <Route path="/" element={<DashboardPage />} />
-
-          {/* Phase 2 — POS */}
-          <Route path="/pos" element={
-            <ProtectedRoute permission="pos.sales">
-              <POSPage />
-            </ProtectedRoute>
-          } />
-
-          {/* Phase 3 — Inventory */}
-          <Route path="/inventory" element={
-            <ProtectedRoute anyPermission={['inventory.products.view', 'inventory.batches.view', 'inventory.categories.view', 'inventory.valuation', 'inventory.expiry_alerts', 'inventory.low_stock']}>
-              <InventoryPage />
-            </ProtectedRoute>
-          } />
-          <Route path="/inventory/quick-entry" element={
-            <ProtectedRoute permission="inventory.products.manage">
-              <QuickStockEntryPage />
-            </ProtectedRoute>
-          } />
-          <Route path="/inventory/price-update" element={
-            <ProtectedRoute permission="inventory.batches.manage">
-              <BulkPriceUpdatePage />
-            </ProtectedRoute>
-          } />
-
-          {/* Phase 4 — Finance */}
-          <Route path="/transactions" element={
-            <ProtectedRoute anyPermission={['finance.transactions.view', 'finance.transactions.view_own']}>
-              <TransactionsPage />
-            </ProtectedRoute>
-          } />
-          <Route path="/expenses" element={
-            <ProtectedRoute permission="finance.expenses.view">
-              <ExpensesPage />
-            </ProtectedRoute>
-          } />
-          <Route path="/cash-exchanges" element={
-            <ProtectedRoute anyPermission={['finance.cash_exchanges.view', 'finance.cash_exchanges.view_own', 'finance.cash_exchanges.manage']}>
-              <CashExchangesPage />
-            </ProtectedRoute>
-          } />
-          <Route path="/shifts" element={
-            <ProtectedRoute anyPermission={['finance.shifts.view', 'finance.shifts.view_own']}>
-              <ShiftsPage />
-            </ProtectedRoute>
-          } />
-          <Route path="/purchases" element={
-            <ProtectedRoute anyPermission={['purchases.view', 'purchases.manage']}>
-              <PurchasesPage />
-            </ProtectedRoute>
-          } />
-
-          {/* Phase 5 — Reports */}
-          <Route path="/cash-flow" element={
-            <ProtectedRoute permission="reports.cash_flow">
-              <Suspense fallback={<LazyFallback />}><CashFlowPage /></Suspense>
-            </ProtectedRoute>
-          } />
-          <Route path="/profit-loss" element={
-            <ProtectedRoute permission="reports.profit_loss">
-              <Suspense fallback={<LazyFallback />}><ProfitLossPage /></Suspense>
-            </ProtectedRoute>
-          } />
-          <Route path="/stock-ledger" element={
-            <ProtectedRoute permission="inventory.stock_ledger">
-              <Suspense fallback={<LazyFallback />}><StockLedgerPage /></Suspense>
-            </ProtectedRoute>
-          } />
-          <Route path="/inventory/product/:productId" element={
-            <ProtectedRoute permission="inventory.valuation">
-              <Suspense fallback={<LazyFallback />}><ProductProfilePage /></Suspense>
-            </ProtectedRoute>
-          } />
-          {/* Phase 5 — Admin */}
-          <Route path="/users" element={
-            <ProtectedRoute adminOnly>
-              <UsersPage />
-            </ProtectedRoute>
-          } />
-          <Route path="/audit" element={
-            <ProtectedRoute adminOnly>
-              <AuditPage />
-            </ProtectedRoute>
-          } />
-          <Route path="/settings" element={
-            <ProtectedRoute adminOnly>
-              <SettingsPage />
-            </ProtectedRoute>
-          } />
-          <Route path="/device-setup" element={
-            <ProtectedRoute adminOnly>
-              <DeviceSetupPage />
-            </ProtectedRoute>
-          } />
-
-          {/* Catch-all */}
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Route>
-      </Routes>
-    </TooltipProvider>
-    </TourProvider>
-    </PromptProvider>
-    </ConfirmProvider>
-    <Toaster
-      position={dir === 'rtl' ? 'top-left' : 'top-right'}
-      dir={dir}
-      richColors
-      closeButton
-      toastOptions={{
-        duration: 4000,
-        className: 'text-sm',
-      }}
-    />
+      {screen}
+      <Toaster
+        position={dir === 'rtl' ? 'top-left' : 'top-right'}
+        dir={dir}
+        richColors
+        closeButton
+        toastOptions={{ duration: 4000, className: 'text-sm' }}
+      />
     </DirectionProvider>
+  );
+}
+
+/** Everything behind the login. */
+function Pages() {
+  return (
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route path="/" element={<DashboardPage />} />
+
+        {/* Phase 2 — POS */}
+        <Route path="/pos" element={
+          <ProtectedRoute permission="pos.sales">
+            <POSPage />
+          </ProtectedRoute>
+        } />
+
+        {/* Phase 3 — Inventory */}
+        <Route path="/inventory" element={
+          <ProtectedRoute anyPermission={['inventory.products.view', 'inventory.batches.view', 'inventory.categories.view', 'inventory.valuation', 'inventory.expiry_alerts', 'inventory.low_stock']}>
+            <InventoryPage />
+          </ProtectedRoute>
+        } />
+        <Route path="/inventory/quick-entry" element={
+          <ProtectedRoute permission="inventory.products.manage">
+            <QuickStockEntryPage />
+          </ProtectedRoute>
+        } />
+        <Route path="/inventory/price-update" element={
+          <ProtectedRoute permission="inventory.batches.manage">
+            <BulkPriceUpdatePage />
+          </ProtectedRoute>
+        } />
+
+        {/* Phase 4 — Finance */}
+        <Route path="/transactions" element={
+          <ProtectedRoute anyPermission={['finance.transactions.view', 'finance.transactions.view_own']}>
+            <TransactionsPage />
+          </ProtectedRoute>
+        } />
+        <Route path="/expenses" element={
+          <ProtectedRoute permission="finance.expenses.view">
+            <ExpensesPage />
+          </ProtectedRoute>
+        } />
+        <Route path="/cash-exchanges" element={
+          <ProtectedRoute anyPermission={['finance.cash_exchanges.view', 'finance.cash_exchanges.view_own', 'finance.cash_exchanges.manage']}>
+            <CashExchangesPage />
+          </ProtectedRoute>
+        } />
+        <Route path="/shifts" element={
+          <ProtectedRoute anyPermission={['finance.shifts.view', 'finance.shifts.view_own']}>
+            <ShiftsPage />
+          </ProtectedRoute>
+        } />
+        <Route path="/purchases" element={
+          <ProtectedRoute anyPermission={['purchases.view', 'purchases.manage']}>
+            <PurchasesPage />
+          </ProtectedRoute>
+        } />
+
+        {/* Phase 5 — Reports */}
+        <Route path="/cash-flow" element={
+          <ProtectedRoute permission="reports.cash_flow">
+            <Suspense fallback={<LazyFallback />}><CashFlowPage /></Suspense>
+          </ProtectedRoute>
+        } />
+        <Route path="/profit-loss" element={
+          <ProtectedRoute permission="reports.profit_loss">
+            <Suspense fallback={<LazyFallback />}><ProfitLossPage /></Suspense>
+          </ProtectedRoute>
+        } />
+        <Route path="/stock-ledger" element={
+          <ProtectedRoute permission="inventory.stock_ledger">
+            <Suspense fallback={<LazyFallback />}><StockLedgerPage /></Suspense>
+          </ProtectedRoute>
+        } />
+        <Route path="/inventory/product/:productId" element={
+          <ProtectedRoute permission="inventory.valuation">
+            <Suspense fallback={<LazyFallback />}><ProductProfilePage /></Suspense>
+          </ProtectedRoute>
+        } />
+        {/* Phase 5 — Admin */}
+        <Route path="/users" element={
+          <ProtectedRoute adminOnly>
+            <UsersPage />
+          </ProtectedRoute>
+        } />
+        <Route path="/audit" element={
+          <ProtectedRoute adminOnly>
+            <AuditPage />
+          </ProtectedRoute>
+        } />
+        <Route path="/settings" element={
+          <ProtectedRoute adminOnly>
+            <SettingsPage />
+          </ProtectedRoute>
+        } />
+        <Route path="/device-setup" element={
+          <ProtectedRoute adminOnly>
+            <DeviceSetupPage />
+          </ProtectedRoute>
+        } />
+
+        {/* Catch-all */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
   );
 }

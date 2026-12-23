@@ -68,6 +68,8 @@ export interface AuthenticateResult {
 
 export interface IAuthRepository {
   findByUsername(username: string): Promise<User | undefined>;
+  getPasswordSalt(userId: number): Promise<string | undefined>;
+  findLoggedIn(userId: number, salt: string): Promise<UserPublic | undefined>;
   incrementFailedAttempts(userId: number, newCount: number): Promise<void>;
   lockAccount(userId: number, lockedUntil: string, attempts: number): Promise<void>;
   resetFailedAttempts(userId: number): Promise<void>;

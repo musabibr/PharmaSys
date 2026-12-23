@@ -39,7 +39,7 @@ describe('GET /api/v1/products', () => {
       .get('/api/v1/products')
       .expect(401);
 
-    expect(res.body).toHaveProperty('code', 'AUTHENTICATION_ERROR');
+    expect(res.body).toHaveProperty('code', 'SESSION_EXPIRED');
   });
 });
 

@@ -87,7 +87,7 @@ const SECURITY_QUESTIONS = [
 
 export function LoginPage() {
   const { t } = useTranslation();
-  const { login, completeLogin, isFirstLaunch } = useAuthStore();
+  const { login, completeLogin, isFirstLaunch, endedBecause } = useAuthStore();
 
   // Login form state
   const [username, setUsername] = useState('');
@@ -637,6 +637,11 @@ export function LoginPage() {
         </p>
       </CardHeader>
       <CardContent>
+        {endedBecause && (
+          <p role="status" className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+            {t('Your session has ended. Please log in again.')}
+          </p>
+        )}
         <form onSubmit={handleLogin} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="login-username">{t('Username')}</Label>

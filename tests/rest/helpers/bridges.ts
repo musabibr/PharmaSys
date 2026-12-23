@@ -9,12 +9,10 @@ import * as path from 'path';
 import * as vm from 'vm';
 import type { IpcMain } from 'electron';
 import type { ServiceContainer } from '@core/services/index';
-import type { UserPublic } from '@core/types/models';
 import type { PharmaSysApi } from '@/api/types';
-import { registerAllHandlers } from '@transport/ipc/register';
+import { registerAllHandlers, type WindowSession } from '@transport/ipc/register';
 import { createApp } from '@transport/rest/server';
 
-type Listener = (event: unknown, data: unknown) => void;
 interface Options {
   invoke?: (channel: string, ...args: unknown[]) => Promise<unknown>;
   fetch?: typeof fetch;
@@ -24,15 +22,14 @@ interface Options {
 /** Run a preload script outside Electron and return what it exposes. */
 export function loadBridge(file: 'preload.js' | 'preload-rest.js', options: Options = {}) {
   let api = {} as PharmaSysApi;
-  const listeners = new Map<string, Set<Listener>>();
   const electron = {
     contextBridge: { exposeInMainWorld: (_name: string, value: PharmaSysApi) => { api = value; } },
     ipcRenderer: {
       invoke: options.invoke ?? (async () => ({})),
       send() {},
-      on: (channel: string, fn: Listener) => { listeners.set(channel, (listeners.get(channel) ?? new Set()).add(fn)); },
+      on() {},
       once() {},
-      removeListener: (channel: string, fn: Listener) => { listeners.get(channel)?.delete(fn); },
+      removeListener() {},
     },
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../../src/main', file), 'utf8'), {
@@ -42,24 +39,20 @@ export function loadBridge(file: 'preload.js' | 'preload-rest.js', options: Opti
     URLSearchParams, encodeURIComponent, setTimeout, clearTimeout, AbortSignal,
     fetch: options.fetch ?? fetch,
   });
-  return {
-    api,
-    /** A message from the main process, as webContents.send() delivers it. */
-    receive: (channel: string, data?: unknown) => listeners.get(channel)?.forEach((fn) => fn({}, data)),
-  };
+  return { api };
 }
 
 /** The server's own window. */
 export function openDesktop(services: ServiceContainer) {
-  let user: UserPublic | null = null;
+  const session: WindowSession = { login: null };
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
   const ipcMain = { handle: (channel: string, fn: () => unknown) => { handlers.set(channel, fn); } } as unknown as IpcMain;
-  registerAllHandlers(ipcMain, services, () => user, (u) => { user = u; });
+  registerAllHandlers(ipcMain, services, session);
   const bridge = loadBridge('preload.js', {
     // Electron copies arguments and results between the processes.
     invoke: async (channel, ...args) => structuredClone(await handlers.get(channel)!({}, ...structuredClone(args))),
   });
-  return { ...bridge, getUser: () => user, setUser: (u: UserPublic | null) => { user = u; }, close: async () => {} };
+  return { ...bridge, close: async () => {} };
 }
 
 /** A till on the network. */

@@ -5,7 +5,7 @@
 
 import type { IpcMain }          from 'electron';
 import type { ServiceContainer } from '../../core/services/index';
-import type { UserPublic }       from '../../core/types/models';
+import type { Login }                  from '../../core/services/auth.service';
 import { IpcRouter }             from './ipc-router';
 
 import { registerAuthHandlers }        from './handlers/auth.handler';
@@ -27,16 +27,21 @@ import { registerRecurringExpenseHandlers }  from './handlers/recurring-expense.
 import { registerCycleCountHandlers }        from './handlers/cycle-count.handler';
 import { registerPurchaseOrderHandlers }     from './handlers/purchase-order.handler';
 
+/** Who is logged in at the server's own window. */
+export interface WindowSession {
+  login: Login | null;
+}
+
 export function registerAllHandlers(
   ipcMain: IpcMain,
   services: ServiceContainer,
-  getCurrentUser: () => UserPublic | null,
-  setCurrentUser: (user: UserPublic | null) => void
+  session: WindowSession
 ): IpcRouter {
-  const router = new IpcRouter(ipcMain, getCurrentUser);
+  const router = new IpcRouter(ipcMain, async () =>
+    (session.login && await services.auth.whoIs(session.login)) ?? null);
 
-  registerAuthHandlers(router, services, setCurrentUser);
-  registerUserHandlers(router, services, getCurrentUser, setCurrentUser);
+  registerAuthHandlers(router, services, session);
+  registerUserHandlers(router, services, session);
   registerCategoryHandlers(router, services);
   registerProductHandlers(router, services);
   registerBatchHandlers(router, services);

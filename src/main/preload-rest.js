@@ -21,6 +21,9 @@ const SERVER_URL = serverUrlArg
 
 let _token = null;
 
+/** Told when the server no longer accepts the login on this device. */
+const sessionListeners = new Set();
+
 function authHeaders() {
   const h = { 'Content-Type': 'application/json' };
   if (_token) h['x-session-token'] = _token;
@@ -50,6 +53,7 @@ function apiError(message, code, statusCode) {
  */
 async function request(method, path, body) {
   const opts = { method, headers: authHeaders() };
+  const token = _token;
   if (body !== undefined) opts.body = JSON.stringify(body);
 
   let res;
@@ -71,6 +75,11 @@ async function request(method, path, body) {
   }
 
   if (!res.ok) {
+    // Not if this is a late answer from before a logout.
+    if (json.code === 'SESSION_EXPIRED' && token && token === _token) {
+      _token = null;
+      sessionListeners.forEach((listener) => listener());
+    }
     throw apiError(json.error || 'Request failed', json.code || 'UNKNOWN', res.status);
   }
   return json.data;
@@ -97,8 +106,6 @@ function qs(params) {
 
 // ─── Expose API ──────────────────────────────────────────────────────────────
 
-const noop = () => () => {};  // for event listeners not supported over REST
-
 contextBridge.exposeInMainWorld('api', {
 
   // ════════════════════════════════════════
@@ -116,9 +123,9 @@ contextBridge.exposeInMainWorld('api', {
     },
 
     logout: async () => {
-      await post('/api/v1/auth/logout', {});
-      _token = null;
-      return { success: true };
+      const answer = post('/api/v1/auth/logout', {});
+      _token = null; // logged out here even if the server can't be reached
+      return answer;
     },
 
     // Deliberately does NOT propagate a failure: "not logged in" is the
@@ -145,7 +152,11 @@ contextBridge.exposeInMainWorld('api', {
     setSecurityQuestion: async (question, answer) =>
       post('/api/v1/auth/security-question/set', { question, answer }),
 
-    onSessionExpired: noop,
+    /** Returns a function that stops listening. */
+    onSessionExpired: (callback) => {
+      sessionListeners.add(callback);
+      return () => sessionListeners.delete(callback);
+    },
   },
 
   // ════════════════════════════════════════
@@ -577,7 +588,8 @@ contextBridge.exposeInMainWorld('api', {
   // ════════════════════════════════════════
 
   notifyReady: () => {},
-  onStartupRecurringGenerated: noop,
+  // Shown on the server itself.
+  onStartupRecurringGenerated: () => () => {},
 });
 
 console.log(`[Preload-REST] PharmaSys client mode → ${SERVER_URL}`);
