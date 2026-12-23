@@ -39,3 +39,22 @@ it('an administrator can, and the audit log says so', async () => {
   const { data } = await ctx.services.audit.getAll({ action: 'UPDATE_EXPENSE', record_id: id } as any);
   expect(JSON.parse(data[0].new_values as string)).toMatchObject({ payment_method: 'bank_transfer', closedShiftOverride: true });
 });
+
+describe('checking the drawer before cash is handed out', () => {
+  it('is on unless it was switched off, as Settings shows it', async () => {
+    const enabled = async () => (await ctx.services.cashExchange.getValidationSettings()).enabled;
+    expect(await enabled()).toBe(true);
+    await ctx.services.settings.set('cash_exchange_validation_enabled', 'false', ADMIN);
+    expect(await enabled()).toBe(false);
+    await ctx.services.settings.set('cash_exchange_validation_enabled', 'true', ADMIN);
+    expect(await enabled()).toBe(true);
+  });
+
+  it('warns only when there is too little', async () => {
+    const shift = await ctx.services.shift.open(ADMIN, 1000);
+    const check = async (amount: number, override: boolean) =>
+      (await ctx.services.cashExchange.validateCashAvailability(amount, shift.id, 'admin', override)).warning;
+    expect([await check(900, false), await check(900, true)]).toEqual([undefined, undefined]);
+    expect([await check(1100, false), await check(1100, true)]).toEqual(['insufficient_cash_warning', 'insufficient_cash_admin_override']);
+  });
+});

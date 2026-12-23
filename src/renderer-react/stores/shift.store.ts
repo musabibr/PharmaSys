@@ -11,11 +11,12 @@ interface ShiftState {
   loadCurrentShift: () => Promise<void>;
   openShift: (openingAmount: number) => Promise<Shift>;
   closeShift: (shiftId: number, actualCash: number, notes?: string) => Promise<Shift>;
-  updateOpeningAmount: (shiftId: number, openingAmount: number) => Promise<Shift>;
+  /** `reason` is required from everyone but administrators. */
+  updateOpeningAmount: (shiftId: number, openingAmount: number, reason?: string) => Promise<Shift>;
   reset: () => void;
 }
 
-export const useShiftStore = create<ShiftState>((set) => ({
+export const useShiftStore = create<ShiftState>((set, get) => ({
   currentShift: null,
   isLoading: false,
   loadError: null,
@@ -40,21 +41,21 @@ export const useShiftStore = create<ShiftState>((set) => ({
 
   openShift: async (openingAmount) => {
     const shift = await api.shifts.open(openingAmount);
-    set({ currentShift: shift });
+    set({ currentShift: shift, isStaleShift: false });
     return shift;
   },
 
   closeShift: async (shiftId, actualCash, notes) => {
     const result = await api.shifts.close(shiftId, actualCash, notes);
-    set({ currentShift: null });
+    set({ currentShift: null, isStaleShift: false });
     return result;
   },
 
-  updateOpeningAmount: async (shiftId, openingAmount) => {
-    const updated = await api.shifts.updateOpeningAmount(shiftId, openingAmount);
-    set({ currentShift: updated });
+  updateOpeningAmount: async (shiftId, openingAmount, reason) => {
+    const updated = await api.shifts.updateOpeningAmount(shiftId, openingAmount, reason);
+    if (get().currentShift?.id === shiftId) set({ currentShift: updated });
     return updated;
   },
 
-  reset: () => set({ currentShift: null }),
+  reset: () => set({ currentShift: null, isStaleShift: false }),
 }));

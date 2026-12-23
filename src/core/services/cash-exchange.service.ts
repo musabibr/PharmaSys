@@ -50,7 +50,8 @@ export class CashExchangeService {
     if (!this.settingsRepo) return defaultSettings;
 
     try {
-      const enabled = (await this.settingsRepo.get('cash_exchange_validation_enabled')) === 'true';
+      // On unless switched off, as the Settings screen shows it.
+      const enabled = (await this.settingsRepo.get('cash_exchange_validation_enabled')) !== 'false';
       const mode = (await this.settingsRepo.get('cash_exchange_validation_mode')) as 'warning' | 'strict' || 'warning';
       const minCashThreshold = parseInt((await this.settingsRepo.get('cash_exchange_min_threshold')) || '0', 10);
       const allowAdminOverride = (await this.settingsRepo.get('cash_exchange_allow_admin_override')) !== 'false';
@@ -267,17 +268,6 @@ export class CashExchangeService {
     if (settings.use_realtime_calculation) {
       const expected = await this.shiftRepo.getExpectedCash(shiftId);
       availableCash = expected.expected_cash;
-      console.log('Cash exchange validation - Expected cash calculation:', {
-        shiftId,
-        opening_amount: expected.opening_amount,
-        total_cash_sales: expected.total_cash_sales,
-        total_cash_returns: expected.total_cash_returns,
-        total_cash_expenses: expected.total_cash_expenses,
-        total_cash_drops: expected.total_cash_drops,
-        total_cash_exchanges: expected.total_cash_exchanges,
-        expected_cash: expected.expected_cash,
-        exchangeAmount
-      });
     } else {
       // Use opening amount as fallback
       const shift = await this.shiftRepo.getById(shiftId);
@@ -300,16 +290,8 @@ export class CashExchangeService {
     const effectiveThreshold = Math.max(0, settings.min_cash_threshold);
     const hasSufficientCash = availableCash >= (requiredCash + effectiveThreshold);
 
-    console.log('Cash exchange validation - Final calculation:', {
-      availableCash,
-      requiredCash,
-      effectiveThreshold,
-      hasSufficientCash,
-      mode: settings.mode
-    });
-
     // Admin override check
-    if (adminOverride && settings.allow_admin_override && userRole === 'admin') {
+    if (!hasSufficientCash && adminOverride && settings.allow_admin_override && userRole === 'admin') {
       return { 
         valid: true, 
         availableCash, 

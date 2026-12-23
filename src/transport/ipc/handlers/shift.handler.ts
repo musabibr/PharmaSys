@@ -28,8 +28,7 @@ export function registerShiftHandlers(router: IpcRouter, services: ServiceContai
 
   // Any POS user can open/close their own shift
   router.handle('shifts:open', async (user, payload: { openingAmount: number }) => {
-    const shift = await services.shift.open(user!.id, payload.openingAmount ?? 0);
-    return { success: true, shift };
+    return await services.shift.open(user!.id, payload.openingAmount ?? 0);
   }, { anyPermission: ['finance.shifts.manage', 'pos.sales'] });
 
   router.handle('shifts:close', async (user, payload: {
