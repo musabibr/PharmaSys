@@ -112,3 +112,53 @@ describe('correcting the newest batch', () => {
     expect(charged(await batch(old.id))).toEqual([2100, 700]);
   });
 });
+
+describe('one price for the whole product', () => {
+  const setPrice = (id: number, pack: number, unit: number | null = null) => ctx.services.batch.updateSellingPricesByProduct(id, pack, unit, ADMIN);
+  const logged = async () => (await ctx.services.audit.getAll({ action: 'BULK_UPDATE_BATCH_PRICES' })).data
+    .map((e) => [JSON.parse(e.old_values!), JSON.parse(e.new_values!)]);
+
+  it('is in whole pounds', async () => {
+    const { id } = await newProduct();
+    const b = await deliver(id, 1500);
+    await setPrice(id, 1650.4, 599.6);
+    expect(charged(await batch(b.id))).toEqual([1650, 600]);
+  });
+
+  it.each([[0, null], [-5, null], [0.4, null], [NaN, null], [900, -1]])('cannot be %p (%p for a small unit)', async (pack, unit) => {
+    const { id } = await newProduct();
+    const b = await deliver(id, 1500);
+    await expect(setPrice(id, pack, unit)).rejects.toThrow(/Selling price must be a positive number|Small-unit price cannot be negative/);
+    await expect(ctx.services.batch.applyManualPriceUpdate([{ product_id: id, selling_price_parent: pack, selling_price_child: unit ?? undefined }], ADMIN))
+      .rejects.toThrow(/Selling price must be a positive number|Small-unit price cannot be negative/);
+    expect(charged(await batch(b.id))).toEqual([1500, 500]);
+  });
+
+  it('is refused for a product that does not exist', async () => {
+    await expect(setPrice(9999, 100)).rejects.toThrow('Product with ID 9999 not found');
+  });
+
+  it('counts and logs only what changes, with the price before', async () => {
+    const { id } = await newProduct();
+    const [old, same] = [await deliver(id, 1500), await deliver(id, 1500)];
+    await ctx.repos.base.run('UPDATE batches SET selling_price_parent = 1400, selling_price_parent_override = 0 WHERE id = ?', [old.id]);
+    expect(await setPrice(id, 1500)).toBe(1);
+    expect(await setPrice(id, 1500)).toBe(0);
+    expect((await batch(same.id)).version).toBe(same.version);
+    expect(await logged()).toEqual([[
+      { selling_price_parent: 1400, selling_price_child: 500 },
+      { selling_price_parent: 1500, selling_price_child: 500, updated_count: 1 },
+    ]]);
+  });
+
+  it('reaches a batch without a price, and one priced by hand', async () => {
+    const { id } = await newProduct();
+    const [none, byHand] = [await deliver(id, 1500), await deliver(id, 1500)];
+    await ctx.repos.base.run('UPDATE batches SET selling_price_parent = 0, selling_price_child = 0, selling_price_parent_override = 0, selling_price_child_override = 0 WHERE id = ?', [none.id]);
+    await saveForm(byHand.id, { price: 1800 });
+    await saveForm(none.id, { price: 1700 });
+    expect(await setPrice(id, 1800)).toBe(2);
+    await deliver(id, 2100);
+    expect([charged(await batch(none.id)), charged(await batch(byHand.id))]).toEqual([[2100, 700], [2100, 700]]);
+  });
+});

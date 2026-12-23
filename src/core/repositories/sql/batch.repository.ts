@@ -384,7 +384,8 @@ export class BatchRepository implements IBatchRepository {
    * Set one price for all sellable batches of a product. The till prefers the
    * override prices, so they are cleared, or it would keep charging the old
    * ones. A price set by hand earlier ends here too: the batch follows new
-   * deliveries again (see price_manually_set_at).
+   * deliveries again (see price_manually_set_at). Returns how many batches
+   * changed.
    */
   async bulkUpdateSellingPrices(
     productId: number,
@@ -402,8 +403,12 @@ export class BatchRepository implements IBatchRepository {
          version = version + 1,
          updated_at = datetime('now', 'localtime')
        WHERE product_id = ? AND status = 'active' AND quantity_base > 0
-         AND expiry_date >= ${TODAY_SQL}`,
-      [sellingPriceParent, sellingPriceChildBase, sellingPriceChildOverride ?? 0, productId]
+         AND expiry_date >= ${TODAY_SQL}
+         AND (price_manually_set_at IS NOT NULL OR ${packPriceSql('batches')} != ? OR ${unitPriceSql('batches')} != ?)`,
+      [
+        sellingPriceParent, sellingPriceChildBase, sellingPriceChildOverride ?? 0, productId,
+        sellingPriceParent, sellingPriceChildOverride || sellingPriceChildBase,
+      ]
     );
   }
 

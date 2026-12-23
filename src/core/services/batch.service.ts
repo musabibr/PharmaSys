@@ -459,6 +459,7 @@ export class BatchService {
     return await this.repo.getActiveBatchesForPriceUpdate(productId);
   }
 
+  /** One price for all of a product's stock on sale, set by hand. Returns how many batches changed. */
   async updateSellingPricesByProduct(
     productId: number,
     sellingPriceParent: number,
@@ -466,10 +467,11 @@ export class BatchService {
     userId: number
   ): Promise<number> {
     Validate.id(productId, 'Product');
+    const { pack, unit } = BatchService._typedPrices(sellingPriceParent, sellingPriceChild);
     const product = await this.productRepo.getById(productId);
-    const cf = product?.conversion_factor ?? 1;
-    const baseChildPrice = cf > 1 ? Money.divideToChild(sellingPriceParent, cf) : sellingPriceParent;
-    const count = await this.repo.bulkUpdateSellingPrices(productId, sellingPriceParent, baseChildPrice, sellingPriceChild);
+    if (!product) throw new NotFoundError('Product', productId);
+    const fromPack = Money.divideToChild(pack, product.conversion_factor || 1);
+    const count = await this.repo.bulkUpdateSellingPrices(productId, pack, fromPack, unit);
     if (count > 0) {
       // table/recordId identify a PRODUCT (this re-prices every active batch
       // of that product), not a single batch row — recording table:'batches'
@@ -479,10 +481,19 @@ export class BatchService {
       this.bus.emit('entity:mutated', {
         action: 'BULK_UPDATE_BATCH_PRICES', table: 'products',
         recordId: productId, userId,
-        newValues: { selling_price_parent: sellingPriceParent, updated_count: count },
+        oldValues: { selling_price_parent: product.selling_price ?? null, selling_price_child: product.selling_price_child ?? null },
+        newValues: { selling_price_parent: pack, selling_price_child: unit ?? fromPack, updated_count: count },
       });
     }
     return count;
+  }
+
+  /** Prices typed for a product: whole SDG, the pack's above 0. `unit` is null when it follows from the pack's. */
+  private static _typedPrices(packPrice: number, unitPrice: number | null | undefined): { pack: number; unit: number | null } {
+    const pack = Validate.positiveNumber(Money.round(packPrice), 'Selling price');
+    const unit = Money.round(unitPrice ?? 0);
+    if (!(unit >= 0)) throw new ValidationError('Small-unit price cannot be negative', 'selling_price_child');
+    return { pack, unit: unit || null };
   }
 
   // ─── Bulk margin price update ───────────────────────────────────────────────
@@ -586,10 +597,7 @@ export class BatchService {
     }
     for (const item of items) {
       Validate.id(item.product_id, 'Product');
-      Validate.positiveNumber(item.selling_price_parent, 'Selling price');
-      if (item.selling_price_child != null && item.selling_price_child < 0) {
-        throw new ValidationError('Small-unit price cannot be negative', 'selling_price_child');
-      }
+      BatchService._typedPrices(item.selling_price_parent, item.selling_price_child);
     }
 
     return await this.repo.inTransaction(async () => {
@@ -603,13 +611,8 @@ export class BatchService {
       for (const item of items) {
         const product = await this.productRepo.getById(item.product_id);
         if (!product) throw new NotFoundError('Product', item.product_id);
-        const cf = product.conversion_factor && product.conversion_factor > 1 ? product.conversion_factor : 1;
-
-        const sellParent = Money.round(item.selling_price_parent);
-        const derivedChild = cf > 1 ? Money.divideToChild(sellParent, cf) : sellParent;
-        const sellChild = item.selling_price_child != null && item.selling_price_child > 0
-          ? Money.round(item.selling_price_child)
-          : derivedChild;
+        const { pack, unit } = BatchService._typedPrices(item.selling_price_parent, item.selling_price_child);
+        const fromPack = Money.divideToChild(pack, product.conversion_factor || 1);
 
         const before = priceById.get(item.product_id);
         oldPrices.push({
@@ -618,7 +621,7 @@ export class BatchService {
         });
 
         updatedBatches += await this.repo.bulkUpdateSellingPrices(
-          item.product_id, sellParent, derivedChild, sellChild
+          item.product_id, pack, fromPack, unit ?? fromPack
         );
       }
       this.bus.emit('entity:mutated', {
