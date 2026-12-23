@@ -32,7 +32,6 @@ export function App() {
   const isLoading = useAuthStore((s) => s.isLoading);
   const locked = useAuthStore((s) => s.locked);
   const checkSession = useAuthStore((s) => s.checkSession);
-  const loadAppInfo = useAuthStore((s) => s.loadAppInfo);
   const theme = useUiStore((s) => s.theme);
   const loadSettings = useSettingsStore((s) => s.loadSettings);
   const settingsLoaded = useSettingsStore((s) => s.isLoaded);
@@ -79,9 +78,8 @@ export function App() {
   // Initialize on mount
   useEffect(() => {
     checkSession();
-    loadAppInfo();
     void loadAllPages(); // most of them while the password is being typed
-  }, [checkSession, loadAppInfo]);
+  }, [checkSession]);
 
   // Load settings + shift when authenticated
   useEffect(() => {

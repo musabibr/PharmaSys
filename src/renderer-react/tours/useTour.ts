@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { Tour as TourType, StepOptionsButton } from 'shepherd.js';
@@ -8,12 +8,14 @@ import { useSettingsStore } from '@/stores/settings.store';
 import { TOURS } from './tour-definitions';
 import type { TourDefinition, TourStepDef } from './types';
 
-const COMPLETED_KEY = 'completed_tours';
+/** The tours somebody has finished are kept on this device, like the theme. */
+const storageKey = (userId: number | undefined) => `pharmasys-tours-${userId}`;
 
-function getCompletedTours(getSetting: (k: string, fb?: string) => string): string[] {
+function readCompleted(userId: number | undefined): string[] {
   try {
-    const raw = getSetting(COMPLETED_KEY, '[]');
-    const parsed = JSON.parse(raw);
+    // Until somebody finishes one: the list that the whole shop used to share
+    const shared = useSettingsStore.getState().getSetting('completed_tours', '[]');
+    const parsed: unknown = JSON.parse(localStorage.getItem(storageKey(userId)) ?? shared);
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -26,7 +28,7 @@ export function useTour() {
   const currentUser = useAuthStore((s) => s.currentUser);
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const isAdmin = useAuthStore((s) => s.isAdmin);
-  const { getSetting, setSetting } = useSettingsStore();
+  const [completed, setCompleted] = useState(() => readCompleted(currentUser?.id));
   const tourRef = useRef<TourType | null>(null);
   const startTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -53,24 +55,18 @@ export function useTour() {
   }, [canAccess]);
 
   /** Check if a tour is completed */
-  const isCompleted = useCallback(
-    (tourId: string): boolean => {
-      return getCompletedTours(getSetting).includes(tourId);
-    },
-    [getSetting]
+  const isCompleted = useCallback((tourId: string) => completed.includes(tourId), [completed]);
+
+  /** Nobody has seen a tour on this device yet under this name. */
+  const isNewcomer = useCallback(
+    () => localStorage.getItem(storageKey(currentUser?.id)) === null && completed.length === 0,
+    [currentUser?.id, completed],
   );
 
-  /** Mark a tour as completed */
-  const markCompleted = useCallback(
-    async (tourId: string) => {
-      const completed = getCompletedTours(getSetting);
-      if (!completed.includes(tourId)) {
-        completed.push(tourId);
-        await setSetting(COMPLETED_KEY, JSON.stringify(completed));
-      }
-    },
-    [getSetting, setSetting]
-  );
+  const saveCompleted = useCallback((tourIds: string[]) => {
+    setCompleted(tourIds);
+    try { localStorage.setItem(storageKey(currentUser?.id), JSON.stringify(tourIds)); } catch { /* ignore */ }
+  }, [currentUser?.id]);
 
   /** Cancel any running tour */
   const cancelTour = useCallback(() => {
@@ -170,7 +166,7 @@ export function useTour() {
         });
 
         tour.on('complete', () => {
-          markCompleted(tourId);
+          saveCompleted([...new Set([...readCompleted(currentUser?.id), tourId])]);
           toast.success(t('Tour completed!'));
           tourRef.current = null;
         });
@@ -181,39 +177,21 @@ export function useTour() {
 
         tourRef.current = tour;
         tour.start();
+        saveCompleted(readCompleted(currentUser?.id)); // no newcomer any more
       }, 400);
       startTimerRef.current = timer;
     },
-    [canAccess, cancelTour, navigate, t, markCompleted]
+    [canAccess, cancelTour, currentUser?.id, navigate, t, saveCompleted]
   );
 
   /** Reset all completed tours */
-  const resetAllTours = useCallback(async () => {
-    await setSetting(COMPLETED_KEY, '[]');
+  const resetAllTours = useCallback(() => {
+    saveCompleted([]);
     toast.success(t('All tours have been reset'));
-  }, [setSetting, t]);
+  }, [saveCompleted, t]);
 
-  /** Reset a single tour */
-  const resetTour = useCallback(
-    async (tourId: string) => {
-      const completed = getCompletedTours(getSetting).filter((id) => id !== tourId);
-      await setSetting(COMPLETED_KEY, JSON.stringify(completed));
-    },
-    [getSetting, setSetting]
+  return useMemo(
+    () => ({ startTour, cancelTour, getAvailableTours, isCompleted, isNewcomer, resetAllTours }),
+    [startTour, cancelTour, getAvailableTours, isCompleted, isNewcomer, resetAllTours],
   );
-
-  /** Check if any tours have been completed (for first-launch detection) */
-  const hasAnyCompleted = useCallback((): boolean => {
-    return getCompletedTours(getSetting).length > 0;
-  }, [getSetting]);
-
-  return {
-    startTour,
-    cancelTour,
-    getAvailableTours,
-    isCompleted,
-    resetAllTours,
-    resetTour,
-    hasAnyCompleted,
-  };
 }

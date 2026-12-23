@@ -90,6 +90,10 @@ export function LoginPage() {
   const login = useAuthStore((s) => s.login);
   const completeLogin = useAuthStore((s) => s.completeLogin);
   const isFirstLaunch = useAuthStore((s) => s.isFirstLaunch);
+  const loadAppInfo = useAuthStore((s) => s.loadAppInfo);
+
+  // Not only when the app starts: the first administrator may just have left
+  useEffect(() => { void loadAppInfo(); }, [loadAppInfo]);
 
   // Login form state
   const [username, setUsername] = useState('');
