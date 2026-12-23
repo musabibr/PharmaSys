@@ -23,9 +23,8 @@ const path = require('path');
 const ROOT   = path.resolve(__dirname, '..');
 const MAIN_JS = path.join(ROOT, 'dist-ts/platform/electron/main.js');
 
-// The exact string produced by tsc from:
-//   const skipLicense = process.argv.includes('--dev');
-const LICENSED_LINE   = "const skipLicense = process.argv.includes('--dev');";
+// The exact line that tsc leaves in main.js (tests/unit/scripts checks that it is still there)
+const LICENSED_LINE   = "const skipLicense = isDev && process.argv.includes('--dev');";
 const UNLICENSED_LINE = "const skipLicense = true; // unlicensed build";
 
 function run(cmd) {

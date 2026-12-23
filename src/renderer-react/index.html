@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <!-- CSP is relaxed during dev (Vite HMR needs inline scripts). Production CSP applied in Electron. -->
+  <!-- vite.config.mts puts the content security policy here in builds. The dev server needs inline scripts. -->
   <title>PharmaSys</title>
   <script>
     // Set theme, dir and lang before first paint to avoid layout/theme flash

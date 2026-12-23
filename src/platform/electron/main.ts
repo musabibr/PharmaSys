@@ -45,8 +45,10 @@ interface DeviceConfig {
 
 // ─── App State ────────────────────────────────────────────────────────────────
 
-const isDev      = process.argv.includes('--dev') || !app.isPackaged;
-const useLegacy  = process.argv.includes('--legacy');
+// Never in an installed app, whatever it is started with: it would open the
+// developer tools and load the screens from a local port.
+const isDev      = !app.isPackaged;
+const useLegacy  = isDev && process.argv.includes('--legacy');
 
 // Resolves to project root whether running via tsx (src/platform/electron)
 // or compiled (dist-ts/platform/electron) — both are 3 levels deep.
@@ -244,7 +246,6 @@ function createWindow(): void {
     mainWindow = null;
     session.login = null;
   });
-  mainWindow.webContents.on('will-navigate', (e) => e.preventDefault());
 }
 
 // ─── PDF Python Parser IPC ────────────────────────────────────────────────────
@@ -584,6 +585,13 @@ app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow();
 });
 
+// Whatever a page tries: no other page and no second window. It may reload
+// itself, which is the way out of the error page.
+app.on('web-contents-created', (_event, contents) => {
+  contents.on('will-navigate', (event, url) => { if (url !== contents.getURL()) event.preventDefault(); });
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+});
+
 app.whenReady().then(async () => {
   try {
     console.log(`[Startup] Device mode: ${deviceMode}`);
@@ -671,7 +679,7 @@ app.whenReady().then(async () => {
     });
 
     // ── License Gate ─────────────────────────────────────────────────────
-    const skipLicense = process.argv.includes('--dev');
+    const skipLicense = isDev && process.argv.includes('--dev');
     const licenseCheck = skipLicense ? { valid: true } : checkLicense();
 
     if (licenseCheck.valid) {
