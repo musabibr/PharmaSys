@@ -7,6 +7,7 @@ import type { Product } from '@/api/types';
 import { api } from '@/api';
 import { loadProducts } from '@/stores/products.store';
 import { formatCurrency, formatQuantity, unitLabel, parseCost } from '@/lib/utils';
+import { nextBatchNumber } from '@/lib/batch-number';
 import { useNumberSetting } from '@/stores/settings.store';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -44,17 +45,6 @@ interface QuickRow {
 
 let _seq = 0;
 const newKey = () => `qse-${Date.now()}-${_seq++}`;
-
-/** Default batch number, same convention as BatchForm / the product form: BN-YYYYMMDD-XXX */
-let _batchSeq = 0;
-function generateBatchNumber(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  _batchSeq = (_batchSeq % 999) + 1;
-  return `BN-${y}${m}${day}-${String(_batchSeq).padStart(3, '0')}`;
-}
 
 export function QuickStockEntryPage() {
   const { t, i18n } = useTranslation();
@@ -119,7 +109,7 @@ export function QuickStockEntryPage() {
       sellSmall: p.selling_price_child ?? 0,
       sellSmallTouched: (p.selling_price_child ?? 0) > 0,
       expiry: '',
-      batchNumber: generateBatchNumber(),
+      batchNumber: nextBatchNumber(),
     }]);
     setQuery('');
     setSearchOpen(false);
@@ -150,7 +140,7 @@ export function QuickStockEntryPage() {
       sellSmall: 0,
       sellSmallTouched: false,
       expiry: '',
-      batchNumber: generateBatchNumber(),
+      batchNumber: nextBatchNumber(),
     }]);
     setQuery('');
     setSearchOpen(false);

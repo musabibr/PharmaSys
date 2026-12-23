@@ -21,6 +21,7 @@ import { lineTotal, parkedLineTotal } from '../common/purchase-lines';
 import { restateLine } from '../common/purchase-match';
 import { batchExpiry, isExpired, isNoExpiry, todayLocalISO } from '../common/expiry';
 import { NotFoundError, ValidationError, BusinessRuleError, InternalError, TotalMismatchError } from '../types/errors';
+import { translateSqlError } from '../common/sql-errors';
 import { diffValues } from '../common/audit-diff';
 import { addDaysISO } from '../common/dates';
 
@@ -957,7 +958,7 @@ export class PurchaseService {
 
         const cf = product.conversion_factor || 1;
         const expiry = batchExpiry(item.expiry_date, product.name);
-        const batchId = await this._createBatch(item.product_id, cf, { ...received, expiry_date: expiry });
+        const batchId = await this._createBatch({ id: item.product_id, name: product.name }, cf, { ...received, expiry_date: expiry });
 
         // Propagate the new batch's selling price to all OTHER active batches of
         // this product. Without this, POS sells from the oldest-expiry batch first
@@ -1047,7 +1048,7 @@ export class PurchaseService {
         const cf = existingProduct ? (existingProduct.conversion_factor || 1) : (np.conversion_factor ?? 1);
         const received = existingProduct ? PurchaseService._inUnitsOf(existingProduct, item, np) : item;
         const expiry = batchExpiry(item.expiry_date, np.name);
-        const batchId = await this._createBatch(productId, cf, { ...received, expiry_date: expiry });
+        const batchId = await this._createBatch({ id: productId, name: np.name }, cf, { ...received, expiry_date: expiry });
 
         // For barcode-matched existing products, propagate the new selling price
         // to other active batches (same rationale as the existing-product path).
@@ -1211,7 +1212,7 @@ export class PurchaseService {
    * We're already inside a transaction so we use base.run() not runImmediate().
    */
   private async _createBatch(
-    productId: number,
+    product: { id: number; name: string },
     conversionFactor: number,
     item: { /** From batchExpiry(). */ expiry_date: string; quantity: number; cost_per_parent: number;
             selling_price_parent: number; selling_price_child?: number; batch_number?: string },
@@ -1237,19 +1238,27 @@ export class PurchaseService {
     // regardless of expiry. Matches BatchService.create's manual-entry path.
     const status = isExpired(expiryDate) ? 'quarantine' : 'active';
 
-    const result = await this.base.run(
-      `INSERT INTO batches (product_id, batch_number, expiry_date, quantity_base,
-       cost_per_parent, cost_per_child, cost_per_child_override,
-       selling_price_parent, selling_price_child,
-       selling_price_parent_override, selling_price_child_override, status, version)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-      [
-        productId, batchNumber, expiryDate,
-        quantityBase, costParent, costChild, costChild,
-        sellParent, sellChild, sellParent, sellChild, status,
-      ]
-    );
-    return result.lastInsertRowid as number;
+    try {
+      const result = await this.base.run(
+        `INSERT INTO batches (product_id, batch_number, expiry_date, quantity_base,
+         cost_per_parent, cost_per_child, cost_per_child_override,
+         selling_price_parent, selling_price_child,
+         selling_price_parent_override, selling_price_child_override, status, version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+        [
+          product.id, batchNumber, expiryDate,
+          quantityBase, costParent, costChild, costChild,
+          sellParent, sellChild, sellParent, sellChild, status,
+        ]
+      );
+      return result.lastInsertRowid as number;
+    } catch (err) {
+      const known = translateSqlError(err);
+      if (known instanceof ValidationError && known.field === 'batch_number') {
+        throw new ValidationError(`${product.name}: batch number "${batchNumber}" already exists. Give this line another number.`, 'batch_number');
+      }
+      throw known;
+    }
   }
 
   private _validatePaymentPlan(data: CreatePurchaseInput, totalAmount?: number): void {

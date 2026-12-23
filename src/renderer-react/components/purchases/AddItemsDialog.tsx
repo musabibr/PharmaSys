@@ -10,6 +10,7 @@ import { loadProducts } from '@/stores/products.store';
 import type { Product, Category } from '@/api/types';
 import { useNumberSetting } from '@/stores/settings.store';
 import { formatCurrency, normalizeExpiry, parseCost, cn } from '@/lib/utils';
+import { nextBatchNumber } from '@/lib/batch-number';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -31,16 +32,6 @@ import { changeCost, changeLine, matchLine, readExpiry, toPurchaseItem, type Imp
 // ─── Constants ─────────────────────────────────────────────────────────────
 
 const PAGE_SIZE = 10;
-
-let _batchSeq = 0;
-function generateBatchNumber(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  _batchSeq = (_batchSeq % 999) + 1;
-  return `BN-${y}${m}${day}-${String(_batchSeq).padStart(3, '0')}`;
-}
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -156,7 +147,7 @@ export function AddItemsDialog({ purchaseId, purchaseNumber, open, onOpenChange,
         sellPriceChild: row.cost_per_parent > 0 && row.child_unit && (row.conversion_factor || 1) > 1
           ? Math.floor(Math.round(row.cost_per_parent * (1 + defaultMarkup / 100)) / (row.conversion_factor || 1))
           : 0,
-        batchNumber: generateBatchNumber(),
+        batchNumber: nextBatchNumber(),
         barcode: row.code || '',
         categoryName: row.category || '',
         usageInstructions: '',
@@ -234,7 +225,7 @@ export function AddItemsDialog({ purchaseId, purchaseNumber, open, onOpenChange,
       _key: `item-new-${Date.now()}`,
       name: '', genericName: '', expiryDate: '',
       parentUnit: 'Unit', childUnit: '', convFactor: 1,
-      quantity: 0, costPerParent: 0, sellPrice: 0, sellPriceChild: 0, batchNumber: generateBatchNumber(),
+      quantity: 0, costPerParent: 0, sellPrice: 0, sellPriceChild: 0, batchNumber: nextBatchNumber(),
       barcode: '', categoryName: '', usageInstructions: '',
     }]);
     if (step === 'import') setStep('review');

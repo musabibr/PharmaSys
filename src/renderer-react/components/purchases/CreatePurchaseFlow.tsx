@@ -11,6 +11,7 @@ import { loadProducts } from '@/stores/products.store';
 import type { ExpensePaymentMethod, Product, Category, CreatePurchaseItemInput, PurchaseMatchContext } from '@/api/types';
 import { useNumberSetting } from '@/stores/settings.store';
 import { formatCurrency, formatCost, formatDate, formatQuantity, normalizeExpiry, parseCost, cn } from '@/lib/utils';
+import { nextBatchNumber } from '@/lib/batch-number';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -60,17 +61,6 @@ import { lineTotal } from '../../../core/common/purchase-lines';
 const PAGE_SIZE = 10;
 const DRAFT_KEY = 'pharmasys_purchase_draft';
 const DRAFT_KEY_MANUAL = 'pharmasys_purchase_draft_manual';
-
-/** Generate a default batch number: BN-YYYYMMDD-XXX */
-let _batchSeq = 0;
-function generateBatchNumber(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  _batchSeq = (_batchSeq % 999) + 1;
-  return `BN-${y}${m}${day}-${String(_batchSeq).padStart(3, '0')}`;
-}
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -505,7 +495,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
         sellPriceChild: row.cost_per_parent > 0 && row.child_unit && (row.conversion_factor || 1) > 1
           ? Math.floor(Math.round(row.cost_per_parent * (1 + defaultMarkup / 100)) / (row.conversion_factor || 1))
           : 0,
-        batchNumber: generateBatchNumber(),
+        batchNumber: nextBatchNumber(),
         barcode: row.code || '',
         categoryName: row.category || '',
         usageInstructions: '',
@@ -583,7 +573,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
           costPerParent: item.cost_per_parent ?? 0,
           sellPrice: item.selling_price_parent ?? 0,
           sellPriceChild: item.selling_price_child ?? 0,
-          batchNumber: generateBatchNumber(),
+          batchNumber: nextBatchNumber(),
           barcode: '',
           categoryName: item.category_name ?? '',
           usageInstructions: item.usage_instructions ?? '',
@@ -636,7 +626,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
   /** Add an item by hand, starting from a product or blank. */
   function openManualItemDialog(product: Partial<Product> = {}) {
     setManualEditKey(null); // null = adding new
-    setManualEditItem(newLine({ ...productDetails(product), quantity: 1, batchNumber: generateBatchNumber() }));
+    setManualEditItem(newLine({ ...productDetails(product), quantity: 1, batchNumber: nextBatchNumber() }));
     setManualProductQuery('');
     setManualSearchOpen(false);
   }
@@ -714,7 +704,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
       _key: `item-new-${Date.now()}`,
       name: '', genericName: '', expiryDate: '',
       parentUnit: 'Unit', childUnit: '', convFactor: 1,
-      quantity: 0, costPerParent: 0, sellPrice: 0, sellPriceChild: 0, batchNumber: generateBatchNumber(),
+      quantity: 0, costPerParent: 0, sellPrice: 0, sellPriceChild: 0, batchNumber: nextBatchNumber(),
       barcode: '', categoryName: '', usageInstructions: '',
     }]);
     // Navigate to the last page

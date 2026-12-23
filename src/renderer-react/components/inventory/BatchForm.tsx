@@ -4,20 +4,11 @@ import { toast } from 'sonner';
 import { api, throwIfError } from '@/api';
 import type { Batch } from '@/api/types';
 import { formatCurrency, formatQuantity, unitLabel, parseCost } from '@/lib/utils';
+import { nextBatchNumber } from '@/lib/batch-number';
 import { ExpiryInput } from '@/components/ui/expiry-input';
 import { usePermission } from '@/hooks/usePermission';
 import { useNumberSetting } from '@/stores/settings.store';
 
-/** Generate a default batch number: BN-YYYYMMDD-XXX */
-let _batchSeq = 0;
-function generateBatchNumber(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  _batchSeq = (_batchSeq % 999) + 1;
-  return `BN-${y}${m}${day}-${String(_batchSeq).padStart(3, '0')}`;
-}
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -134,7 +125,7 @@ export function BatchForm({
       setSellParentTouched(false);
       setCostChildTouched(false);
       setSellChildTouched(false);
-      setBatchNumber(generateBatchNumber());
+      setBatchNumber(nextBatchNumber());
       setExpiryDate('');
       // quantity is stored in BASE (small) units; default to one parent unit
       setQuantity(conversionFactor > 1 ? conversionFactor : 1);

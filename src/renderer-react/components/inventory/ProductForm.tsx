@@ -6,6 +6,7 @@ import type { Product, Category } from '@/api/types';
 import { api, throwIfError } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
 import { formatCurrency } from '@/lib/utils';
+import { nextBatchNumber } from '@/lib/batch-number';
 import { usePermission } from '@/hooks/usePermission';
 import { useNumberSetting } from '@/stores/settings.store';
 import { Input } from '@/components/ui/input';
@@ -29,17 +30,6 @@ import {
 // ---------------------------------------------------------------------------
 
 const NO_CATEGORY = '__none__';
-
-/** Generate a default batch number: BN-YYYYMMDD-XXX */
-let _batchSeq = 0;
-function generateBatchNumber(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  _batchSeq = (_batchSeq % 999) + 1;
-  return `BN-${y}${m}${day}-${String(_batchSeq).padStart(3, '0')}`;
-}
 
 // ---------------------------------------------------------------------------
 // Props
@@ -139,7 +129,7 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
     }
     // Reset stock section
     setAddStock(false);
-    setBatchNumber(generateBatchNumber());
+    setBatchNumber(nextBatchNumber());
     setExpiryDate('');
     setStockQty(1);
     setCostPerParent(0);
