@@ -1,7 +1,7 @@
 import { useRef, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSettingsStore } from '@/stores/settings.store';
-import { formatCurrency } from '@/lib/utils';
+import { cn, formatCurrency } from '@/lib/utils';
 import { paymentMethodLabel, receiptHtml, receiptLines, receiptShop, soldAt, soldQuantity } from '@/lib/receipt';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -35,6 +35,7 @@ export function ReceiptModal({ open, onOpenChange, transaction }: ReceiptModalPr
   const { t } = useTranslation();
   const settings = useSettingsStore((s) => s.settings);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const isRtl = document.documentElement.dir === 'rtl';
 
   const shop = useMemo(() => receiptShop(settings), [settings]);
   const items = receiptLines(transaction?.items ?? []);
@@ -43,7 +44,6 @@ export function ReceiptModal({ open, onOpenChange, transaction }: ReceiptModalPr
   const handlePrint = useCallback(() => {
     if (!transaction) return;
 
-    const isRtl = document.documentElement.dir === 'rtl';
     const receipt = receiptHtml(transaction, shop, t, isRtl);
 
     // Create a hidden iframe for printing
@@ -80,7 +80,7 @@ export function ReceiptModal({ open, onOpenChange, transaction }: ReceiptModalPr
         }
       }, 250);
     }
-  }, [transaction, shop, t, onOpenChange]);
+  }, [transaction, shop, t, isRtl, onOpenChange]);
 
   if (!transaction) return null;
 
@@ -98,7 +98,8 @@ export function ReceiptModal({ open, onOpenChange, transaction }: ReceiptModalPr
         </DialogHeader>
 
         <ScrollArea className="max-h-[70vh]">
-          <div className="space-y-4 px-1 font-mono text-sm">
+          {/* The monospaced font is left-to-right only (globals.css). */}
+          <div className={cn('space-y-4 px-1 text-sm', !isRtl && 'font-mono')}>
             {/* ---- Header ---- */}
             <div className="text-center">
               <p className="text-base font-bold">{shop.name}</p>
