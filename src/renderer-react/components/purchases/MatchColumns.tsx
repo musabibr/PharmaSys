@@ -1,50 +1,20 @@
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Check, Lock, SlidersHorizontal } from 'lucide-react';
-import type { Product, PurchaseMatchContext } from '@/api/types';
 import { cn, formatCost, formatCurrency, formatQuantity } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { TableCell, TableRow } from '@/components/ui/table';
-import { RoundingSelect } from './RoundingRules';
+import { RoundingSelect, type usePriceRounding } from './RoundingRules';
+import type { MatchSummary } from './match';
 import {
   invoiceHasUnits, normalizeUnits, sameUnit, stockAfter, suggestRescale,
   type CountsIn, type MatchPick, type PickResult, type ProductNow, type Units,
 } from '../../../core/common/purchase-match';
-import type { RoundingRule } from '../../../core/common/price-rounding';
-
-// ─── Data helpers ──────────────────────────────────────────────────────────
-
-export function nowFromContext(c: PurchaseMatchContext): ProductNow {
-  return {
-    units: { parentUnit: c.parent_unit, childUnit: c.child_unit ?? '', convFactor: c.conversion_factor || 1 },
-    stockBase: c.stock_base,
-    price: c.price,
-    priceChild: c.price_child,
-    lastCostParent: c.last_cost_parent,
-  };
-}
-
-/** What the product list knows, when the Match step's own lookup is unavailable (no last cost). */
-export function contextFromProduct(p: Product): PurchaseMatchContext {
-  return {
-    product_id: p.id,
-    parent_unit: p.parent_unit,
-    child_unit: p.child_unit ?? '',
-    conversion_factor: p.conversion_factor || 1,
-    stock_base: p.total_stock_base ?? 0,
-    price: p.selling_price && p.selling_price > 0 ? p.selling_price : null,
-    price_child: p.selling_price_child && p.selling_price_child > 0 ? p.selling_price_child : null,
-    price_source: p.selling_price && p.selling_price > 0 ? 'current' : null,
-    last_cost_parent: null,
-    last_cost_date: null,
-    last_cost_supplier: null,
-  };
-}
 
 /** "Box = 10 Strip", or just "Box". */
-export function describeUnits(u: Units): string {
+function describeUnits(u: Units): string {
   const n = normalizeUnits(u);
   return n.convFactor > 1 ? `${n.parentUnit} = ${n.convFactor} ${n.childUnit}` : n.parentUnit;
 }
@@ -53,7 +23,7 @@ const qty = (n: number) => String(Math.round(n * 1000) / 1000);
 
 // ─── Pieces ────────────────────────────────────────────────────────────────
 
-export interface ChipOption {
+interface ChipOption {
   key: string;
   label: string;
   display: string;
@@ -63,7 +33,7 @@ export interface ChipOption {
 }
 
 /** The values a cell can take, as small buttons under its input. */
-export function Chips({ options }: { options: ChipOption[] }) {
+function Chips({ options }: { options: ChipOption[] }) {
   if (options.length === 0) return null;
   return (
     <div className="mt-1 flex flex-wrap gap-1">
@@ -338,31 +308,15 @@ export function UnitsChangeRow({ colSpan, productName, pick, result, now, onResc
   );
 }
 
-export interface MatchSummary {
-  unitsChange: number;
-  raised: number;
-  kept: number;
-  lowered: number;
-  underCost: number;
-  /** Lines whose quantity is converted into the product's packs. */
-  converted: number;
-}
-
 /** Above the Match table: markup and rounding for new prices, and decisions for every line at once. */
 export function MatchToolbar({
-  markup, onMarkup, rules, packId, childId, onPackId, onChildId, onOpenRules,
-  canChangeUnits, hasExisting, onUnits, onPrices, summary,
+  markup, onMarkup, rounding, onOpenRules, canChangeUnits, onUnits, onPrices, summary,
 }: {
   markup: number;
   onMarkup: (pct: number) => void;
-  rules: RoundingRule[];
-  packId: string;
-  childId: string;
-  onPackId: (id: string) => void;
-  onChildId: (id: string) => void;
+  rounding: ReturnType<typeof usePriceRounding>;
   onOpenRules: () => void;
   canChangeUnits: boolean;
-  hasExisting: boolean;
   onUnits: (which: 'product' | 'invoice') => void;
   onPrices: (which: 'smart' | 'product' | 'invoice') => void;
   summary: MatchSummary;
@@ -381,16 +335,16 @@ export function MatchToolbar({
         </div>
         <div className="space-y-1">
           <Label className="text-[11px]">{t('Round pack prices')}</Label>
-          <RoundingSelect value={packId} onChange={onPackId} rules={rules} label={t('Round pack prices')} className="w-52" />
+          <RoundingSelect value={rounding.packId} onChange={rounding.setPackId} rules={rounding.rules} label={t('Round pack prices')} className="w-52" />
         </div>
         <div className="space-y-1">
           <Label className="text-[11px]">{t('Round small-unit prices')}</Label>
-          <RoundingSelect value={childId} onChange={onChildId} rules={rules} label={t('Round small-unit prices')} className="w-52" />
+          <RoundingSelect value={rounding.childId} onChange={rounding.setChildId} rules={rounding.rules} label={t('Round small-unit prices')} className="w-52" />
         </div>
         <Button variant="ghost" size="sm" className="h-8 gap-1 text-xs" onClick={onOpenRules}>
           <SlidersHorizontal className="h-3.5 w-3.5" />{t('Rounding rules')}
         </Button>
-        {hasExisting && (
+        {summary.existing > 0 && (
           <>
             <div className="space-y-1">
               <Label className="text-[11px]">{t('Units of matched products')}</Label>

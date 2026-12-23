@@ -87,3 +87,11 @@ export function formatQuantity(
   if (quantityBase > 0) return parts.join(' + ');
   return parts.length > 1 ? `-(${parts.join(' + ')})` : `-${parts[0]}`;
 }
+
+/** A list shown in pages of `size` rows. A page past the end, such as after removing rows, is the last one. */
+export function pageOf<T>(list: T[], page: number, size: number) {
+  const pages = Math.max(1, Math.ceil(list.length / size));
+  const current = Math.min(Math.max(1, page), pages);
+  const first = (current - 1) * size;
+  return { rows: list.slice(first, first + size), first, page: current, pages };
+}

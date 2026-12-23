@@ -1,6 +1,6 @@
 import {
-  applyMarkup, categoryNames, changeCost, changeLine, changeWithMarkup, editedParkedLine, matchLine, newLine, parkedLineToRaw, productDetails,
-  readParkedLine, readTypedLines, toPurchaseItem, typedLine, withMarkup,
+  applyMarkup, categoryOptions, changeCost, changeLine, changeWithMarkup, editedParkedLine, isComplete, linesFromPdf, linesTotal, matchLine, newLine,
+  parkedLineToRaw, productDetails, readParkedLine, readTypedLines, toPurchaseItem, typedLine, withMarkup,
   type ImportItem, type MatchedItem,
 } from '@/components/purchases/lines';
 
@@ -103,8 +103,32 @@ describe('changing a line by hand', () => {
   });
 
   it('offers the categories that only the invoice knows', () => {
-    expect(categoryNames([{ name: 'Syrups' }], [{ categoryName: 'Vitamins' }, { categoryName: 'Syrups' }, { categoryName: '' }])).toEqual(['Syrups', 'Vitamins']);
+    expect(categoryOptions([{ name: 'Syrups' }], [{ categoryName: 'Vitamins' }, { categoryName: 'Syrups' }, { categoryName: '' }]))
+      .toEqual([{ value: 'Syrups', label: 'Syrups' }, { value: 'Vitamins', label: 'Vitamins' }]);
   });
+});
+
+describe('lines read from a PDF', () => {
+  const row = { row_number: 1, name: 'Zinc Forte', generic_name: 'Zinc', category: 'Vitamins', code: '622', expiry_date: '05/28', parent_unit: 'Box', child_unit: 'Strip', conversion_factor: 3, quantity: 2, cost_per_parent: 1000.5 };
+
+  it('take everything the PDF gives, with prices at the usual markup', () => {
+    const [read] = linesFromPdf([row as never], 20);
+    expect(read).toMatchObject({
+      name: 'Zinc Forte', genericName: 'Zinc', categoryName: 'Vitamins', barcode: '622', expiryDate: '2028-05-31',
+      parentUnit: 'Box', childUnit: 'Strip', convFactor: 3, quantity: 2, costPerParent: 1000.5, sellPrice: 1201, sellPriceChild: 400,
+    });
+    expect(read.batchNumber).toMatch(/^BN-\d{8}-\d{3}$/);
+  });
+
+  it('keep an expiry that cannot be read, so the line is flagged', () => {
+    const [bad, none] = linesFromPdf([{ ...row, expiry_date: '13/27' }, { ...row, expiry_date: '' }] as never[], 20);
+    expect(bad.expiryDate).toBe('13/27');
+    expect([isComplete(bad), isComplete(none)]).toEqual([false, true]);
+  });
+});
+
+it('adds lines up as the server does, each rounded to whole SDG', () => {
+  expect(linesTotal([newLine({ quantity: 3, costPerParent: 0.5 }), newLine({ quantity: 1, costPerParent: 0.5 })])).toBe(3);
 });
 
 describe('matching a line', () => {

@@ -2,8 +2,10 @@
  * Invoice lines on the screens: read from a file, typed by hand, parked for
  * later, and sent. One shape and one set of rules for all of them.
  */
-import type { CreatePurchaseItemInput, Product } from '@/api/types';
+import type { CreatePurchaseItemInput, Product, PythonPdfParsedRow } from '@/api/types';
+import { nextBatchNumber } from '@/lib/batch-number';
 import { normalizeExpiry } from '@/lib/utils';
+import { lineTotal } from '../../../core/common/purchase-lines';
 import { priceFromMarkup, type MatchPick, type PickResult } from '../../../core/common/purchase-match';
 
 export interface ImportItem {
@@ -49,6 +51,26 @@ export function newLine(values: Partial<ImportItem> = {}): ImportItem {
   return { ...BLANK, _key: crypto.randomUUID(), ...values };
 }
 
+/** The lines read from a PDF invoice, with prices at the usual markup. */
+export function linesFromPdf(rows: PythonPdfParsedRow[], usualMarkup: number): ImportItem[] {
+  return rows.map(row => {
+    const line = newLine({
+      name: row.name || '',
+      genericName: row.generic_name || '',
+      expiryDate: readExpiry(row.expiry_date || ''),
+      parentUnit: row.parent_unit || 'Unit',
+      childUnit: row.child_unit || '',
+      convFactor: row.conversion_factor || 1,
+      quantity: row.quantity || 0,
+      costPerParent: row.cost_per_parent || 0,
+      batchNumber: nextBatchNumber(),
+      barcode: row.code || '',
+      categoryName: row.category || '',
+    });
+    return changeLine(line, 'sellPrice', priceFromMarkup(line.costPerParent, usualMarkup));
+  });
+}
+
 /** What a product brings to a line of its own: details, units and today's prices. */
 export function productDetails(p: Partial<Product>): Partial<ImportItem> {
   return {
@@ -88,6 +110,19 @@ export function readTypedLines(stored: Array<Partial<MatchedItem> & { productId?
 /** An expiry as stored, or the text itself when it can't be read, so the line is flagged. */
 export function readExpiry(text: string): string {
   return normalizeExpiry(text) || text.trim();
+}
+
+/** Whether a line has everything it needs. An expiry may be missing (price lists have none), but not be unreadable. */
+export function isComplete(line: ImportItem): boolean {
+  return line.name.trim() !== '' && line.quantity > 0 && line.costPerParent > 0 && !badExpiry(line);
+}
+
+export function badExpiry(line: ImportItem): boolean {
+  return line.expiryDate !== '' && !normalizeExpiry(line.expiryDate);
+}
+
+export function linesTotal(lines: ImportItem[]): number {
+  return lines.reduce((sum, line) => sum + lineTotal(line.quantity, line.costPerParent), 0);
 }
 
 // ─── Changing a line by hand ───────────────────────────────────────────────
@@ -147,9 +182,11 @@ export function applyMarkup<T extends ImportItem>({ line }: LineAndMarkup<T>, ma
   return { line: changeLine(line, 'sellPrice', priceFromMarkup(line.costPerParent, markup)), markup };
 }
 
-/** Category names to choose from: the saved ones, and those that lines bring along and that are saved with them. */
-export function categoryNames(saved: { name: string }[], lines: { categoryName: string }[]): string[] {
-  return [...new Set([...saved.map(c => c.name), ...lines.map(l => l.categoryName)])].filter(Boolean);
+/** Categories to choose from: the saved ones, and those that lines bring along and that are saved with them. */
+export function categoryOptions(saved: { name: string }[], lines: { categoryName: string }[]): { value: string; label: string }[] {
+  const names = new Set([...saved.map(c => c.name), ...lines.map(l => l.categoryName)]);
+  names.delete('');
+  return [...names].map(name => ({ value: name, label: name }));
 }
 
 /** A line as decided in the Match step: the units it is received in, and quantity, cost and prices in them. */

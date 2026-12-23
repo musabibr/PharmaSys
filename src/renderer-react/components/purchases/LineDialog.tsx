@@ -6,7 +6,7 @@ import { useApiCall } from '@/api/hooks';
 import { useNumberSetting } from '@/stores/settings.store';
 import { formatCurrency, parseCost } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Combobox } from '@/components/ui/combobox';
+import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
@@ -17,7 +17,7 @@ import { Separator } from '@/components/ui/separator';
 import { Textarea } from '@/components/ui/textarea';
 import { lineTotal } from '../../../core/common/purchase-lines';
 import {
-  applyMarkup, categoryNames, changeWithMarkup, withMarkup, type ImportItem, type ParkedLine,
+  applyMarkup, categoryOptions, changeWithMarkup, withMarkup, type ImportItem, type ParkedLine,
 } from './lines';
 
 interface LineDialogProps<T extends ImportItem> {
@@ -25,7 +25,7 @@ interface LineDialogProps<T extends ImportItem> {
   line: T | null;
   title: string;
   /** Categories to choose from; loaded when the screen has none. */
-  categories?: { name: string }[];
+  categories?: ComboboxOption[];
   onClose: () => void;
   /** The dialog waits for it; closing afterwards is up to the screen. */
   onSave: (line: T) => void | Promise<void>;
@@ -96,7 +96,7 @@ function LineForm<T extends ImportItem>({ line, title, categories, onClose, onSa
               <Combobox
                 value={draft.categoryName || NO_CATEGORY}
                 onValueChange={name => change('categoryName', name === NO_CATEGORY ? '' : name)}
-                options={categoryNames(categories ?? loaded ?? [], [draft]).map(name => ({ value: name, label: name }))}
+                options={categories ?? categoryOptions(loaded ?? [], [draft])}
                 allOption={t('None')}
                 allValue={NO_CATEGORY}
                 placeholder={t('Select category')}
