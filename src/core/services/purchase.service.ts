@@ -17,8 +17,9 @@ import type {
 } from '../types/models';
 import { Validate } from '../common/validation';
 import { Money } from '../common/money';
+import { lineTotal, parkedLineTotal } from '../common/purchase-lines';
 import { batchExpiry, isExpired, isNoExpiry, todayLocalISO } from '../common/expiry';
-import { NotFoundError, ValidationError, BusinessRuleError, InternalError } from '../types/errors';
+import { NotFoundError, ValidationError, BusinessRuleError, InternalError, TotalMismatchError } from '../types/errors';
 import { diffValues } from '../common/audit-diff';
 import { addDaysISO } from '../common/dates';
 
@@ -440,9 +441,7 @@ export class PurchaseService {
       if (purchase.purchase_order_id && this.orders) await this.orders.relink(purchaseId, purchase.purchase_order_id);
 
       // 2. Calculate additional total
-      const additionalTotal = items.reduce(
-        (sum, it) => sum + Money.round(it.quantity * it.cost_per_parent), 0
-      );
+      const additionalTotal = items.reduce((sum, it) => sum + lineTotal(it.quantity, it.cost_per_parent), 0);
       const newTotal = purchase.total_amount + additionalTotal;
 
       // 3. The unpaid instalments and the payment status follow the new total
@@ -482,25 +481,28 @@ export class PurchaseService {
     // Compute total: trust data.total_amount when provided (user may override the items sum
     // to match the supplier's invoice, e.g. when the invoice includes non-itemised fees).
     // Fall back to summing item costs only when total_amount is absent.
-    const hasItems = Array.isArray(data.items) && data.items.length > 0;
-    const itemsComputedTotal = hasItems
-      ? data.items!.reduce((sum, it) => sum + Money.round(it.quantity * it.cost_per_parent), 0)
-      : 0;
+    // Parked lines are on the invoice as well, so they count.
+    const items = Array.isArray(data.items) ? data.items : [];
+    const parkedItems = Array.isArray(data.pending_items) ? data.pending_items : [];
+    const hasItems = items.length > 0;
+    const hasLines = hasItems || parkedItems.length > 0;
+    const itemsComputedTotal =
+      items.reduce((sum, it) => sum + lineTotal(it.quantity, it.cost_per_parent), 0) +
+      parkedItems.reduce((sum, it) => sum + parkedLineTotal(it.raw_data), 0);
     const totalAmount = (data.total_amount && data.total_amount > 0)
       ? Money.round(data.total_amount)
-      : hasItems
+      : hasLines
         ? itemsComputedTotal
         : Money.round(Validate.positiveNumber(data.total_amount, 'Total amount'));
 
     let finalNotes = data.notes ?? null;
-    if (hasItems && data.total_amount && data.total_amount > 0) {
+    if (hasLines && data.total_amount && data.total_amount > 0) {
       const delta = Math.abs(totalAmount - itemsComputedTotal);
       const threshold = Math.max(0.05 * itemsComputedTotal, 100);
       if (delta > threshold) {
         if (!data.force_confirm_mismatch) {
-          throw new ValidationError(
-            `Purchase total (${Money.format(totalAmount)}) differs significantly from the sum of items (${Money.format(itemsComputedTotal)}). Please confirm if this is intentional.`,
-            'TOTAL_MISMATCH'
+          throw new TotalMismatchError(
+            `Purchase total (${Money.format(totalAmount)}) differs significantly from the sum of items (${Money.format(itemsComputedTotal)}). Please confirm if this is intentional.`
           );
         }
         const deltaText = `[Delta: ${totalAmount > itemsComputedTotal ? '+' : '-'}${Money.format(delta)}]`;
@@ -900,8 +902,6 @@ export class PurchaseService {
         throw new ValidationError(`Item cost must be greater than 0 for "${item.new_product?.name || 'unknown item'}"`);
       }
 
-      const lineTotal = Money.round(item.quantity * item.cost_per_parent);
-
       if (item.product_id) {
         // ── Existing product → create new batch ──
         // Match step: the invoice's units, applied first so this line is
@@ -947,7 +947,7 @@ export class PurchaseService {
           quantity_received: item.quantity,
           cost_per_parent: Money.roundCost(item.cost_per_parent),
           selling_price_parent: Money.round(item.selling_price_parent),
-          line_total: lineTotal,
+          line_total: lineTotal(item.quantity, item.cost_per_parent),
           expiry_date: isNoExpiry(expiry) ? null : expiry,
           batch_number: item.batch_number ?? null,
           conversion_factor_snapshot: cf,
@@ -1036,7 +1036,7 @@ export class PurchaseService {
           quantity_received: item.quantity,
           cost_per_parent: Money.roundCost(item.cost_per_parent),
           selling_price_parent: Money.round(item.selling_price_parent),
-          line_total: lineTotal,
+          line_total: lineTotal(item.quantity, item.cost_per_parent),
           expiry_date: isNoExpiry(expiry) ? null : expiry,
           batch_number: item.batch_number ?? null,
           conversion_factor_snapshot: cf,

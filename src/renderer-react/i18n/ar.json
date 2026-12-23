@@ -1767,6 +1767,7 @@
   "Batch Version": "إصدار الدفعة",
   "Confirm Mismatch": "تأكيد عدم التطابق",
   "Total Mismatch": "عدم تطابق الإجمالي",
+  "The invoice total is {{total}}, but its items add up to {{items}}. Save it like this?": "إجمالي الفاتورة {{total}}، لكن مجموع أصنافها {{items}}. هل تريد حفظها هكذا؟",
   "Bulk Price Update": "تحديث الأسعار بالجملة",
   "Set selling prices from each product’s latest batch by margin, with optional exclusions.": "حدّد أسعار البيع من أحدث دفعة لكل منتج حسب الهامش، مع استثناءات اختيارية.",
   "Basis": "الأساس",

@@ -26,6 +26,13 @@ export class ValidationError extends AppError {
   }
 }
 
+/** 400 — An invoice's total is far from what its lines add up to. Can be confirmed (force_confirm_mismatch). */
+export class TotalMismatchError extends AppError {
+  constructor(message: string) {
+    super(message, 400, 'TOTAL_MISMATCH');
+  }
+}
+
 /** 401 — Nobody is logged in, or no longer. Clients go back to the login page. */
 export class SessionExpiredError extends AppError {
   constructor() {

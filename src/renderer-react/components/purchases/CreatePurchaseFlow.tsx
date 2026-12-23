@@ -339,8 +339,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
   const [showDraftPrompt, setShowDraftPrompt] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [idempotencyKey] = useState(() => crypto.randomUUID());
-  const [mismatchErrorMsg, setMismatchErrorMsg] = useState('');
-  const [forceConfirmMismatch, setForceConfirmMismatch] = useState(false);
+  const [confirmMismatch, setConfirmMismatch] = useState(false);
 
   // Manual items mode (separate from PDF import)
   const [manualItems, setManualItems] = useState<ManualItem[]>([]);
@@ -1201,7 +1200,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
 
   // ─── Submit ─────────────────────────────────────────────────────────────
 
-  const handleSubmit = useCallback(async () => {
+  const handleSubmit = useCallback(async (mismatchConfirmed = false) => {
     if (!hasItems && !hasManualItems && manualMode === 'items') {
       toast.error(t('Add at least one item or switch to Total Only'));
       return;
@@ -1407,15 +1406,15 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
         pending_items: pendingItemsPayload,
         purchase_order_id: purchaseOrder?.id,
         idempotency_key: idempotencyKey,
-        force_confirm_mismatch: forceConfirmMismatch,
+        force_confirm_mismatch: mismatchConfirmed,
       }));
 
       toast.success(t('Purchase created successfully'));
       clearDraft();
       onComplete();
-    } catch (err: any) {
-      if (err.code === 'TOTAL_MISMATCH') {
-        setMismatchErrorMsg(err.message);
+    } catch (err: unknown) {
+      if (err instanceof Error && (err as Error & { code?: string }).code === 'TOTAL_MISMATCH') {
+        setConfirmMismatch(true);
       } else {
         toast.error(err instanceof Error ? err.message : t('Failed to create purchase'));
       }
@@ -1427,7 +1426,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
     paymentType, paymentMethod, bankReference, installments, installmentDiff,
     initialPayment, initialPayMethod, initialPayRef, deferInstallments,
     hasItems, hasManualItems, matchedItems, manualItems, manualMode, onComplete, t, totalAmount, parkedKeys, clearDraft,
-    idempotencyKey, forceConfirmMismatch, purchaseOrder, matchCtx, loadMatchContext, priceRules, defaultMarkup,
+    idempotencyKey, purchaseOrder, matchCtx, loadMatchContext, priceRules, defaultMarkup,
   ]);
 
   // ─── Render ─────────────────────────────────────────────────────────────
@@ -2959,7 +2958,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
             </Button>
           </div>
           <Button
-            onClick={handleSubmit}
+            onClick={() => handleSubmit()}
             disabled={submitting || !invoiceTotal}
             className="gap-1.5"
             size="lg"
@@ -3055,7 +3054,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
         </DialogContent>
       </Dialog>
       {/* ── Mismatch Confirm Dialog ───────────────────────────────────────── */}
-      <Dialog open={!!mismatchErrorMsg} onOpenChange={(open) => !open && setMismatchErrorMsg('')}>
+      <Dialog open={confirmMismatch} onOpenChange={setConfirmMismatch}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-destructive">
@@ -3063,19 +3062,18 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
               {t('Total Mismatch')}
             </DialogTitle>
             <DialogDescription className="pt-2 text-base text-foreground">
-              {mismatchErrorMsg}
+              {t('The invoice total is {{total}}, but its items add up to {{items}}. Save it like this?', { total: formatCurrency(invoiceTotal), items: formatCurrency(computedTotal) })}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-4">
-            <Button variant="outline" onClick={() => setMismatchErrorMsg('')}>
+            <Button variant="outline" onClick={() => setConfirmMismatch(false)}>
               {t('Cancel')}
             </Button>
             <Button
               variant="destructive"
               onClick={() => {
-                setMismatchErrorMsg('');
-                setForceConfirmMismatch(true);
-                setTimeout(() => handleSubmit(), 0);
+                setConfirmMismatch(false);
+                void handleSubmit(true);
               }}
             >
               {t('Confirm Mismatch')}
