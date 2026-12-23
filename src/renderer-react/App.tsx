@@ -167,7 +167,7 @@ export function App() {
         dir={dir}
         richColors
         closeButton
-        toastOptions={{ duration: 4000, className: 'text-sm' }}
+        toastOptions={{ duration: 4000, className: 'text-sm', closeButtonAriaLabel: t('Close') }}
       />
     </DirectionProvider>
   );

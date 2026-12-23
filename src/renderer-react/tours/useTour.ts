@@ -110,7 +110,7 @@ export function useTour() {
           useModalOverlay: true,
           defaultStepOptions: {
             scrollTo: { behavior: 'smooth', block: 'center' },
-            cancelIcon: { enabled: true },
+            cancelIcon: { enabled: true, label: t('Close') },
             classes: '',
           },
         });

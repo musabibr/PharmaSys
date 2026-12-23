@@ -173,8 +173,8 @@ export function Header({ onChangePassword }: HeaderProps) {
           variant="ghost"
           size="icon"
           onClick={cycleDensity}
-          aria-label={t('Display density') + `: ${density}`}
-          title={`${t('Density')}: ${density}`}
+          aria-label={`${t('Display density')}: ${t(density)}`}
+          title={`${t('Density')}: ${t(density)}`}
         >
           {density === 'compact' ? (
             <Minimize2 className="h-4 w-4" />

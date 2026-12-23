@@ -417,7 +417,7 @@ export function CashExchangesPage() {
 
           <div className="flex-1" />
 
-          <Button variant="ghost" size="icon" onClick={handleResetFilters} title={t('Reset Filters')}>
+          <Button variant="ghost" size="icon" onClick={handleResetFilters} title={t('Reset filters')}>
             <RotateCcw className="h-4 w-4" />
           </Button>
         </CardContent>
