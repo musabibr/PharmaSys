@@ -49,8 +49,8 @@ export class MigrationRepository {
   /** Bring the tables up to date without touching what they hold. */
   async prepareSchema(): Promise<void> {
     await this._createSchema();
+    await this._runMigrations(); // adds columns that some indexes need
     await this._createIndexes();
-    await this._runMigrations();
   }
 
   /** Once per database: put right what earlier versions saved wrongly. The app starts either way. */
@@ -406,13 +406,11 @@ export class MigrationRepository {
     const indexes = [
       'CREATE INDEX IF NOT EXISTS idx_batches_product_expiry ON batches(product_id, expiry_date)',
       'CREATE INDEX IF NOT EXISTS idx_batches_expiry ON batches(expiry_date)',
-      'CREATE INDEX IF NOT EXISTS idx_batches_status ON batches(status)',
       'CREATE INDEX IF NOT EXISTS idx_transactions_created ON transactions(created_at)',
       'CREATE INDEX IF NOT EXISTS idx_transactions_shift ON transactions(shift_id)',
-      'CREATE INDEX IF NOT EXISTS idx_transaction_items_txn ON transaction_items(transaction_id)',
-      'CREATE INDEX IF NOT EXISTS idx_transaction_items_product ON transaction_items(product_id)',
+      // With the quantity, the Stock Ledger can add up every line without reading the table.
+      'CREATE INDEX IF NOT EXISTS idx_transaction_items_product_txn ON transaction_items(product_id, transaction_id, quantity_base)',
       'CREATE INDEX IF NOT EXISTS idx_transaction_items_batch ON transaction_items(batch_id)',
-      'CREATE INDEX IF NOT EXISTS idx_batches_product ON batches(product_id)',
       'CREATE UNIQUE INDEX IF NOT EXISTS idx_batches_product_batch ON batches(product_id, lower(trim(batch_number))) WHERE batch_number IS NOT NULL AND trim(batch_number) != \'\'',
       'CREATE INDEX IF NOT EXISTS idx_products_barcode ON products(barcode)',
       'CREATE INDEX IF NOT EXISTS idx_products_name ON products(name)',
@@ -430,13 +428,13 @@ export class MigrationRepository {
       // This non-unique twin always succeeds, so the lookup is indexed
       // regardless of data state; the unique one keeps its constraint value.
       'CREATE INDEX IF NOT EXISTS idx_products_name_norm ON products(LOWER(TRIM(name)))',
-      'CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(expense_date)',
       'CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at)',
       'CREATE INDEX IF NOT EXISTS idx_shifts_user_status ON shifts(user_id, status)',
       'CREATE INDEX IF NOT EXISTS idx_cash_drops_shift ON cash_drops(shift_id)',
       'CREATE INDEX IF NOT EXISTS idx_cash_exchanges_shift ON cash_exchanges(shift_id)',
       'CREATE INDEX IF NOT EXISTS idx_cash_exchanges_created ON cash_exchanges(created_at)',
       'CREATE INDEX IF NOT EXISTS idx_inventory_adjustments_batch ON inventory_adjustments(batch_id)',
+      'CREATE INDEX IF NOT EXISTS idx_inventory_adjustments_product ON inventory_adjustments(product_id)',
       'CREATE INDEX IF NOT EXISTS idx_transactions_user_date ON transactions(user_id, created_at)',
       'CREATE INDEX IF NOT EXISTS idx_transactions_type_voided ON transactions(transaction_type, is_voided, created_at)',
       'CREATE INDEX IF NOT EXISTS idx_audit_user_date ON audit_logs(user_id, created_at)',
@@ -450,36 +448,42 @@ export class MigrationRepository {
       'CREATE INDEX IF NOT EXISTS idx_purchases_status ON purchases(payment_status)',
       'CREATE INDEX IF NOT EXISTS idx_purchases_date ON purchases(purchase_date)',
       'CREATE INDEX IF NOT EXISTS idx_purchase_items_purchase ON purchase_items(purchase_id)',
-      // Stock Ledger's per-product "purchased" subquery filters purchase_items
-      // by product_id with no other index to fall back on — without this it's
-      // a full table scan for every active product on every page load.
       'CREATE INDEX IF NOT EXISTS idx_purchase_items_product ON purchase_items(product_id)',
-      'CREATE INDEX IF NOT EXISTS idx_purchase_payments_purchase ON purchase_payments(purchase_id)',
-      'CREATE INDEX IF NOT EXISTS idx_purchase_payments_due ON purchase_payments(due_date)',
       'CREATE INDEX IF NOT EXISTS idx_purchase_payments_paid_due ON purchase_payments(is_paid, due_date)',
       'CREATE INDEX IF NOT EXISTS idx_purchase_payments_purchase_paid ON purchase_payments(purchase_id, is_paid)',
       'CREATE INDEX IF NOT EXISTS idx_purchase_pending_items_purchase ON purchase_pending_items(purchase_id)',
+      'CREATE INDEX IF NOT EXISTS idx_cycle_count_items_ccid ON cycle_count_items(cycle_count_id)',
       'CREATE INDEX IF NOT EXISTS idx_purchases_created ON purchases(created_at)',
       'CREATE INDEX IF NOT EXISTS idx_products_active_name ON products(is_active, name)',
       // Report performance indexes
       'CREATE INDEX IF NOT EXISTS idx_expenses_date_method ON expenses(expense_date, payment_method)',
       'CREATE INDEX IF NOT EXISTS idx_batches_product_status_expiry ON batches(product_id, status, expiry_date)',
       'CREATE INDEX IF NOT EXISTS idx_transaction_items_txn_product ON transaction_items(transaction_id, product_id)',
-      'CREATE INDEX IF NOT EXISTS idx_transactions_number ON transactions(transaction_number)',
-      'CREATE INDEX IF NOT EXISTS idx_expenses_category ON expenses(category_id)',
       'CREATE INDEX IF NOT EXISTS idx_transactions_type_date ON transactions(transaction_type, created_at)',
+      'CREATE INDEX IF NOT EXISTS idx_expenses_category ON expenses(category_id)',
+      'CREATE INDEX IF NOT EXISTS idx_expenses_shift ON expenses(shift_id)',
+      'CREATE INDEX IF NOT EXISTS idx_expenses_recurring ON expenses(recurring_expense_id) WHERE recurring_expense_id IS NOT NULL',
       // B6: makes a double-reverse impossible at the DB level, not just in
       // application code — a second insert with the same
       // reverses_adjustment_id violates this before it can ever be committed.
       'CREATE UNIQUE INDEX IF NOT EXISTS idx_adjustments_reverses ON inventory_adjustments(reverses_adjustment_id) WHERE reverses_adjustment_id IS NOT NULL',
     ];
 
-    for (const sql of indexes) {
+    // From earlier versions. Another index starts with the same columns, or no
+    // query ever used them; every sale had to keep them up to date.
+    const superfluous = [
+      'idx_transactions_number',
+      'idx_transaction_items_txn', 'idx_transaction_items_product',
+      'idx_batches_product', 'idx_batches_status', 'idx_expenses_date',
+      'idx_purchase_payments_purchase', 'idx_purchase_payments_due',
+    ];
+
+    for (const sql of [...indexes, ...superfluous.map((name) => `DROP INDEX IF EXISTS ${name}`)]) {
       try {
         await this.base.rawRun(sql);
       } catch (err: any) {
         if (!err.message?.includes('already exists')) {
-          console.error(`[Index] Failed to create index: ${sql}`, err.message);
+          console.error(`[Index] Failed: ${sql}`, err.message);
         }
       }
     }
@@ -550,8 +554,6 @@ export class MigrationRepository {
       FOREIGN KEY (shift_id) REFERENCES shifts(id),
       FOREIGN KEY (user_id) REFERENCES users(id)
     )`);
-    await this.base.rawRun('CREATE INDEX IF NOT EXISTS idx_cash_exchanges_shift ON cash_exchanges(shift_id)');
-    await this.base.rawRun('CREATE INDEX IF NOT EXISTS idx_cash_exchanges_created ON cash_exchanges(created_at)');
 
     // Pillar 4: batch status
     await this._migrateBatchStatus();
@@ -715,7 +717,6 @@ export class MigrationRepository {
       FOREIGN KEY (product_id) REFERENCES products(id),
       FOREIGN KEY (batch_id) REFERENCES batches(id)
     )`);
-    await this.base.rawRun('CREATE INDEX IF NOT EXISTS idx_cycle_count_items_ccid ON cycle_count_items(cycle_count_id)');
     // The stock at the moment an item was counted. The shop keeps selling during
     // a count, so neither the stock at the start nor at the end can stand in for it.
     await this._migrateColumn('cycle_count_items', 'system_quantity',
@@ -803,8 +804,6 @@ export class MigrationRepository {
         await this.base.rawRun(`INSERT INTO inventory_adjustments_new SELECT * FROM inventory_adjustments;`);
         await this.base.rawRun(`DROP TABLE inventory_adjustments;`);
         await this.base.rawRun(`ALTER TABLE inventory_adjustments_new RENAME TO inventory_adjustments;`);
-        await this.base.rawRun(`CREATE INDEX IF NOT EXISTS idx_inventory_adjustments_product ON inventory_adjustments(product_id);`);
-        await this.base.rawRun(`CREATE INDEX IF NOT EXISTS idx_inventory_adjustments_batch ON inventory_adjustments(batch_id);`);
         await this.base.rawRun('PRAGMA foreign_keys=on;');
         console.log('[Migration] Removed CHECK constraint from inventory_adjustments');
       }
