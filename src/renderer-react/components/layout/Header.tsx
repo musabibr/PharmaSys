@@ -75,9 +75,10 @@ export function Header({ onChangePassword }: HeaderProps) {
   const { t, i18n } = useTranslation();
   const confirm = useConfirm();
   const isRtl = i18n.dir() === 'rtl';
-  const { currentUser, logout } = useAuthStore();
+  const currentUser = useAuthStore((s) => s.currentUser);
+  const logout = useAuthStore((s) => s.logout);
   const { theme, toggleTheme, sidebarCollapsed, toggleSidebar, density, cycleDensity } = useUiStore();
-  const { currentShift } = useShiftStore();
+  const currentShift = useShiftStore((s) => s.currentShift);
   const shiftsEnabled = useSettingsStore((s) => s.getSetting('shifts_enabled') !== 'false');
 
   async function handleLogout() {

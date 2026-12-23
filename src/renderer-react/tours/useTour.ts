@@ -24,7 +24,9 @@ function getCompletedTours(getSetting: (k: string, fb?: string) => string): stri
 export function useTour() {
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const { currentUser, hasPermission, isAdmin } = useAuthStore();
+  const currentUser = useAuthStore((s) => s.currentUser);
+  const hasPermission = useAuthStore((s) => s.hasPermission);
+  const isAdmin = useAuthStore((s) => s.isAdmin);
   const { getSetting, setSetting } = useSettingsStore();
   const tourRef = useRef<TourType | null>(null);
   const startTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

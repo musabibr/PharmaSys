@@ -87,7 +87,9 @@ const SECURITY_QUESTIONS = [
 
 export function LoginPage() {
   const { t } = useTranslation();
-  const { login, completeLogin, isFirstLaunch } = useAuthStore();
+  const login = useAuthStore((s) => s.login);
+  const completeLogin = useAuthStore((s) => s.completeLogin);
+  const isFirstLaunch = useAuthStore((s) => s.isFirstLaunch);
 
   // Login form state
   const [username, setUsername] = useState('');

@@ -101,8 +101,8 @@ function defaultFilters(): Filters {
 export function CashExchangesPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const { currentUser } = useAuthStore();
-  const { currentShift } = useShiftStore();
+  const currentUser = useAuthStore((s) => s.currentUser);
+  const currentShift = useShiftStore((s) => s.currentShift);
   const canManage = usePermission('finance.cash_exchanges.manage');
   const canViewOwn = usePermission('finance.cash_exchanges.view_own');
   const canOverrideAdmin = usePermission('finance.cash_exchanges.manage') && currentUser?.role === 'admin';

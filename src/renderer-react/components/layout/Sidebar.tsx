@@ -243,9 +243,10 @@ export function Sidebar() {
   const { t, i18n } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
-  const { currentUser } = useAuthStore();
-  const { sidebarCollapsed, toggleSidebar } = useUiStore();
-  const { currentShift } = useShiftStore();
+  const currentUser = useAuthStore((s) => s.currentUser);
+  const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
+  const toggleSidebar = useUiStore((s) => s.toggleSidebar);
+  const currentShift = useShiftStore((s) => s.currentShift);
 
   const sections = useNavSections();
   const isRtl = i18n.dir() === 'rtl';

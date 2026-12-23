@@ -57,10 +57,11 @@ const PAYMENT_METHODS: Array<{ value: PaymentMethod; labelKey: string; icon: typ
 
 export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalProps) {
   const { t } = useTranslation();
-  const cart = useCartStore();
+  const items = useCartStore((s) => s.items);
+  const clearCart = useCartStore((s) => s.clear);
   const getBankConfig = useSettingsStore((s) => s.getBankConfig);
-  const { currentShift } = useShiftStore();
-  const { currentUser } = useAuthStore();
+  const currentShift = useShiftStore((s) => s.currentShift);
+  const currentUser = useAuthStore((s) => s.currentUser);
 
   // ---- Form state ----
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
@@ -123,7 +124,7 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
     return all.filter((b) => b.enabled);
   }, [getBankConfig]);
 
-  const { gross: subtotal, discount: lineDiscountTotal, net: totalBeforeExtra } = cartTotals(cart.items);
+  const { gross: subtotal, discount: lineDiscountTotal, net: totalBeforeExtra } = cartTotals(items);
   const parsedExtraDiscount = Math.max(0, parseInt(extraDiscount, 10) || 0);
   const totalAmount = Math.max(0, totalBeforeExtra - parsedExtraDiscount);
 
@@ -224,7 +225,7 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
 
   // ---- Validation ----
   function validate(): string | null {
-    if (cart.items.length === 0) {
+    if (items.length === 0) {
       return t('Cart is empty');
     }
     if (totalAmount <= 0) {
@@ -297,7 +298,7 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
     setLoading(true);
 
     try {
-      const sale = buildSale(cart.items, {
+      const sale = buildSale(items, {
         paymentMethod,
         extraDiscount: parsedExtraDiscount,
         cashReceived: parsedCashTendered,
@@ -319,7 +320,7 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
       const result = await api.transactions.create(sale);
 
       toast.success(t('Sale completed successfully'));
-      cart.clear();
+      clearCart();
       resetForm();
       onComplete(result);
     } catch (err: any) {
@@ -357,7 +358,7 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
         <div className="rounded-lg border bg-muted/50 p-4">
           <div className="flex items-center justify-between text-sm">
             <span className="text-muted-foreground">{t('Items')}</span>
-            <span className="font-medium">{cart.getItemCount()}</span>
+            <span className="font-medium">{items.length}</span>
           </div>
           <div className="mt-1 flex items-center justify-between text-sm">
             <span className="text-muted-foreground">{t('Subtotal')}</span>
@@ -729,7 +730,7 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
             >
               {t('Cancel')}
             </Button>
-            <Button type="submit" disabled={loading || cart.items.length === 0}>
+            <Button type="submit" disabled={loading || items.length === 0}>
               {loading
                 ? t('Processing...')
                 : `${t('Complete Sale')} - ${formatCurrency(totalAmount)}`}

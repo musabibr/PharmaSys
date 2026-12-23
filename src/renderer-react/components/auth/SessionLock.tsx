@@ -13,7 +13,10 @@ import { useAuthStore } from '@/stores/auth.store';
  */
 export function SessionLock() {
   const { t } = useTranslation();
-  const { currentUser, locked, unlock, logout } = useAuthStore();
+  const currentUser = useAuthStore((s) => s.currentUser);
+  const locked = useAuthStore((s) => s.locked);
+  const unlock = useAuthStore((s) => s.unlock);
+  const logout = useAuthStore((s) => s.logout);
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);

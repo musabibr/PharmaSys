@@ -50,11 +50,17 @@ function LazyFallback() {
 /** Root app component — handles initialization, theme, and routing. */
 export function App() {
   const { t, i18n } = useTranslation();
-  const { isAuthenticated, isLoading, locked, checkSession, loadAppInfo } = useAuthStore();
+  // One field at a time: whatever this component subscribes to renders the whole app again.
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const isLoading = useAuthStore((s) => s.isLoading);
+  const locked = useAuthStore((s) => s.locked);
+  const checkSession = useAuthStore((s) => s.checkSession);
+  const loadAppInfo = useAuthStore((s) => s.loadAppInfo);
   const theme = useUiStore((s) => s.theme);
-  const { loadSettings, isLoaded: settingsLoaded } = useSettingsStore();
+  const loadSettings = useSettingsStore((s) => s.loadSettings);
+  const settingsLoaded = useSettingsStore((s) => s.isLoaded);
   const storedLanguage = useSettingsStore((s) => s.settings['language'] || 'en');
-  const { loadCurrentShift } = useShiftStore();
+  const loadCurrentShift = useShiftStore((s) => s.loadCurrentShift);
 
   // The first start asks what this device is for
   const [deviceChosen, setDeviceChosen] = useState<boolean | null>(null);
