@@ -2,6 +2,29 @@ import type { BaseRepository } from './base.repository';
 import type { IShiftRepository } from '../../types/repositories';
 import type { Shift, ShiftFilters, ShiftExpectedCash, ShiftReport, PaginatedResult, Transaction, Expense, CashDrop, CashExchange } from '../../types/models';
 import { NotFoundError } from '../../types/errors';
+import { sinceDay, untilDay } from './search';
+
+/**
+ * The part of transaction `t` paid into the bank. Nothing for a cash payment:
+ * old rows can hold more cash than the total, and it must not go negative.
+ */
+const BANK_PART_SQL = `CASE WHEN t.payment_method = 'cash' THEN 0 ELSE t.total_amount - t.cash_tendered END`;
+
+const sumOf = (type: 'sale' | 'return', amount: string): string =>
+  `COALESCE(SUM(CASE WHEN t.transaction_type = '${type}' THEN ${amount} END), 0)`;
+
+/** What the transactions `t` of a shift add up to. Leave out voided ones. */
+const TRANSACTION_TOTALS_SQL = `
+  ${sumOf('sale',   't.cash_tendered')} AS total_cash_sales,
+  ${sumOf('return', 't.cash_tendered')} AS total_cash_returns,
+  ${sumOf('sale',   BANK_PART_SQL)}     AS total_bank_sales,
+  ${sumOf('return', BANK_PART_SQL)}     AS total_bank_returns,
+  ${sumOf('sale',   't.total_amount')}  AS total_sales,
+  ${sumOf('return', 't.total_amount')}  AS total_returns`;
+
+/** Expenses taken from the drawer or the bank during a shift; payments to suppliers are counted with the invoices. */
+const SHIFT_EXPENSE_SQL = `is_revoked = 0
+  AND id NOT IN (SELECT expense_id FROM purchase_payments WHERE expense_id IS NOT NULL)`;
 
 export class ShiftRepository implements IShiftRepository {
   constructor(private readonly base: BaseRepository) {}
@@ -33,8 +56,8 @@ export class ShiftRepository implements IShiftRepository {
     const conditions: string[] = [];
     const params: unknown[] = [];
 
-    if (filters.start_date) { conditions.push("s.opened_at >= ?"); params.push(filters.start_date + ' 00:00:00'); }
-    if (filters.end_date)   { conditions.push("s.opened_at <= ?"); params.push(filters.end_date + ' 23:59:59'); }
+    if (filters.start_date) { conditions.push(sinceDay('s.opened_at')); params.push(filters.start_date); }
+    if (filters.end_date)   { conditions.push(untilDay('s.opened_at')); params.push(filters.end_date); }
     if (filters.user_id)    { conditions.push("s.user_id = ?");    params.push(filters.user_id); }
     if (filters.status)     { conditions.push("s.status = ?");     params.push(filters.status); }
 
@@ -49,20 +72,31 @@ export class ShiftRepository implements IShiftRepository {
     const total = countRow?.total ?? 0;
 
     const data = await this.base.getAll<Shift>(
-      `SELECT s.*, u.username,
-         COALESCE((SELECT SUM(cash_tendered) FROM transactions WHERE shift_id = s.id AND is_voided = 0 AND transaction_type = 'sale'), 0) as total_cash_sales,
-         COALESCE((SELECT SUM(cash_tendered) FROM transactions WHERE shift_id = s.id AND is_voided = 0 AND transaction_type = 'return'), 0) as total_cash_returns,
-         COALESCE((SELECT SUM(cash_amount) FROM cash_exchanges WHERE shift_id = s.id), 0) as total_cash_exchanges,
-         COALESCE((SELECT SUM(CASE WHEN payment_method = 'cash' THEN 0 ELSE total_amount - cash_tendered END) FROM transactions WHERE shift_id = s.id AND is_voided = 0 AND transaction_type = 'sale'), 0) as total_bank_sales,
-         COALESCE((SELECT SUM(CASE WHEN payment_method = 'cash' THEN 0 ELSE total_amount - cash_tendered END) FROM transactions WHERE shift_id = s.id AND is_voided = 0 AND transaction_type = 'return'), 0) as total_bank_returns,
-         COALESCE((SELECT SUM(bank_amount) FROM cash_exchanges WHERE shift_id = s.id), 0) as total_bank_exchanges,
-         COALESCE((SELECT SUM(total_amount) FROM transactions WHERE shift_id = s.id AND is_voided = 0 AND transaction_type = 'sale'), 0) as total_sales,
-         COALESCE((SELECT SUM(total_amount) FROM transactions WHERE shift_id = s.id AND is_voided = 0 AND transaction_type = 'return'), 0) as total_returns,
-         COALESCE((SELECT SUM(amount) FROM expenses WHERE shift_id = s.id AND is_revoked = 0 AND id NOT IN (SELECT expense_id FROM purchase_payments WHERE expense_id IS NOT NULL)), 0) as total_expenses
-       FROM shifts s JOIN users u ON s.user_id = u.id
-       ${where}
-       ORDER BY s.opened_at DESC, s.id DESC
-       LIMIT ? OFFSET ?`,
+      `WITH listed AS (
+         SELECT s.*, u.username
+         FROM shifts s JOIN users u ON s.user_id = u.id
+         ${where}
+         ORDER BY s.opened_at DESC, s.id DESC
+         LIMIT ? OFFSET ?
+       ),
+       totals AS (
+         SELECT t.shift_id, ${TRANSACTION_TOTALS_SQL}
+         FROM transactions t
+         WHERE t.shift_id IN (SELECT id FROM listed) AND t.is_voided = 0
+         GROUP BY t.shift_id
+       )
+       SELECT listed.*,
+         COALESCE(totals.total_cash_sales, 0) as total_cash_sales,
+         COALESCE(totals.total_cash_returns, 0) as total_cash_returns,
+         COALESCE((SELECT SUM(cash_amount) FROM cash_exchanges WHERE shift_id = listed.id), 0) as total_cash_exchanges,
+         COALESCE(totals.total_bank_sales, 0) as total_bank_sales,
+         COALESCE(totals.total_bank_returns, 0) as total_bank_returns,
+         COALESCE((SELECT SUM(bank_amount) FROM cash_exchanges WHERE shift_id = listed.id), 0) as total_bank_exchanges,
+         COALESCE(totals.total_sales, 0) as total_sales,
+         COALESCE(totals.total_returns, 0) as total_returns,
+         COALESCE((SELECT SUM(amount) FROM expenses WHERE shift_id = listed.id AND ${SHIFT_EXPENSE_SQL}), 0) as total_expenses
+       FROM listed LEFT JOIN totals ON totals.shift_id = listed.id
+       ORDER BY listed.opened_at DESC, listed.id DESC`,
       [...params, limit, offset]
     );
 
@@ -110,62 +144,35 @@ export class ShiftRepository implements IShiftRepository {
     );
     if (!shift) throw new NotFoundError('Shift', shiftId);
 
-    const cashIn  = await this.base.getOne<{ total: number }>(
-      `SELECT COALESCE(SUM(cash_tendered), 0) as total FROM transactions
-       WHERE shift_id = ? AND is_voided = 0 AND transaction_type = 'sale'`,
+    const paid = await this.base.getOne<Record<'total_cash_sales' | 'total_cash_returns' | 'total_bank_sales' | 'total_bank_returns', number>>(
+      `SELECT ${TRANSACTION_TOTALS_SQL} FROM transactions t WHERE t.shift_id = ? AND t.is_voided = 0`,
       [shiftId]
     );
-    const cashOut = await this.base.getOne<{ total: number }>(
-      `SELECT COALESCE(SUM(cash_tendered), 0) as total FROM transactions
-       WHERE shift_id = ? AND is_voided = 0 AND transaction_type = 'return'`,
-      [shiftId]
-    );
-    const cashExp = await this.base.getOne<{ total: number }>(
+    const cashExpenses = await this.base.getOne<{ total: number }>(
       `SELECT COALESCE(SUM(amount), 0) as total FROM expenses
-       WHERE shift_id = ? AND is_revoked = 0 AND (payment_method = 'cash' OR payment_method IS NULL)
-         AND id NOT IN (SELECT expense_id FROM purchase_payments WHERE expense_id IS NOT NULL)`,
+       WHERE shift_id = ? AND (payment_method = 'cash' OR payment_method IS NULL) AND ${SHIFT_EXPENSE_SQL}`,
       [shiftId]
     );
     const cashDrops = await this.base.getOne<{ total: number }>(
       `SELECT COALESCE(SUM(amount), 0) as total FROM cash_drops WHERE shift_id = ?`,
       [shiftId]
     );
-    const cashExchanges = await this.base.getOne<{ total: number }>(
-      `SELECT COALESCE(SUM(cash_amount), 0) as total
-       FROM cash_exchanges WHERE shift_id = ?`,
-      [shiftId]
-    );
-    const bankExchanges = await this.base.getOne<{ total: number }>(
-      `SELECT COALESCE(SUM(bank_amount), 0) as total
+    const exchanged = await this.base.getOne<{ cash: number; bank: number }>(
+      `SELECT COALESCE(SUM(cash_amount), 0) as cash, COALESCE(SUM(bank_amount), 0) as bank
        FROM cash_exchanges WHERE shift_id = ?`,
       [shiftId]
     );
 
-    // Bank portion of sales (total_amount - cash_tendered = bank amount; a
-    // pure-cash sale must contribute 0 here even if cash_tendered was ever
-    // stored above total_amount by a pre-fix row — never let it go negative).
-    const bankIn = await this.base.getOne<{ total: number }>(
-      `SELECT COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN 0 ELSE total_amount - cash_tendered END), 0) as total FROM transactions
-       WHERE shift_id = ? AND is_voided = 0 AND transaction_type = 'sale'`,
-      [shiftId]
-    );
-    // Bank portion of returns
-    const bankOut = await this.base.getOne<{ total: number }>(
-      `SELECT COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN 0 ELSE total_amount - cash_tendered END), 0) as total FROM transactions
-       WHERE shift_id = ? AND is_voided = 0 AND transaction_type = 'return'`,
-      [shiftId]
-    );
+    const opening      = shift.opening_amount ?? 0;
+    const salesCash    = paid?.total_cash_sales ?? 0;
+    const returnsCash  = paid?.total_cash_returns ?? 0;
+    const expenses     = cashExpenses?.total ?? 0;
+    const drops        = cashDrops?.total ?? 0;
+    const exchanges    = exchanged?.cash ?? 0;
+    const salesBank    = paid?.total_bank_sales ?? 0;
+    const returnsBank  = paid?.total_bank_returns ?? 0;
+    const exchangeBank = exchanged?.bank ?? 0;
 
-    const opening  = shift.opening_amount ?? 0;
-    const salesCash   = cashIn?.total ?? 0;
-    const returnsCash = cashOut?.total ?? 0;
-    const expenses    = cashExp?.total ?? 0;
-    const drops       = cashDrops?.total ?? 0;
-    const exchanges   = cashExchanges?.total ?? 0;
-    const salesBank   = bankIn?.total ?? 0;
-    const returnsBank = bankOut?.total ?? 0;
-    const exchangeBank = bankExchanges?.total ?? 0;
-    
     // Expected cash: physical cash in drawer
     // Cash exchanges subtract because we give cash back
     const expected    = Math.round(opening + salesCash - returnsCash - expenses - drops - exchanges);
