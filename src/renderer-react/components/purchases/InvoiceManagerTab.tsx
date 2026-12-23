@@ -33,7 +33,7 @@ import { MergeInvoiceDialog } from './MergeInvoiceDialog';
 import {
   editedParkedLine, parkedLineToRaw, readParkedLine, toPurchaseItem, type ParkedLine,
 } from './lines';
-import { PendingItemEditDialog } from './PendingItemEditDialog';
+import { LineDialog } from './LineDialog';
 import { todayLocalISO } from '../../../core/common/dates';
 import { lineTotal } from '../../../core/common/purchase-lines';
 
@@ -102,11 +102,8 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
   const [parkSupplier, setParkSupplier]     = useState('all');
   const debouncedParkSearch = useDebounce(parkSearch, 300);
 
-  // Edit dialog
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [editingPi, setEditingPi]           = useState<EnrichedPendingItem | null>(null);
-  const [editingDraft, setEditingDraft]     = useState<ParkedLine | null>(null);
-  const [savingId, setSavingId]             = useState<number | null>(null);
+  /** The parked item in the edit dialog. */
+  const [editing, setEditing]               = useState<EnrichedPendingItem | null>(null);
   const [completingId, setCompletingId]     = useState<number | null>(null);
   const [deletingId, setDeletingId]         = useState<number | null>(null);
 
@@ -159,24 +156,16 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
   useEffect(() => { setParkPage(1); }, [debouncedParkSearch, parkSupplier]);
 
   // ── Edit dialog helpers ───────────────────────────────────────────────────────
-  const openEditDialog = (pi: EnrichedPendingItem) => {
-    setEditingPi(pi);
-    setEditingDraft(readParkedLine(pi.raw_data, pi.notes));
-    setEditDialogOpen(true);
-  };
-
-  const handleSaveEdit = async (draft: ParkedLine) => {
-    if (!editingPi || !editingDraft) return;
-    setSavingId(editingPi.id);
+  const handleSaveEdit = async (line: ParkedLine) => {
+    if (!editing) return;
     try {
-      throwIfError(await api.purchases.updatePendingItem(editingPi.id, parkedLineToRaw(editedParkedLine(editingDraft, draft)), draft.notes || null));
-      setEditDialogOpen(false);
+      const before = readParkedLine(editing.raw_data, editing.notes);
+      throwIfError(await api.purchases.updatePendingItem(editing.id, parkedLineToRaw(editedParkedLine(before, line)), line.notes || null));
+      setEditing(null);
       toast.success(t('Parked item updated'));
       setParkRefreshKey(k => k + 1);
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : t('Failed to update item'));
-    } finally {
-      setSavingId(null);
+    } catch (e: unknown) {
+      toast.error((e as Error).message ?? t('Failed to update'));
     }
   };
 
@@ -630,8 +619,7 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
                     const d             = readParkedLine(pi.raw_data, pi.notes);
                     const isCompleting  = completingId === pi.id;
                     const isDeleting    = deletingId   === pi.id;
-                    const isSaving      = savingId     === pi.id;
-                    const isBusy        = isCompleting || isDeleting || isSaving;
+                    const isBusy        = isCompleting || isDeleting;
 
                     return (
                       <TableRow key={pi.id} className={cn(isBusy && 'opacity-60')}>
@@ -700,11 +688,9 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
                               <Button
                                 variant="ghost" size="icon" className="h-7 w-7"
                                 title={t('Edit item')} disabled={isBusy}
-                                onClick={() => openEditDialog(pi)}
+                                onClick={() => setEditing(pi)}
                               >
-                                {isSaving
-                                  ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                  : <Pencil className="h-3.5 w-3.5" />}
+                                <Pencil className="h-3.5 w-3.5" />
                               </Button>
                             )}
                             {canManage && (
@@ -768,13 +754,10 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
       </Tabs>
 
       {/* ── Edit dialog ──────────────────────────────────────────────────────────── */}
-      <PendingItemEditDialog
-        item={editingDraft}
-        open={editDialogOpen}
-        onOpenChange={open => {
-          setEditDialogOpen(open);
-          if (!open) { setEditingPi(null); setEditingDraft(null); }
-        }}
+      <LineDialog
+        line={editing && readParkedLine(editing.raw_data, editing.notes)}
+        title={t('Edit Parked Item')}
+        onClose={() => setEditing(null)}
         onSave={handleSaveEdit}
       />
 

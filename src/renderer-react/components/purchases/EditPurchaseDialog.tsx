@@ -9,7 +9,7 @@ import { useApiCall } from '@/api/hooks';
 import { formatCurrency, formatCost, formatDate, formatQuantity } from '@/lib/utils';
 import { saveSheet } from '@/lib/spreadsheet';
 import { editedParkedLine, parkedLineToRaw, readParkedLine, toPurchaseItem, type ParkedLine } from './lines';
-import { PendingItemEditDialog } from './PendingItemEditDialog';
+import { LineDialog } from './LineDialog';
 
 function isoToDisplay(iso: string): string {
   if (!iso) return '';
@@ -91,11 +91,8 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
   const [pendingExpanded, setPendingExpanded] = useState(false);
   const [deletingPendingId, setDeletingPendingId] = useState<number | null>(null);
   const [completingPendingId, setCompletingPendingId] = useState<number | null>(null);
-  const [savingPendingId, setSavingPendingId] = useState<number | null>(null);
-  // Edit dialog for parked items
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [editingPendingItem, setEditingPendingItem] = useState<PurchasePendingItem | null>(null);
-  const [editingPendingDraft, setEditingPendingDraft] = useState<ParkedLine | null>(null);
+  /** The parked item in the edit dialog. */
+  const [editingParked, setEditingParked] = useState<PurchasePendingItem | null>(null);
   // Inline paid payment editing
   const [editingPaidId, setEditingPaidId] = useState<number | null>(null);
   const [editPaidAmount, setEditPaidAmount] = useState(0);
@@ -126,9 +123,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
       setRemovedIds(new Set());
       setPendingItems([]);
       setPendingExpanded(false);
-      setEditDialogOpen(false);
-      setEditingPendingItem(null);
-      setEditingPendingDraft(null);
+      setEditingParked(null);
 
       // Load pending items asynchronously
       api.purchases.getPendingItems(purchase.id).then(items => {
@@ -246,6 +241,21 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
       const extra = (unpaidPayments.length + idx) < remainder ? 1 : 0;
       return { ...inst, amount: base + extra };
     }));
+  };
+
+  const saveParkedLine = async (line: ParkedLine) => {
+    if (!editingParked) return;
+    try {
+      const before = readParkedLine(editingParked.raw_data, editingParked.notes);
+      const updated = throwIfError(await api.purchases.updatePendingItem(
+        editingParked.id, parkedLineToRaw(editedParkedLine(before, line)), line.notes || null
+      ));
+      setPendingItems(prev => prev.map(p => p.id === updated.id ? updated : p));
+      setEditingParked(null);
+      toast.success(t('Parked item updated'));
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : t('Failed to update parked item'));
+    }
   };
 
   const handleSave = async () => {
@@ -659,11 +669,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                               variant="ghost" size="icon"
                               className="h-7 w-7 text-muted-foreground hover:text-primary"
                               title={t('Edit')} disabled={isBusy}
-                              onClick={() => {
-                                setEditingPendingItem(pi);
-                                setEditingPendingDraft(readParkedLine(pi.raw_data, pi.notes));
-                                setEditDialogOpen(true);
-                              }}
+                              onClick={() => setEditingParked(pi)}
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </Button>
@@ -750,31 +756,11 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
       </DialogContent>
 
       {/* Edit parked item dialog */}
-      <PendingItemEditDialog
-        item={editingPendingDraft}
-        open={editDialogOpen}
-        onOpenChange={open => {
-          setEditDialogOpen(open);
-          if (!open) { setEditingPendingItem(null); setEditingPendingDraft(null); }
-        }}
-        onSave={async (draft) => {
-          if (!editingPendingItem || !editingPendingDraft) return;
-          setSavingPendingId(editingPendingItem.id);
-          try {
-            const updated = throwIfError(await api.purchases.updatePendingItem(
-              editingPendingItem.id, parkedLineToRaw(editedParkedLine(editingPendingDraft, draft)), draft.notes || null
-            ));
-            setPendingItems(prev => prev.map(p => p.id === editingPendingItem.id ? updated : p));
-            setEditDialogOpen(false);
-            setEditingPendingItem(null);
-            setEditingPendingDraft(null);
-            toast.success(t('Parked item updated'));
-          } catch (err: unknown) {
-            toast.error(err instanceof Error ? err.message : t('Failed to update parked item'));
-          } finally {
-            setSavingPendingId(null);
-          }
-        }}
+      <LineDialog
+        line={editingParked && readParkedLine(editingParked.raw_data, editingParked.notes)}
+        title={t('Edit Parked Item')}
+        onClose={() => setEditingParked(null)}
+        onSave={saveParkedLine}
       />
     </Dialog>
   );

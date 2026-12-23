@@ -4,7 +4,7 @@
  */
 import type { CreatePurchaseItemInput } from '@/api/types';
 import { normalizeExpiry } from '@/lib/utils';
-import type { MatchPick, PickResult } from '../../../core/common/purchase-match';
+import { priceFromMarkup, type MatchPick, type PickResult } from '../../../core/common/purchase-match';
 
 export interface ImportItem {
   _key: string;
@@ -43,6 +43,57 @@ export interface ParkedLine extends MatchedItem {
 /** An expiry as stored, or the text itself when it can't be read, so the line is flagged. */
 export function readExpiry(text: string): string {
   return normalizeExpiry(text) || text.trim();
+}
+
+// ─── Changing a line by hand ───────────────────────────────────────────────
+
+/** A line with one field changed, and what follows from it: the small unit's price from the pack's. */
+export function changeLine<T extends ImportItem, K extends keyof T>(line: T, field: K, value: T[K]): T {
+  const next = { ...line, [field]: value };
+  if (field === 'childUnit' || field === 'convFactor' || field === 'sellPrice') {
+    if (!next.childUnit) {
+      next.sellPriceChild = 0;
+      next.convFactor = 1;
+    } else if (next.convFactor >= 1 && next.sellPrice > 0) {
+      next.sellPriceChild = Math.floor(next.sellPrice / next.convFactor);
+    }
+  }
+  return next;
+}
+
+/** A line and its markup in whole percent, as the line dialog edits them. */
+export interface LineAndMarkup<T extends ImportItem> {
+  line: T;
+  markup: number;
+}
+
+export function withMarkup<T extends ImportItem>(line: T, usual: number): LineAndMarkup<T> {
+  return line.costPerParent > 0 && line.sellPrice > 0
+    ? { line, markup: Math.round(((line.sellPrice - line.costPerParent) / line.costPerParent) * 100) }
+    : { line, markup: usual };
+}
+
+/** The same with one field changed: a new cost keeps the markup, a new price changes it. */
+export function changeWithMarkup<T extends ImportItem, K extends keyof T>(
+  { line, markup }: LineAndMarkup<T>, field: K, value: T[K], smallPriceSetsPack = false,
+): LineAndMarkup<T> {
+  let next = changeLine(line, field, value);
+  if (field === 'costPerParent') return applyMarkup({ line: next, markup }, markup);
+  if (field === 'sellPriceChild' && smallPriceSetsPack && next.childUnit && next.convFactor > 1 && next.sellPriceChild > 0) {
+    next = { ...next, sellPrice: next.sellPriceChild * next.convFactor };
+    return withMarkup(next, markup);
+  }
+  return field === 'sellPrice' ? withMarkup(next, markup) : { line: next, markup };
+}
+
+export function applyMarkup<T extends ImportItem>({ line }: LineAndMarkup<T>, markup: number): LineAndMarkup<T> {
+  if (line.costPerParent <= 0) return { line, markup };
+  return { line: changeLine(line, 'sellPrice', priceFromMarkup(line.costPerParent, markup)), markup };
+}
+
+/** Category names to choose from: the saved ones, and those that lines bring along and that are saved with them. */
+export function categoryNames(saved: { name: string }[], lines: { categoryName: string }[]): string[] {
+  return [...new Set([...saved.map(c => c.name), ...lines.map(l => l.categoryName)])].filter(Boolean);
 }
 
 /** A line as decided in the Match step: the units it is received in, and quantity, cost and prices in them. */

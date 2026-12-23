@@ -1,4 +1,7 @@
-import { editedParkedLine, parkedLineToRaw, readParkedLine, toPurchaseItem, type MatchedItem } from '@/components/purchases/lines';
+import {
+  applyMarkup, categoryNames, changeLine, changeWithMarkup, editedParkedLine, parkedLineToRaw, readParkedLine, toPurchaseItem, withMarkup,
+  type ImportItem, type MatchedItem,
+} from '@/components/purchases/lines';
 
 const line: MatchedItem = {
   _key: 'k1', name: 'ZN FRT 20s', genericName: 'Zinc', barcode: '622', categoryName: 'Vitamins', invoiceCategory: 'Vitamins',
@@ -43,5 +46,42 @@ describe('a parked line', () => {
     expect(readParkedLine('{"name":"Old","quantity":3,"costPerParent":10}', null)).toMatchObject({ name: 'Old', quantity: 3, convFactor: 1, parentUnit: 'Unit', matchType: 'new', matchedProductId: null, notes: '' });
     expect(readParkedLine('not json', null)).toMatchObject({ name: '', quantity: 1 });
     expect(readParkedLine('null', null)).toMatchObject({ name: '' });
+  });
+});
+
+describe('changing a line by hand', () => {
+  const box: ImportItem = { ...line, convFactor: 10, costPerParent: 1000, sellPrice: 1250, sellPriceChild: 125 };
+
+  it('works out the small unit\'s price from the pack\'s, in whole SDG', () => {
+    expect(changeLine(box, 'sellPrice', 1299).sellPriceChild).toBe(129);
+    expect(changeLine(box, 'convFactor', 3).sellPriceChild).toBe(416);
+    expect(changeLine(box, 'childUnit', '')).toMatchObject({ convFactor: 1, sellPriceChild: 0 });
+    expect(changeLine(box, 'quantity', 5)).toEqual({ ...box, quantity: 5 });
+  });
+
+  it('keeps the markup when the cost changes, also a cost with decimals', () => {
+    const state = withMarkup(box, 20);
+    expect(state.markup).toBe(25);
+    const cheaper = changeWithMarkup(state, 'costPerParent', 800.5);
+    expect(cheaper).toMatchObject({ markup: 25, line: { costPerParent: 800.5, sellPrice: 1001, sellPriceChild: 100 } });
+    // An emptied field, on the way to another cost, leaves the price alone.
+    expect(changeWithMarkup(cheaper, 'costPerParent', 0)).toMatchObject({ markup: 25, line: { sellPrice: 1001 } });
+  });
+
+  it('shows the markup of a typed price, and the usual one without cost or price', () => {
+    expect(changeWithMarkup(withMarkup(box, 20), 'sellPrice', 1500).markup).toBe(50);
+    expect(changeWithMarkup(withMarkup(box, 20), 'sellPrice', 900).markup).toBe(-10);
+    expect(changeWithMarkup(withMarkup(box, 20), 'sellPrice', 0).markup).toBe(25);
+    expect(withMarkup({ ...box, costPerParent: 0 }, 20).markup).toBe(20);
+    expect(applyMarkup(withMarkup(box, 20), 30).line).toMatchObject({ sellPrice: 1300, sellPriceChild: 130 });
+  });
+
+  it('sets the pack\'s price from the small unit\'s only when asked to', () => {
+    expect(changeWithMarkup(withMarkup(box, 20), 'sellPriceChild', 150).line).toMatchObject({ sellPrice: 1250, sellPriceChild: 150 });
+    expect(changeWithMarkup(withMarkup(box, 20), 'sellPriceChild', 150, true)).toMatchObject({ markup: 50, line: { sellPrice: 1500, sellPriceChild: 150 } });
+  });
+
+  it('offers the categories that only the invoice knows', () => {
+    expect(categoryNames([{ name: 'Syrups' }], [{ categoryName: 'Vitamins' }, { categoryName: 'Syrups' }, { categoryName: '' }])).toEqual(['Syrups', 'Vitamins']);
   });
 });
