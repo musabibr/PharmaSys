@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { AlertCircle, Bookmark, ChevronLeft, ChevronRight, FileText, FolderOpen, Loader2, PenLine, Save } from 'lucide-react';
 import { api, throwIfError } from '@/api';
 import { formatCurrency } from '@/lib/utils';
-import { loadProducts } from '@/stores/products.store';
+import { invalidateProducts, loadProducts } from '@/stores/products.store';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -191,6 +191,7 @@ export function CreatePurchaseFlow({
         idempotency_key: idempotencyKey,
         force_confirm_mismatch: mismatchConfirmed,
       }));
+      invalidateProducts();
       toast.success(t('Purchase created successfully'));
       forget();
       onComplete();

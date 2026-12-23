@@ -8,6 +8,7 @@ import {
   Package, RefreshCw, Bookmark,
 } from 'lucide-react';
 import { api, throwIfError } from '@/api';
+import { invalidateProducts } from '@/stores/products.store';
 import type { Purchase, EnrichedPendingItem } from '@/api/types';
 import { formatCost, formatCurrency, formatDate, formatQuantity, displayInvoiceId, cn } from '@/lib/utils';
 import { saveSheet } from '@/lib/spreadsheet';
@@ -176,6 +177,7 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
     setCompletingId(pi.id);
     try {
       throwIfError(await api.purchases.completePendingItem(pi.id, toPurchaseItem(draft)));
+      invalidateProducts();
       toast.success(t('Item added to inventory'));
       setParkRefreshKey(k => k + 1);
       setInvRefreshKey(k => k + 1);
@@ -236,6 +238,7 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
       setBulkProgress({ done: i + 1, total: valid.length, errors });
     }
 
+    invalidateProducts();
     setBulkProcessing(false);
     setSelectedIds(new Set());
     setParkRefreshKey(k => k + 1);

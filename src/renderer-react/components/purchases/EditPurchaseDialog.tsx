@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Loader2, Plus, Trash2, SplitSquareHorizontal, Bookmark, ChevronDown, ChevronRight, Pencil, Download, CheckCircle2, Undo2 } from 'lucide-react';
 import { api, throwIfError } from '@/api';
+import { invalidateProducts } from '@/stores/products.store';
 import type { Purchase, PurchasePendingItem } from '@/api/types';
 import { useApiCall } from '@/api/hooks';
 import { formatCurrency, formatCost, formatDate, formatQuantity } from '@/lib/utils';
@@ -656,6 +657,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                                 setCompletingPendingId(pi.id);
                                 try {
                                   throwIfError(await api.purchases.completePendingItem(pi.id, toPurchaseItem(parsed)));
+                                  invalidateProducts();
                                   setPendingItems(prev => prev.filter(p => p.id !== pi.id));
                                   toast.success(t('Item completed and added to purchase'));
                                   onSaved();
