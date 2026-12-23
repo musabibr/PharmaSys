@@ -17,6 +17,8 @@ interface QtyInputProps {
   compact?: boolean;
 }
 
+const whole = (typed: string) => parseInt(typed || '0', 10) || 0;
+
 /**
  * Dual-unit quantity entry: "[boxes] box + [strips] strip" when cf>1, or a single
  * small-unit field when cf<=1. Emits the total in BASE (small) units. Keeps local
@@ -30,23 +32,19 @@ export function QtyInput({ cf, parentUnit, childUnit, valueBase, onChangeBase, d
   const [boxes, setBoxes] = useState('');
   const [strips, setStrips] = useState('');
 
-  // Re-derive the fields when the parent changes valueBase to something that doesn't
-  // match what's currently typed (e.g. form reset / row seeded). No-op while typing,
-  // because onChangeBase keeps the parent value equal to the current fields.
-  useEffect(() => {
-    const cur = (parseInt(boxes || '0', 10) || 0) * c + (parseInt(strips || '0', 10) || 0);
-    if (cur === valueBase) return;
-    if (dual) {
-      setBoxes(valueBase ? String(Math.floor(valueBase / c)) : '');
-      setStrips(valueBase ? String(valueBase % c) : '');
-    } else {
-      setBoxes('');
-      setStrips(valueBase ? String(valueBase) : '');
-    }
-  }, [valueBase]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Without a small unit there is no "boxes" field, so nothing typed there may count.
+  const total = (b: string, s: string) => (dual ? whole(b) * c : 0) + whole(s);
 
-  const emit = (b: string, s: string) =>
-    onChangeBase((parseInt(b || '0', 10) || 0) * c + (parseInt(s || '0', 10) || 0));
+  // Re-derive the fields when the value or the pack size changes from outside to
+  // something the fields don't say (form reset, row seeded, small unit removed).
+  // No-op while typing, because onChangeBase keeps the value equal to the fields.
+  useEffect(() => {
+    if (total(boxes, strips) === valueBase) return;
+    setBoxes(dual && valueBase ? String(Math.floor(valueBase / c)) : '');
+    setStrips(valueBase ? String(dual ? valueBase % c : valueBase) : '');
+  }, [valueBase, c]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const emit = (b: string, s: string) => onChangeBase(total(b, s));
 
   const w = compact ? 'w-14' : 'w-16';
   const parentLabel = unitLabel(parentUnit, t, t('box'));
