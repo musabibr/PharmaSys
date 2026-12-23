@@ -1,5 +1,5 @@
-import { receiptLines, soldQuantity } from '@/lib/receipt';
-import type { TransactionItem } from '@/api/types';
+import { receiptHtml, receiptLines, receiptShop, soldQuantity } from '@/lib/receipt';
+import type { Transaction, TransactionItem } from '@/api/types';
 
 const t = (key: string) => key;
 
@@ -52,5 +52,38 @@ describe('receiptLines', () => {
     const rows = [item({ quantity_base: 3 }), item({ quantity_base: 7 })];
     receiptLines(rows);
     expect(rows.map((r) => r.quantity_base)).toEqual([3, 7]);
+  });
+});
+
+describe('receiptHtml', () => {
+  const sale = {
+    id: 1, transaction_number: 'TXN-1', created_at: '2026-12-01 10:00:00', payment_method: 'cash',
+    subtotal: 12000, discount_amount: 500, total_amount: 11500, items: [item({ product_name: 'A & B', line_total: 12000 })],
+  } as unknown as Transaction;
+  const print = (settings: Record<string, string>) => receiptHtml(sale, receiptShop(settings), t, false).source;
+
+  it('prints what is filled in under Settings', () => {
+    const page = print({
+      business_name: 'Nile Pharmacy', business_address: 'Block 4\nOmdurman', business_phone: '+249 1',
+      receipt_header: 'Tax no. <7>', receipt_footer: 'No refunds\nafter 3 days',
+    });
+    expect(page).toContain('<h1>Nile Pharmacy</h1>');
+    expect(page.match(/<p class="center lines">[^<]*<\/p>/g)).toEqual([
+      '<p class="center lines">Block 4\nOmdurman</p>', '<p class="center lines">+249 1</p>', '<p class="center lines">Tax no. &lt;7&gt;</p>',
+    ]);
+    expect(page).toContain('<p class="footer lines">No refunds\nafter 3 days</p>');
+    expect(page).not.toContain('Thank you!');
+  });
+
+  it('leaves out what is not', () => {
+    const page = print({ receipt_header: '  ' });
+    expect(page).toContain('<h1>PharmaSys</h1>');
+    expect(page).not.toContain('center lines');
+    expect(page).toContain('Thank you!');
+  });
+
+  it('shows the lines and totals', () => {
+    const page = print({});
+    for (const text of ['A &amp; B', '1 Box', '12,000 SDG', '-500 SDG', '11,500 SDG', 'TXN-1']) expect(page).toContain(text);
   });
 });
