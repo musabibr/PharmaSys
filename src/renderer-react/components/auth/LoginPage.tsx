@@ -148,7 +148,11 @@ export function LoginPage() {
   useEffect(() => {
     if (!showForgot) {
       window.focus();
-      const timer = setTimeout(() => usernameRef.current?.focus(), 150);
+      const timer = setTimeout(() => {
+        // Not if the user was quicker: the password they are typing would
+        // end up in the username field, for everyone to read.
+        if (!(document.activeElement instanceof HTMLInputElement)) usernameRef.current?.focus();
+      }, 150);
       return () => clearTimeout(timer);
     }
   }, [showForgot]);
