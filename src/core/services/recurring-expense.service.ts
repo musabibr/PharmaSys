@@ -171,8 +171,9 @@ export class RecurringExpenseService {
 
   /** What an item still has to book: its due dates since the last entry, split by whether one exists. */
   private async _pendingDates(item: RecurringExpense, today: string): Promise<{ pending: string[]; existing: string[]; capped: boolean }> {
-    // Never generated → start from yesterday so today is included
-    const since = item.last_generated_date ?? addDaysISO(today, -1);
+    // Never generated → everything due since the item was created. Starting from
+    // yesterday skipped the first one if the app wasn't started on that day.
+    const since = item.last_generated_date ?? addDaysISO(item.created_at.slice(0, 10), -1);
     const { dates, capped } = dueDates(item, since, today);
     if (dates.length === 0) return { pending: [], existing: [], capped };
     const booked = new Set(await this.repo.getGeneratedDates(item.id, dates[0], dates[dates.length - 1]));

@@ -24,16 +24,19 @@ describe('recurring expenses', () => {
     .prepare('SELECT expense_date FROM expenses WHERE recurring_expense_id = ? ORDER BY expense_date').all(id) as Array<{ expense_date: string }>)
     .map((r) => r.expense_date);
 
-  async function rule(amount_type: 'monthly' | 'daily', day_of_month?: number) {
+  /** `created` belongs to the faked clock; the database would write the real time. */
+  async function rule(created: string, amount_type: 'monthly' | 'daily', day_of_month?: number) {
     const [category] = await ctx.services.expense.getCategories();
-    return (await ctx.services.recurringExpense.create({
+    const { id } = await ctx.services.recurringExpense.create({
       name: `Rent ${Math.random()}`, category_id: category.id, amount: 500, amount_type, day_of_month,
-    } as any, ADMIN)).id;
+    } as any, ADMIN);
+    await ctx.repos.base.exec(`UPDATE recurring_expenses SET created_at = '${created} 12:00:00' WHERE id = ${id}`);
+    return id;
   }
   const generate = (id: number) => ctx.services.recurringExpense.generateForMissedDays(ADMIN, [id]);
 
   it('books rent for 1 January in January, not in December', async () => {
-    const id = await rule('monthly', 1);
+    const id = await rule('2026-12-20', 'monthly', 1);
     setClock(2026, 11, 20, 9, 0);
     await generate(id);
     setClock(2027, 0, 1, 0, 30); // half past midnight
@@ -44,7 +47,7 @@ describe('recurring expenses', () => {
   });
 
   it('books a daily expense once for every day, today included', async () => {
-    const id = await rule('daily');
+    const id = await rule('2026-02-27', 'daily');
     setClock(2026, 1, 27, 0, 30);
     await generate(id);
     expect(booked(id)).toEqual(['2026-02-27']);
@@ -54,15 +57,22 @@ describe('recurring expenses', () => {
     expect(booked(id)).toEqual(['2026-02-27', '2026-02-28', '2026-03-01', '2026-03-02']);
   });
 
+  it('books the first due day of a new expense even if the shop was closed on it', async () => {
+    const id = await rule('2026-10-20', 'monthly', 1);
+    setClock(2026, 10, 3, 9, 0); // started on the 3rd, not on the 1st
+    await generate(id);
+    expect(booked(id)).toEqual(['2026-11-01']);
+  });
+
   it('previews the same dates it books', async () => {
-    const id = await rule('monthly', 15);
+    const id = await rule('2026-06-01', 'monthly', 15);
     setClock(2026, 5, 15, 8, 0);
     const { items } = await ctx.services.recurringExpense.previewGeneration();
     expect(items.find((i) => i.itemId === id)!.dates).toEqual(['2026-06-15']);
   });
 
   it('catches up at most 90 days, and says so', async () => {
-    const id = await rule('daily');
+    const id = await rule('2025-01-01', 'daily');
     setClock(2025, 0, 1, 8, 0);
     await generate(id);
     setClock(2025, 11, 31, 8, 0);
