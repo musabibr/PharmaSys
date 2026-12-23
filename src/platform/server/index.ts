@@ -4,15 +4,15 @@
  *
  * Usage:
  *   npx tsx src/platform/server/index.ts
- *   PORT=3001 DB_PATH=/data/pharmasys.db npx tsx src/platform/server/index.ts
- *
- * PostgreSQL mode:
- *   DB_TYPE=postgres DATABASE_URL=postgres://user:pass@host:5432/pharmasys npx tsx src/platform/server/index.ts
+ *   PORT=3001 DB_PATH=/data npx tsx src/platform/server/index.ts   (DB_PATH is a folder)
  */
 
 import * as path   from 'path';
 import * as fs     from 'fs';
 
+import { createRepositories, type Repositories } from '../../core/repositories/sql/index';
+import { MigrationRepository } from '../../core/repositories/sql/migration.repository';
+import { recoverDatabase }     from '../../core/repositories/sql/database-file';
 import { ServiceContainer }    from '../../core/services/index';
 import { EventBus }            from '../../core/events/event-bus';
 import { startRestServer }     from '../../transport/rest/index';
@@ -20,14 +20,15 @@ import { startRestServer }     from '../../transport/rest/index';
 const PORT    = Number(process.env.PORT ?? 3001);
 const HOST    = process.env.HOST ?? '0.0.0.0';
 const DB_DIR  = process.env.DB_PATH ?? path.join(process.cwd(), 'data');
-const DB_TYPE = process.env.DB_TYPE ?? 'sqlite';
 
-// ─── SQLite (better-sqlite3) bootstrap ───────────────────────────────────────
+// ─── Database ────────────────────────────────────────────────────────────────
 
-async function bootSqlite(): Promise<{ repos: any; shutdown: () => void }> {
-  const { createRepositories } = await import('../../core/repositories/sql/index');
-  const { MigrationRepository } = await import('../../core/repositories/sql/migration.repository');
-  const { recoverDatabase } = await import('../../core/repositories/sql/database-file');
+async function openDatabase(): Promise<Repositories> {
+  // The repositories in core/repositories/pg are a start only: purchases,
+  // suppliers and five more are missing, so not even a sale can be recorded.
+  if ((process.env.DB_TYPE ?? 'sqlite') !== 'sqlite') {
+    throw new Error(`DB_TYPE=${process.env.DB_TYPE} is not supported: PharmaSys keeps its data in SQLite. Remove DB_TYPE and start again.`);
+  }
 
   const DB_FILE = path.join(DB_DIR, 'pharmasys.db');
   fs.mkdirSync(DB_DIR, { recursive: true });
@@ -45,59 +46,13 @@ async function bootSqlite(): Promise<{ repos: any; shutdown: () => void }> {
   const seedDemo = process.env.SEED_DEMO === 'true';
   await migration.initialise(seedDemo);
 
-  return {
-    repos,
-    shutdown: () => repos.base.close(),
-  };
-}
-
-// ─── PostgreSQL bootstrap ────────────────────────────────────────────────────
-
-async function bootPostgres(): Promise<{ repos: any; shutdown: () => void }> {
-  const { Pool } = await import('pg');
-  const { createPgRepositories } = await import('../../core/repositories/pg/index');
-  const { PgMigrationRepository } = await import('../../core/repositories/pg/migration.repository');
-
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
-    throw new Error('DATABASE_URL environment variable is required for DB_TYPE=postgres');
-  }
-
-  fs.mkdirSync(DB_DIR, { recursive: true });
-
-  const pool = new Pool({
-    connectionString,
-    max: parseInt(process.env.PG_POOL_MAX ?? '10', 10),
-    min: parseInt(process.env.PG_POOL_MIN ?? '2', 10),
-    idleTimeoutMillis: 30_000,
-    statement_timeout: 30_000,
-  });
-
-  // Verify connection
-  const client = await pool.connect();
-  console.log('[Server] Connected to PostgreSQL');
-  client.release();
-
-  const repos = createPgRepositories(pool, connectionString, DB_DIR);
-
-  const migration = new PgMigrationRepository(repos.base, DB_DIR);
-  const seedDemo = process.env.SEED_DEMO === 'true';
-  await migration.initialise(seedDemo);
-
-  return {
-    repos,
-    shutdown: () => { pool.end().catch(() => {}); },
-  };
+  return repos;
 }
 
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
-  console.log(`[Server] Database type: ${DB_TYPE}`);
-
-  const { repos, shutdown } = DB_TYPE === 'postgres'
-    ? await bootPostgres()
-    : await bootSqlite();
+  const repos = await openDatabase();
 
   const bus = new EventBus();
   const svc = new ServiceContainer(repos, bus, DB_DIR);
@@ -115,7 +70,7 @@ async function main(): Promise<void> {
   // Graceful shutdown
   const handleShutdown = (): void => {
     console.log('[Server] Shutting down…');
-    shutdown();
+    repos.base.close();
     process.exit(0);
   };
   process.on('SIGINT',  handleShutdown);
