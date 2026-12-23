@@ -15,7 +15,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { formatQuantity } from '@/lib/utils';
-import { printHtml } from '@/lib/print';
+import { html, printHtml } from '@/lib/print';
 import { DataPagination } from '@/components/ui/data-pagination';
 import { Button } from '@/components/ui/button';
 
@@ -133,11 +133,11 @@ export function ReorderTab() {
       const u = urgencyLevel(item);
       const cls = u === 'critical' ? 'badge badge-red' : u === 'low' ? 'badge badge-yellow' : 'badge badge-green';
       const label = u === 'critical' ? t('Critical') : u === 'low' ? t('Low') : t('Monitor');
-      return `<span class="${cls}">${label}</span>`;
+      return html`<span class="${cls}">${label}</span>`;
     };
     const rows = allItems.map((item) => {
       const days = daysLeft(item);
-      return `<tr>
+      return html`<tr>
         <td>${item.name}</td>
         <td class="num">${formatQuantity(item.current_stock_base, item.parent_unit, item.child_unit, item.conversion_factor)}</td>
         <td class="num">${item.min_stock_level} ${item.parent_unit}</td>
@@ -146,9 +146,9 @@ export function ReorderTab() {
         <td class="num">${item.recommended_order} ${item.parent_unit}</td>
         <td style="text-align:center">${urgencyBadge(item)}</td>
       </tr>`;
-    }).join('');
+    });
 
-    const html = `
+    const printout = html`
       <div class="header">
         <h2>${t('Reorder Report')}</h2>
         <p>${new Date().toLocaleDateString()}</p>
@@ -168,7 +168,7 @@ export function ReorderTab() {
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>`;
-    printHtml(html);
+    printHtml(printout);
   };
 
   // --- Loading state ---

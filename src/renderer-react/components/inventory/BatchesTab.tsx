@@ -54,7 +54,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { printHtml } from '@/lib/print';
+import { html, printHtml } from '@/lib/print';
 import { BatchForm } from './BatchForm';
 import { DamageReportForm } from './DamageReportForm';
 import { daysBetweenISO, todayLocalISO } from '../../../core/common/dates';
@@ -404,7 +404,7 @@ export function BatchesTab() {
       const margin = computeMargin(b.cost_per_parent, sellParent);
       const isChildOverridden = b.cost_per_child_override > 0;
 
-      const costCols = canViewCosts ? `
+      const costCols = canViewCosts ? html`
         <td class="num">${formatCost(b.cost_per_parent)}</td>
         <td class="num">${formatCost(costChild)}${isChildOverridden ? ' ✏️' : ' (auto)'}</td>
         <td class="num">${formatCurrency(sellParent)}</td>
@@ -412,15 +412,15 @@ export function BatchesTab() {
         <td>${margin !== null ? `${margin}%` : '—'}</td>
       ` : '';
 
-      return `<tr>
+      return html`<tr>
         <td>${b.batch_number || '—'}</td>
         <td>${formatExpiryMMYY(b.expiry_date) || t('No expiry')}</td>
         <td>${formatQuantity(b.quantity_base, selectedProduct.parent_unit, selectedProduct.child_unit, cf)}</td>
         ${costCols}
       </tr>`;
-    }).join('');
+    });
 
-    const costHeaders = canViewCosts ? `
+    const costHeaders = canViewCosts ? html`
       <th>${t('Cost/Base')}</th>
       <th>${t('Cost/Small')}</th>
       <th>${t('Sell/Base')}</th>
@@ -428,17 +428,17 @@ export function BatchesTab() {
       <th>${t('Margin')}</th>
     ` : '';
 
-    const costSummary = canViewCosts ? `
+    const costSummary = canViewCosts ? html`
       <p>${t('Cost Value')}: ${formatCurrency(summary.costValue)}</p>
       <p>${t('Retail Value')}: ${formatCurrency(summary.retailValue)}</p>
     ` : '';
 
-    const html = `
+    const printout = html`
       <div class="header">
         <div>
           <h2>${t('Stock Report')}: ${selectedProduct.name}</h2>
           <p>${t('Date')}: ${new Date().toLocaleDateString()}</p>
-          ${selectedProduct.conversion_factor > 1 ? `<p>${selectedProduct.parent_unit} = ${selectedProduct.conversion_factor} ${selectedProduct.child_unit}</p>` : ''}
+          ${selectedProduct.conversion_factor > 1 ? html`<p>${selectedProduct.parent_unit} = ${selectedProduct.conversion_factor} ${selectedProduct.child_unit}</p>` : ''}
         </div>
         <div>
           <p>${t('Total Stock')}: ${formatQuantity(summary.totalStock, selectedProduct.parent_unit, selectedProduct.child_unit, cf)}</p>
@@ -456,7 +456,7 @@ export function BatchesTab() {
       </table>
     `;
 
-    printHtml(html);
+    printHtml(printout);
   }
 
   // ---- Render ----

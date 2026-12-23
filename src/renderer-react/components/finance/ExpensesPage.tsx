@@ -18,7 +18,7 @@ import {
   CalendarClock,
   Search,
 } from 'lucide-react';
-import { printHtml } from '@/lib/print';
+import { html, printHtml } from '@/lib/print';
 import { api } from '@/api';
 import type { Expense, ExpenseCategory } from '@/api/types';
 import { RecurringExpensesPanel } from './RecurringExpensesPanel';
@@ -456,23 +456,22 @@ export function ExpensesPage() {
     }
     const categoryBreakdownRows = Array.from(catMap.entries())
       .sort((a, b) => b[1] - a[1])
-      .map(([name, amt]) => `<p><strong>${name}:</strong> ${formatCurrency(amt)}</p>`)
-      .join('');
+      .map(([name, amt]) => html`<p><strong>${name}:</strong> ${formatCurrency(amt)}</p>`);
 
     const rows = allExpenses.map((expense) => {
       let paymentLabel = expense.payment_method ?? '\u2014';
       if (expense.payment_method === 'cash') paymentLabel = t('Cash');
       else if (expense.payment_method === 'bank_transfer') paymentLabel = t('Bank Transfer');
-      return `<tr>
+      return html`<tr>
         <td>${formatDate(expense.expense_date || expense.created_at, i18n.language)}</td>
         <td>${expense.category_name ?? '#' + expense.category_id}</td>
         <td>${expense.description || '\u2014'}</td>
         <td class="num">${formatCurrency(expense.amount)}</td>
         <td>${paymentLabel}</td>
       </tr>`;
-    }).join('');
+    });
 
-    printHtml(`
+    printHtml(html`
       <div class="header">
         <div>
           <h2>${t('Expenses')}</h2>

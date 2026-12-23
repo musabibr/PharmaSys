@@ -16,7 +16,7 @@ import {
 import type { Category } from '@/api/types';
 import { formatCurrency, formatQuantity } from '@/lib/utils';
 import { Combobox } from '@/components/ui/combobox';
-import { printHtml } from '@/lib/print';
+import { html, printHtml } from '@/lib/print';
 import { usePermission } from '@/hooks/usePermission';
 import { DataPagination } from '@/components/ui/data-pagination';
 import { Button } from '@/components/ui/button';
@@ -213,34 +213,34 @@ export function ValuationTab() {
   const handlePrint = () => {
     if (allItems.length === 0) return;
     const costHeaders = canViewCosts
-      ? `<th class="num">${t('Cost Value')}</th><th class="num">${t('Retail Value')}</th><th class="num">${t('Potential Profit')}</th>`
+      ? html`<th class="num">${t('Cost Value')}</th><th class="num">${t('Retail Value')}</th><th class="num">${t('Potential Profit')}</th>`
       : '';
     const rows = allItems.map((item) => {
       const profit = item.retail_value - item.cost_value;
       const costCols = canViewCosts
-        ? `<td class="num">${formatCurrency(item.cost_value)}</td><td class="num">${formatCurrency(item.retail_value)}</td><td class="num">${formatCurrency(profit)}</td>`
+        ? html`<td class="num">${formatCurrency(item.cost_value)}</td><td class="num">${formatCurrency(item.retail_value)}</td><td class="num">${formatCurrency(profit)}</td>`
         : '';
-      return `<tr>
+      return html`<tr>
         <td>${item.name}</td>
         <td>${item.category_name ?? '\u2014'}</td>
         <td class="num">${formatQuantity(item.total_stock_base, item.parent_unit, item.child_unit, item.conversion_factor)}</td>
         <td class="num">${item.batch_count}</td>
         ${costCols}
       </tr>`;
-    }).join('');
+    });
 
-    const summaryParts = [`<p><strong>${t('Total Products')}:</strong> ${totalProducts}</p>`];
+    const summaryParts = [html`<p><strong>${t('Total Products')}:</strong> ${totalProducts}</p>`];
     if (canViewCosts) {
-      summaryParts.push(`<p><strong>${t('Total Cost Value')}:</strong> ${formatCurrency(result!.total_cost)}</p>`);
-      summaryParts.push(`<p><strong>${t('Total Retail Value')}:</strong> ${formatCurrency(result!.total_retail)}</p>`);
+      summaryParts.push(html`<p><strong>${t('Total Cost Value')}:</strong> ${formatCurrency(result!.total_cost)}</p>`);
+      summaryParts.push(html`<p><strong>${t('Total Retail Value')}:</strong> ${formatCurrency(result!.total_retail)}</p>`);
     }
 
-    const html = `
+    const printout = html`
       <div class="header">
         <h2>${t('Inventory Valuation Report')}</h2>
         <p>${new Date().toLocaleDateString()}</p>
       </div>
-      <div class="summary">${summaryParts.join('')}</div>
+      <div class="summary">${summaryParts}</div>
       <table>
         <thead><tr>
           <th>${t('Product Name')}</th>
@@ -251,7 +251,7 @@ export function ValuationTab() {
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>`;
-    printHtml(html);
+    printHtml(printout);
   };
 
   // --- Derived data ---

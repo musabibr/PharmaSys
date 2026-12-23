@@ -34,7 +34,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePermission } from '@/hooks/usePermission';
-import { printHtml } from '@/lib/print';
+import { html, printHtml } from '@/lib/print';
 import { DataPagination } from '@/components/ui/data-pagination';
 import { daysBetweenISO, todayLocalISO } from '../../../core/common/dates';
 
@@ -276,16 +276,15 @@ export function ExpiryTab() {
           batch.conversion_factor ?? 1
         );
 
-        return `<tr>
+        return html`<tr>
           <td>${batch.product_name ?? '#' + batch.product_id}</td>
           <td>${batch.batch_number ?? '\u2014'}</td>
           <td class="num">${formatExpiry(batch.expiry_date)}</td>
           <td><span class="${badgeClass}">${statusLabel}</span></td>
           <td class="num">${stock}</td>
-          ${canViewCosts ? `<td class="num">${formatCurrency(costValue)}</td>` : ''}
+          ${canViewCosts ? html`<td class="num">${formatCurrency(costValue)}</td>` : ''}
         </tr>`;
-      })
-      .join('');
+      });
 
     const totalCostValue = filteredBatches.reduce((sum, batch) => {
       const costPerChild =
@@ -293,7 +292,7 @@ export function ExpiryTab() {
       return sum + batch.quantity_base * costPerChild;
     }, 0);
 
-    const html = `
+    const printout = html`
       <div class="header">
         <div>
           <h2>${t('Expiry Report')}</h2>
@@ -305,7 +304,7 @@ export function ExpiryTab() {
       </div>
       <div class="summary">
         <p><strong>${t('Expired')}:</strong> ${bucketCounts.expired} | <strong>${t('1-30 Days')}:</strong> ${bucketCounts['1-30']} | <strong>${t('31-60 Days')}:</strong> ${bucketCounts['31-60']} | <strong>${t('61-90 Days')}:</strong> ${bucketCounts['61-90']}</p>
-        ${canViewCosts ? `<p><strong>${t('Total Cost Value')}:</strong> ${formatCurrency(totalCostValue)}</p>` : ''}
+        ${canViewCosts ? html`<p><strong>${t('Total Cost Value')}:</strong> ${formatCurrency(totalCostValue)}</p>` : ''}
       </div>
       <table>
         <thead>
@@ -315,14 +314,14 @@ export function ExpiryTab() {
             <th>${t('Expiry Date')}</th>
             <th>${t('Status')}</th>
             <th>${t('Stock')}</th>
-            ${canViewCosts ? `<th>${t('Cost Value')}</th>` : ''}
+            ${canViewCosts ? html`<th>${t('Cost Value')}</th>` : ''}
           </tr>
         </thead>
         <tbody>${rows}</tbody>
       </table>
     `;
 
-    printHtml(html);
+    printHtml(printout);
   }
 
   // ── Loading state ──────────────────────────────────────────────────────

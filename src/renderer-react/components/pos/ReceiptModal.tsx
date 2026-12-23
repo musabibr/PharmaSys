@@ -2,6 +2,7 @@ import { useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSettingsStore } from '@/stores/settings.store';
 import { formatCurrency } from '@/lib/utils';
+import { html, type Html } from '@/lib/print';
 import { receiptLines, soldQuantity } from '@/lib/receipt';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -59,7 +60,7 @@ function buildPrintHtml(
   businessName: string,
   t: (key: string) => string,
   isRtl: boolean
-): string {
+): Html {
   const items = receiptLines(transaction.items ?? []);
   const startAlign = isRtl ? 'right' : 'left';
   const endAlign = isRtl ? 'left' : 'right';
@@ -67,7 +68,7 @@ function buildPrintHtml(
 
   const itemRows = items
     .map(
-      (item: TransactionItem) => `
+      (item: TransactionItem) => html`
       <tr>
         <td style="text-align:${startAlign};padding:2px 4px;">${item.product_name ?? `#${item.product_id}`}</td>
         <td style="text-align:center;padding:2px 4px;">${soldQuantity(item, t)}</td>
@@ -75,25 +76,24 @@ function buildPrintHtml(
         <td style="text-align:center;padding:2px 4px;">${item.discount_percent > 0 ? `${item.discount_percent}%` : '-'}</td>
         <td style="text-align:${endAlign};padding:2px 4px;">${item.line_total.toLocaleString()}</td>
       </tr>`
-    )
-    .join('');
+    );
 
   const bankLine =
     transaction.payment_method !== 'cash' && transaction.bank_name
-      ? `<p>${t('Bank')}: ${transaction.bank_name}</p>`
+      ? html`<p>${t('Bank')}: ${transaction.bank_name}</p>`
       : '';
 
   const customerLine =
     transaction.customer_name
-      ? `<p>${t('Customer')}: ${transaction.customer_name}${transaction.customer_phone ? ` (${transaction.customer_phone})` : ''}</p>`
+      ? html`<p>${t('Customer')}: ${transaction.customer_name}${transaction.customer_phone ? ` (${transaction.customer_phone})` : ''}</p>`
       : '';
 
   const notesLine =
     transaction.notes
-      ? `<p>${t('Notes')}: ${transaction.notes}</p>`
+      ? html`<p>${t('Notes')}: ${transaction.notes}</p>`
       : '';
 
-  return `<!DOCTYPE html>
+  return html`<!DOCTYPE html>
 <html dir="${dir}" lang="${isRtl ? 'ar' : 'en'}">
 <head>
   <meta charset="utf-8">
@@ -101,7 +101,7 @@ function buildPrintHtml(
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      font-family: ${isRtl ? "'Noto Kufi Arabic', 'Segoe UI', 'Arial', sans-serif" : "'Courier New', Courier, monospace"};
+      font-family: ${isRtl ? html`'Noto Kufi Arabic', 'Segoe UI', 'Arial', sans-serif` : html`'Courier New', Courier, monospace`};
       font-size: ${isRtl ? '13px' : '12px'};
       ${isRtl ? 'line-height: 1.7;' : ''}
       width: 80mm;
@@ -151,7 +151,7 @@ function buildPrintHtml(
       <td>${t('Subtotal')}</td>
       <td style="text-align:${endAlign};">${transaction.subtotal.toLocaleString()} SDG</td>
     </tr>
-    ${transaction.discount_amount > 0 ? `
+    ${transaction.discount_amount > 0 ? html`
     <tr>
       <td>${t('Discount')}</td>
       <td style="text-align:${endAlign};">-${transaction.discount_amount.toLocaleString()} SDG</td>
@@ -188,7 +188,7 @@ export function ReceiptModal({ open, onOpenChange, transaction }: ReceiptModalPr
     if (!transaction) return;
 
     const isRtl = document.documentElement.dir === 'rtl';
-    const html = buildPrintHtml(transaction, businessName, t, isRtl);
+    const receipt = buildPrintHtml(transaction, businessName, t, isRtl);
 
     // Create a hidden iframe for printing
     let iframe = iframeRef.current;
@@ -209,7 +209,7 @@ export function ReceiptModal({ open, onOpenChange, transaction }: ReceiptModalPr
     const iframeDoc = iframe.contentWindow?.document;
     if (iframeDoc) {
       iframeDoc.open();
-      iframeDoc.write(html);
+      iframeDoc.write(receipt.source);
       iframeDoc.close();
 
       // Wait for content to render before printing

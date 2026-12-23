@@ -44,7 +44,7 @@ import {
   FileText,
   Printer,
 } from 'lucide-react';
-import { printHtml } from '@/lib/print';
+import { html, printHtml } from '@/lib/print';
 import { DataPagination } from '@/components/ui/data-pagination';
 import { TransactionDetailSheet } from './TransactionDetailSheet';
 import { ReturnDialog } from './ReturnDialog';
@@ -281,7 +281,7 @@ export function TransactionsPage() {
         const cashAmt = txn.cash_tendered || 0;
         const bankAmt = (txn.total_amount || 0) - cashAmt;
 
-        return `<tr>
+        return html`<tr>
           <td>${txn.transaction_number || '\u2014'}</td>
           <td style="white-space:nowrap">${formatDateTime(txn.created_at)}</td>
           <td>${txn.username || '\u2014'}</td>
@@ -294,10 +294,9 @@ export function TransactionsPage() {
           <td class="num">${formatCurrency(txn.total_amount)}</td>
           <td><span class="${statusBadge}">${statusLabel}</span></td>
         </tr>`;
-      })
-      .join('');
+      });
 
-    const html = `
+    const printout = html`
       <div class="header">
         <div>
           <h2>${t('Transactions Report')}</h2>
@@ -330,7 +329,7 @@ export function TransactionsPage() {
       </table>
     `;
 
-    printHtml(html);
+    printHtml(printout);
   }
 
   // ---- Type badge variant mapping ----

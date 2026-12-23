@@ -17,7 +17,7 @@ import {
   Package,
 } from 'lucide-react';
 import { api } from '@/api';
-import { printHtml } from '@/lib/print';
+import { html, printHtml } from '@/lib/print';
 import type { ProfitLossReport } from '@/api/types';
 import { formatCurrency, cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -261,7 +261,7 @@ export function ProfitLossPage() {
           : margin >= 10
             ? 'badge badge-yellow'
             : 'badge badge-red';
-        return `<tr>
+        return html`<tr>
           <td>${i + 1}</td>
           <td>${p.name}</td>
           <td class="num">${p.total_sold}</td>
@@ -269,8 +269,7 @@ export function ProfitLossPage() {
           <td class="num">${formatCurrency(p.profit)}</td>
           <td class="num"><span class="${marginBadge}">${margin}%</span></td>
         </tr>`;
-      })
-      .join('');
+      });
 
     // Expenses by category table
     const expenseRows = expensesByCategory
@@ -278,25 +277,23 @@ export function ProfitLossPage() {
         const pct = expenseTotal > 0
           ? Math.round((e.total / expenseTotal) * 100)
           : 0;
-        return `<tr>
+        return html`<tr>
           <td>${e.category}</td>
           <td class="num">${formatCurrency(e.total)}</td>
           <td class="num">${pct}%</td>
         </tr>`;
-      })
-      .join('');
+      });
 
     // Daily breakdown table
     const dailyRows = dailyData
-      .map((d) => `<tr>
+      .map((d) => html`<tr>
           <td>${d.date}</td>
           <td class="num">${formatCurrency(d.sales)}</td>
           <td class="num">${formatCurrency(d.returns)}</td>
           <td class="num">${formatCurrency(d.profit)}</td>
-        </tr>`)
-      .join('');
+        </tr>`);
 
-    const html = `
+    const printout = html`
       <div class="header">
         <div>
           <h2>${t('Profit & Loss Report')}</h2>
@@ -309,7 +306,7 @@ export function ProfitLossPage() {
         <p><strong>${t('Total Profit')}:</strong> ${formatCurrency(summary?.totalProfit ?? 0)}</p>
         <p><strong>${t('Avg Daily Profit')}:</strong> ${formatCurrency(summary?.avgDailyProfit ?? 0)} (${summary?.dayCount ?? 0} ${t('days')})</p>
       </div>
-      ${topProducts.length > 0 ? `
+      ${topProducts.length > 0 ? html`
         <h3>${t('Top Selling Products')}</h3>
         <table>
           <thead>
@@ -325,7 +322,7 @@ export function ProfitLossPage() {
           <tbody>${topProductRows}</tbody>
         </table>
       ` : ''}
-      ${dailyData.length > 0 ? `
+      ${dailyData.length > 0 ? html`
         <h3>${t('Daily Breakdown')}</h3>
         <table>
           <thead>
@@ -339,7 +336,7 @@ export function ProfitLossPage() {
           <tbody>${dailyRows}</tbody>
         </table>
       ` : ''}
-      ${expensesByCategory.length > 0 ? `
+      ${expensesByCategory.length > 0 ? html`
         <h3>${t('Expenses by Category')}</h3>
         <table>
           <thead>
@@ -361,7 +358,7 @@ export function ProfitLossPage() {
       ` : ''}
     `;
 
-    printHtml(html);
+    printHtml(printout);
   }
 
   // ── Initial state (no report generated yet) ─────────────────────────────

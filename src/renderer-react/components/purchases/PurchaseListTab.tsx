@@ -6,7 +6,7 @@ import { Search, FileText, ChevronLeft, ChevronRight, Printer, CreditCard, Packa
 import { api } from '@/api';
 import type { Purchase, PurchasePaymentStatus, Supplier } from '@/api/types';
 import { formatCurrency, formatDate, displayInvoiceId, cn } from '@/lib/utils';
-import { printHtml } from '@/lib/print';
+import { html, printHtml } from '@/lib/print';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useApiCall } from '@/api/hooks';
 import { usePermission } from '@/hooks/usePermission';
@@ -179,7 +179,7 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
 
     const rows = purchases
       .map(
-        (p, i) => `<tr>
+        (p, i) => html`<tr>
           <td>${i + 1 + (page - 1) * PAGE_SIZE}</td>
           <td>${displayInvoiceId(p)}</td>
           <td style="white-space:nowrap">${formatDate(p.purchase_date)}</td>
@@ -189,10 +189,9 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
           <td class="num">${p.total_amount - p.total_paid > 0 ? formatCurrency(p.total_amount - p.total_paid) : '-'}</td>
           <td>${t(p.payment_status)}</td>
         </tr>`,
-      )
-      .join('');
+      );
 
-    const html = `
+    const printout = html`
       <div class="header">
         <div>
           <h2>${t('Purchases')}</h2>
@@ -225,7 +224,7 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
       </table>
     `;
 
-    printHtml(html);
+    printHtml(printout);
   };
 
   return (

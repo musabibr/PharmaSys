@@ -22,7 +22,7 @@ import {
 import { DataPagination } from '@/components/ui/data-pagination';
 import { usePermission } from '@/hooks/usePermission';
 import { formatCurrency, formatDate } from '@/lib/utils';
-import { printHtml } from '@/lib/print';
+import { html, printHtml } from '@/lib/print';
 
 const PAGE_SIZE = 20;
 
@@ -106,30 +106,30 @@ export function SupplierProductsTab() {
       toast.error(t('Choose a product to see its suppliers'));
       return;
     }
-    const tableRows = rows.map(r => `
+    const tableRows = rows.map(r => html`
       <tr>
-        <td>${escapeHtml(r.supplier_name)}</td>
-        <td>${escapeHtml(r.supplier_phone ?? '')}</td>
-        ${canViewCosts ? `<td>${formatCurrency(r.last_cost)}</td><td>${formatCurrency(r.avg_cost)}</td>` : ''}
+        <td>${r.supplier_name}</td>
+        <td>${r.supplier_phone ?? ''}</td>
+        ${canViewCosts ? html`<td>${formatCurrency(r.last_cost)}</td><td>${formatCurrency(r.avg_cost)}</td>` : ''}
         <td>${formatDate(r.first_purchase_date)}</td>
         <td>${formatDate(r.last_purchase_date)}</td>
         <td>${r.total_qty_bought}</td>
-        ${canViewCosts ? `<td>${formatCurrency(r.total_spent)}</td>` : ''}
+        ${canViewCosts ? html`<td>${formatCurrency(r.total_spent)}</td>` : ''}
         <td>${r.purchase_count}</td>
-      </tr>`).join('');
-    const html = `
-      <h2>${t('Suppliers for: {{name}}', { name: escapeHtml(selectedProduct.name) })}</h2>
+      </tr>`);
+    const printout = html`
+      <h2>${t('Suppliers for: {{name}}', { name: selectedProduct.name })}</h2>
       <table>
         <thead><tr>
           <th>${t('Supplier Name')}</th><th>${t('Phone')}</th>
-          ${canViewCosts ? `<th>${t('Last cost')}</th><th>${t('Avg cost')}</th>` : ''}
+          ${canViewCosts ? html`<th>${t('Last cost')}</th><th>${t('Avg cost')}</th>` : ''}
           <th>${t('First Purchased')}</th><th>${t('Last Purchased')}</th>
-          <th>${t('Total qty')}</th>${canViewCosts ? `<th>${t('Total spent')}</th>` : ''}
+          <th>${t('Total qty')}</th>${canViewCosts ? html`<th>${t('Total spent')}</th>` : ''}
           <th>${t('Purchase count')}</th>
         </tr></thead>
         <tbody>${tableRows}</tbody>
       </table>`;
-    printHtml(html);
+    printHtml(printout);
   };
 
   // ── Render ─────────────────────────────────────────────────────────────────
@@ -305,13 +305,4 @@ function priceTrend(r: ProductSupplierRecord): 'up' | 'down' | 'flat' {
   if (r.last_cost > r.previous_cost) return 'up';
   if (r.last_cost < r.previous_cost) return 'down';
   return 'flat';
-}
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
 }

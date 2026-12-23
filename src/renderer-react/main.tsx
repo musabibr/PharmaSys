@@ -5,6 +5,7 @@ import './styles/globals.css';
 import './tours/tour-styles.css';
 import './i18n';
 import { App } from './App';
+import { html } from './lib/print';
 
 // Error boundary to catch rendering failures
 class ErrorBoundary extends React.Component<
@@ -69,13 +70,13 @@ try {
   console.error('[PharmaSys] Failed to mount React app:', err);
   const rootEl = document.getElementById('root');
   if (rootEl) {
-    rootEl.innerHTML = `
+    rootEl.innerHTML = html`
       <div style="padding:40px;color:#ef4444;font-family:system-ui">
         <h1 style="font-size:24px;margin-bottom:16px">Failed to start PharmaSys</h1>
         <pre style="white-space:pre-wrap;font-size:14px;color:#ccc;background:#1a1a1a;padding:16px;border-radius:8px">${
           err instanceof Error ? err.message + '\n\n' + err.stack : String(err)
         }</pre>
       </div>
-    `;
+    `.source;
   }
 }

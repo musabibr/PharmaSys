@@ -5,7 +5,7 @@ import { Loader2 } from 'lucide-react';
 import { api } from '@/api';
 import type { Batch, AdjustmentType } from '@/api/types';
 import { formatQuantity } from '@/lib/utils';
-import { printHtml } from '@/lib/print';
+import { html, printHtml } from '@/lib/print';
 import {
   Dialog,
   DialogContent,
@@ -167,7 +167,7 @@ export function DamageReportForm({
       const fmtQty = (base: number) => formatQuantity(base, parentUnit, childUnit, conversionFactor);
       const newQty = Math.max(0, availableBase - quantityBase);
 
-      printHtml(`
+      printHtml(html`
         <h2>${t('Damage / Write-Off Report')}</h2>
         <p style="color:#666; font-size:12px;">${t('Generated')}: ${new Date().toLocaleString()}</p>
         <div class="summary">

@@ -9,7 +9,7 @@ import type {
 import { usePermission } from '@/hooks/usePermission';
 import { useDebounce } from '@/hooks/useDebounce';
 import { cn, formatCost, formatCurrency, formatDate } from '@/lib/utils';
-import { escapeHtml, printHtml } from '@/lib/print';
+import { html, printHtml } from '@/lib/print';
 import { toLocalISODate } from '../../../core/common/dates';
 import { usePrompt } from '@/components/ui/prompt-dialog';
 import { Badge } from '@/components/ui/badge';
@@ -278,16 +278,16 @@ export function PurchaseOrderDetailDialog({ orderId, onOpenChange, onChanged, on
 
   const print = () => {
     if (!detail) return;
-    const rows = detail.items.map((i, n) => `<tr><td>${n + 1}</td><td>${escapeHtml(i.product_name ?? '')}</td>
-      <td class="num">${escapeHtml(`${i.quantity} ${i.parent_unit ?? ''}`)}</td>
-      <td class="num">${i.expected_cost_parent === null ? '' : escapeHtml(formatCost(i.expected_cost_parent))}</td></tr>`).join('');
-    printHtml(`<div class="header"><h2>${escapeHtml(t('Purchase order'))} ${escapeHtml(detail.po_number)}</h2>
-      <span>${escapeHtml(formatDate(detail.order_date))}</span></div>
-      <p>${escapeHtml(t('Supplier'))}: <strong>${escapeHtml(detail.supplier_name ?? '')}</strong>
-      ${detail.expected_date ? ` · ${escapeHtml(t('Expected delivery'))}: ${escapeHtml(formatDate(detail.expected_date))}` : ''}</p>
-      <table><thead><tr><th>#</th><th>${escapeHtml(t('Product'))}</th><th>${escapeHtml(t('Quantity'))}</th><th>${escapeHtml(t('Expected cost'))}</th></tr></thead>
+    const rows = detail.items.map((i, n) => html`<tr><td>${n + 1}</td><td>${i.product_name ?? ''}</td>
+      <td class="num">${i.quantity} ${i.parent_unit ?? ''}</td>
+      <td class="num">${i.expected_cost_parent === null ? '' : formatCost(i.expected_cost_parent)}</td></tr>`);
+    printHtml(html`<div class="header"><h2>${t('Purchase order')} ${detail.po_number}</h2>
+      <span>${formatDate(detail.order_date)}</span></div>
+      <p>${t('Supplier')}: <strong>${detail.supplier_name ?? ''}</strong>
+      ${detail.expected_date ? ` · ${t('Expected delivery')}: ${formatDate(detail.expected_date)}` : ''}</p>
+      <table><thead><tr><th>#</th><th>${t('Product')}</th><th>${t('Quantity')}</th><th>${t('Expected cost')}</th></tr></thead>
       <tbody>${rows}</tbody></table>
-      ${detail.notes ? `<p>${escapeHtml(detail.notes)}</p>` : ''}`);
+      ${detail.notes ? html`<p>${detail.notes}</p>` : ''}`);
   };
 
   const discrepancyLabel = (kind: 'short' | 'over' | 'cost') =>

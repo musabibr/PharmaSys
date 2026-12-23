@@ -12,7 +12,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { api } from '@/api';
-import { printHtml } from '@/lib/print';
+import { html, printHtml } from '@/lib/print';
 import type { CashFlowReport } from '@/api/types';
 import { formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -192,17 +192,16 @@ function printCashFlowReport(
             : p.payment_method === 'bank_transfer'
               ? t('Bank Transfer')
               : p.payment_method;
-          return `<tr>
+          return html`<tr>
             <td>${methodLabel}</td>
             <td class="num">${p.count}</td>
             <td class="num">${formatCurrency(p.total)}</td>
             <td class="num">${pct}%</td>
           </tr>`;
         })
-        .join('')
     : '';
 
-  const html = `
+  const printout = html`
     <div class="header">
       <div>
         <h2>${t('Cash Flow Report')}</h2>
@@ -241,7 +240,7 @@ function printCashFlowReport(
     </table>
   `;
 
-  printHtml(html);
+  printHtml(printout);
 }
 
 // ---------------------------------------------------------------------------

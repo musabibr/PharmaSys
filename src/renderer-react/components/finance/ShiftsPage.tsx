@@ -70,7 +70,7 @@ import {
 } from 'lucide-react';
 import { CloseShiftDialog } from './CloseShiftDialog';
 import { CashDropDialog } from './CashDropDialog';
-import { printHtml } from '@/lib/print';
+import { html, printHtml } from '@/lib/print';
 import { useAnyPermission, usePermission } from '@/hooks/usePermission';
 import { todayLocalISO } from '../../../core/common/dates';
 
@@ -600,40 +600,40 @@ function ShiftReportSheet({ open, onOpenChange, shift }: ShiftReportSheetProps) 
                       : t('Balanced') },
               ] : [];
 
-              const html = `
+              const printout = html`
                 <div class="header">
                   <h2>${t('Shift Report')} #${shift.id}</h2>
                 </div>
                 <div class="summary">
-                  ${rows.map(r => `<p><strong>${r.label}:</strong> ${r.value}</p>`).join('')}
+                  ${rows.map(r => html`<p><strong>${r.label}:</strong> ${r.value}</p>`)}
                 </div>
-                ${cashRows.length > 0 ? `
+                ${cashRows.length > 0 ? html`
                   <h3>${t('Cash Breakdown')}</h3>
                   <table>
-                    ${cashRows.map(r => `<tr><td>${r.label}</td><td class="num">${r.value}</td></tr>`).join('')}
+                    ${cashRows.map(r => html`<tr><td>${r.label}</td><td class="num">${r.value}</td></tr>`)}
                   </table>
                 ` : ''}
-                ${bankRows.length > 0 ? `
+                ${bankRows.length > 0 ? html`
                   <h3>${t('Bank Summary')}</h3>
                   <table>
-                    ${bankRows.map(r => `<tr><td>${r.label}</td><td class="num">${r.value}</td></tr>`).join('')}
+                    ${bankRows.map(r => html`<tr><td>${r.label}</td><td class="num">${r.value}</td></tr>`)}
                   </table>
                 ` : ''}
-                ${exchangeRows.length > 0 ? `
+                ${exchangeRows.length > 0 ? html`
                   <h3>${t('Cash Exchanges')}</h3>
                   <table>
-                    ${exchangeRows.map(r => `<tr><td>${r.label}</td><td class="num">${r.value}</td></tr>`).join('')}
+                    ${exchangeRows.map(r => html`<tr><td>${r.label}</td><td class="num">${r.value}</td></tr>`)}
                   </table>
                 ` : ''}
-                ${closingRows.length > 0 ? `
+                ${closingRows.length > 0 ? html`
                   <h3>${t('Closing Result')}</h3>
                   <table>
-                    ${closingRows.map(r => `<tr><td>${r.label}</td><td class="num">${r.value}</td></tr>`).join('')}
+                    ${closingRows.map(r => html`<tr><td>${r.label}</td><td class="num">${r.value}</td></tr>`)}
                   </table>
                 ` : ''}
-                ${shift.notes ? `<p><strong>${t('Notes')}:</strong> ${shift.notes}</p>` : ''}
+                ${shift.notes ? html`<p><strong>${t('Notes')}:</strong> ${shift.notes}</p>` : ''}
               `;
-              printHtml(html);
+              printHtml(printout);
             }}
           >
             <Printer className="h-3.5 w-3.5" />
@@ -1226,13 +1226,13 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
     const rows = shifts.map((s) => {
       const duration = calcDuration(s.opened_at, s.closed_at, t);
       const variance = s.variance_type === 'shortage'
-        ? `<span style="color:#dc2626">-${formatCurrency(Math.abs(s.variance ?? 0))}</span>`
+        ? html`<span style="color:#dc2626">-${formatCurrency(Math.abs(s.variance ?? 0))}</span>`
         : s.variance_type === 'overage'
-          ? `<span style="color:#d97706">+${formatCurrency(s.variance ?? 0)}</span>`
+          ? html`<span style="color:#d97706">+${formatCurrency(s.variance ?? 0)}</span>`
           : s.variance_type === 'balanced'
-            ? `<span style="color:#16a34a">${t('Balanced')}</span>`
+            ? html`<span style="color:#16a34a">${t('Balanced')}</span>`
             : '\u2014';
-      return `<tr>
+      return html`<tr>
         <td class="num">${s.id}</td>
         <td>${s.username ?? `User #${s.user_id}`}</td>
         <td>${formatDateTime(s.opened_at)}</td>
@@ -1246,11 +1246,11 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
         <td class="num">${variance}</td>
         <td>${s.status === 'open' ? t('Open') : t('Closed')}</td>
       </tr>`;
-    }).join('');
+    });
 
     const filterInfo = `${startDate} — ${endDate}`;
 
-    const html = `
+    const printout = html`
       <div class="header">
         <h2>${t('Shift History')}</h2>
         <span>${filterInfo}</span>
@@ -1275,7 +1275,7 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
         <tbody>${rows}</tbody>
       </table>
     `;
-    printHtml(html);
+    printHtml(printout);
   }
 
   return (
