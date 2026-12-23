@@ -17,7 +17,7 @@
     "build:unlicensed": "node scripts/build-unlicensed.js",
     "postinstall": "electron-builder install-app-deps",
     "tsc": "npm run typecheck",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.renderer.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.renderer.json && tsc --noEmit -p tests/tsconfig.json",
     "tsc:build": "tsc",
     "test": "jest",
     "test:watch": "jest --watch",

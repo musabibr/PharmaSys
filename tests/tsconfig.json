@@ -4,6 +4,7 @@
     "baseUrl": "../src",
     "rootDir": "..",
     "noEmit": true,
+    "lib": ["ES2020", "DOM"],
     "types": ["jest", "node"],
     "paths": {
       "@core/*": ["core/*"],
@@ -17,5 +18,6 @@
     "../src/transport/**/*.ts",
     "../src/platform/**/*.ts",
     "./**/*.ts"
-  ]
+  ],
+  "exclude": ["../node_modules"]
 }
