@@ -1,7 +1,8 @@
 /** Actions that write several rows: if one write fails, none of them stays. */
 import { createTestContext, type TestContext } from '../helpers/test-db';
-import { ADMIN, createTill } from '../helpers/till';
+import { ADMIN, cartLine, createTill } from '../helpers/till';
 import { toLocalISODate } from '@core/common/dates';
+import { toIpcError } from '@transport/middleware/error-handler';
 
 let ctx: TestContext;
 let till: ReturnType<typeof createTill>;
@@ -85,4 +86,34 @@ it('a price set for all batches at once ends an earlier price set by hand', asyn
   expect(await price()).toBe(130);
   await ctx.services.batch.create({ product_id: product.id, quantity_base: 5, cost_per_parent: 60, selling_price_parent: 140, expiry_date: '07/31' } as any, ADMIN);
   expect(await price()).toBe(140);
+});
+
+describe('when the disk is really full', () => {
+  const FULL = 'The disk is full, so nothing was saved. Free some space and try again.';
+  const saved = () => ctx.repos.base.db.prepare(`SELECT
+    (SELECT COUNT(*) FROM transactions) AS sales, (SELECT COUNT(*) FROM transaction_items) AS lines,
+    (SELECT COUNT(*) FROM products) AS products, (SELECT SUM(quantity_base) FROM batches) AS stock,
+    (SELECT COUNT(*) FROM audit_logs) AS audit`).get();
+
+  beforeEach(() => { ctx.repos.base.db.exec('VACUUM; PRAGMA max_page_count = 1'); }); // which means: no larger than now
+  afterEach(() => { ctx.repos.base.db.exec('PRAGMA max_page_count = 1000000'); });
+
+  it('a sale', async () => {
+    const { product } = await till.stock({ price: 100, batches: [1000] });
+    let before, failed;
+    for (let i = 0; i < 500 && !failed; i++) {
+      before = saved();
+      await till.sell([cartLine(product.id)]).catch((err) => { failed = err; });
+    }
+    expect(toIpcError(failed).error).toBe(FULL);
+    expect(saved()).toEqual(before);
+  });
+
+  it('an import that carries on after a row that failed', async () => {
+    const before = saved();
+    const rows = Array.from({ length: 300 }, (_, i) => ({ name: `Import ${i} ${'x'.repeat(i % 7 ? 10 : 3000)}` }));
+    const error = await ctx.services.product.bulkCreate(rows as any, ADMIN).then(() => null, (err) => err);
+    expect(toIpcError(error).error).toBe(FULL);
+    expect(saved()).toEqual(before);
+  });
 });

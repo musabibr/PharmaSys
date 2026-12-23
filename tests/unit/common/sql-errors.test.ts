@@ -1,5 +1,5 @@
 import { translateSqlError } from '@core/common/sql-errors';
-import { ValidationError, ConflictError, NotFoundError } from '@core/types/errors';
+import { ValidationError, ConflictError, InternalError, NotFoundError } from '@core/types/errors';
 
 describe('translateSqlError', () => {
   describe('UNIQUE constraint violations', () => {
@@ -59,6 +59,16 @@ describe('translateSqlError', () => {
       expect(err).toBeInstanceOf(ConflictError);
       expect(err).not.toBeInstanceOf(ValidationError);
     });
+  });
+
+  it.each([
+    ['SQLITE_FULL', 'The disk is full, so nothing was saved. Free some space and try again.'],
+    ['ENOSPC', 'The disk is full, so nothing was saved. Free some space and try again.'],
+    ['SQLITE_BUSY', 'Another program is using the database, so nothing was saved. Close it and try again.'],
+  ])('says what to do about %s', (code, message) => {
+    const err = translateSqlError(Object.assign(new Error('driver text'), { code }));
+    expect(err).toBeInstanceOf(InternalError);
+    expect((err as Error).message).toBe(message);
   });
 
   describe('pass-through', () => {

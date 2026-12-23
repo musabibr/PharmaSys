@@ -26,6 +26,9 @@ export class BaseRepository implements IBaseRepository {
   /** The transaction that is open right now, if any. */
   private _open: object | null = null;
 
+  /** The error that made SQLite end the open transaction by itself, if one did. */
+  private _ended: unknown = null;
+
   /**
    * The transaction the running code was started in. It tells "I am part of
    * the open transaction" from "a transaction is open, but it isn't mine", and
@@ -71,9 +74,24 @@ export class BaseRepository implements IBaseRepository {
     return this._open !== null && !this._isInside();
   }
 
+  /**
+   * After some errors, a full disk for one, SQLite undoes the whole transaction
+   * at once. Code that carries on after such an error would save the rest of
+   * its work on its own, so nothing more is written.
+   */
+  private _write<T>(write: () => T): T {
+    if (this._ended) throw this._ended;
+    try {
+      return write();
+    } catch (error) {
+      if (this._open && !this.db.inTransaction) this._ended = error;
+      throw error;
+    }
+  }
+
   async run(sql: string, params: unknown[] = []): Promise<RunResult> {
     while (this._mustWait()) await this._queue;
-    const { lastInsertRowid, changes } = this.db.prepare(sql).run(...params);
+    const { lastInsertRowid, changes } = this._write(() => this.db.prepare(sql).run(...params));
     return { lastInsertRowid: Number(lastInsertRowid), changes };
   }
 
@@ -95,7 +113,7 @@ export class BaseRepository implements IBaseRepository {
   /** Execute one or more statements without parameters. For schema and migration use. */
   async exec(sql: string): Promise<void> {
     while (this._mustWait()) await this._queue;
-    this.db.exec(sql);
+    this._write(() => this.db.exec(sql));
   }
 
   /** run() for statements whose result doesn't matter; without parameters there can be several. */
@@ -130,7 +148,7 @@ export class BaseRepository implements IBaseRepository {
         await this._runAtCommit();
         return value;
       });
-      this.db.exec('COMMIT');
+      this._write(() => this.db.exec('COMMIT'));
       return result;
     } catch (error) {
       if (this._open) this._rollback();
@@ -138,12 +156,12 @@ export class BaseRepository implements IBaseRepository {
     } finally {
       this._atCommit = []; // what they describe is saved by now, or never happened
       this._open = null;
+      this._ended = null;
       done();
     }
   }
 
   private _rollback(): void {
-    // After some errors, a full disk for one, SQLite has already done it.
     if (!this.db.open || !this.db.inTransaction) return;
     try {
       this.db.exec('ROLLBACK');
