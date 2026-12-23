@@ -10,6 +10,7 @@ import * as crypto from 'crypto';
 import * as fs     from 'fs';
 import * as path   from 'path';
 import type { BaseRepository } from './base.repository';
+import { AuditRepository } from './audit.repository';
 import { toLocalISODate } from '../../common/dates';
 import { applyPurchaseOrderSchema } from './migrations/purchase-orders-schema';
 
@@ -44,8 +45,8 @@ export class MigrationRepository {
     await this._unlockAdminAccounts();
     this.base.save();
 
-    // Deferred housekeeping — purge audit logs older than 1 year
-    setTimeout(() => this._purgeOldAuditLogs(365), 5000);
+    // Housekeeping — routine audit rows (logins, ...) older than a year
+    await new AuditRepository(this.base).purgeOlderThan(365);
   }
 
   // ─── Schema ──────────────────────────────────────────────────────────────────
@@ -2148,22 +2149,10 @@ export class MigrationRepository {
     } catch { /* table may not exist yet */ }
   }
 
-  /** Fix return date attribution: returns should use parent sale's created_at and shift_id. */
+  /** An administrator locked out by failed logins gets back in by restarting the app. */
   private async _unlockAdminAccounts(): Promise<void> {
     await this.base.rawRun(
       "UPDATE users SET locked_until = NULL, failed_login_attempts = 0 WHERE role = 'admin'"
     );
-  }
-
-  private async _purgeOldAuditLogs(days: number): Promise<void> {
-    try {
-      await this.base.rawRun(
-        'DELETE FROM audit_logs WHERE created_at < datetime(\'now\', ?)',
-        [`-${days} days`]
-      );
-      this.base.save();
-    } catch (e: any) {
-      console.error('[Housekeeping] Audit purge failed:', e.message);
-    }
   }
 }

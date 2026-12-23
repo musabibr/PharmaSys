@@ -99,18 +99,18 @@ export class AuditRepository implements IAuditRepository {
   }
 
   /**
-   * The audit log is the ONLY record of product/batch edits — it isn't log
-   * rotation, it's the inventory paper trail. Purging is restricted to
-   * high-volume, low-value rows (auth events; anything with no table_name)
-   * so a routine cleanup can never delete the row a return needs to recover
-   * a deleted batch's expiry (getDeletedBatchExpiry) or the history I4/I1
-   * are built on (I8).
+   * The audit log is the ONLY record of what was edited or deleted — it isn't
+   * log rotation, it's the paper trail. Purging is restricted to routine rows
+   * (logins, parked sales, anything with no table_name), so a cleanup can never
+   * delete the row a return needs to recover a deleted batch's expiry
+   * (getDeletedBatchExpiry), the reason an expense was deleted, or the history
+   * I4/I1 are built on (I8).
    */
   async purgeOlderThan(days: number): Promise<number> {
     const result = await this.base.run(
       `DELETE FROM audit_logs
        WHERE created_at < datetime('now', 'localtime', ?)
-         AND (table_name IS NULL OR table_name NOT IN ('products', 'batches', 'transactions'))`,
+         AND (table_name IS NULL OR table_name = 'held_sales' OR action IN ('LOGIN', 'LOGOUT'))`,
       [`-${days} days`]
     );
     return result.changes;
