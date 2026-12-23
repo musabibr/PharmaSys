@@ -11,6 +11,7 @@
  *   ctx.destroy();
  */
 
+import * as path from 'path';
 import { MigrationRepository } from '@core/repositories/sql/migration.repository';
 import { createRepositories, type Repositories } from '@core/repositories/sql/index';
 import { ServiceContainer }    from '@core/services/index';
@@ -23,9 +24,9 @@ export interface TestContext {
   destroy: () => void;
 }
 
-export async function createTestContext(): Promise<TestContext> {
-  // ':memory:' gives each test context an isolated in-memory database.
-  const repos = createRepositories(':memory:', '/tmp/test-data');
+/** An isolated in-memory database, or one in `file` for tests that need it on disk. */
+export async function createTestContext(file = ':memory:'): Promise<TestContext> {
+  const repos = createRepositories(file, file === ':memory:' ? '/tmp/test-data' : path.dirname(file));
 
   // Run full schema + migrations + seed data (demo products/users, no historical transactions)
   const migration = new MigrationRepository(repos.base, '/tmp/test-data');

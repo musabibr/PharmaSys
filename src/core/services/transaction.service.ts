@@ -17,7 +17,7 @@ import type {
 import type { IFIFOBatch } from '../types/repositories';
 import { Validate }        from '../common/validation';
 import { Money }           from '../common/money';
-import { allocateRefund, lineAmounts, splitAmount } from '../common/sale-math';
+import { allocateRefund, cashPartOfRefund, lineAmounts, splitAmount } from '../common/sale-math';
 import { isExpired, todayLocalISO } from '../common/expiry';
 import { NotFoundError, ValidationError, ConflictError, BusinessRuleError, InternalError } from '../types/errors';
 
@@ -284,21 +284,19 @@ export class TransactionService {
     return original;
   }
 
-  /**
-   * How much of a refund leaves the drawer. For a mixed payment, cash and bank
-   * go back in the proportion they were paid, measured over all returns of the
-   * sale so far: once everything is returned, each gave back exactly its part.
-   */
+  /** How much of a refund leaves the drawer. */
   private _cashPartOfRefund(original: Transaction, refund: number): number {
     if (original.payment_method === 'bank_transfer') return 0;
     if (original.payment_method !== 'mixed') return refund;
     const earlier = original.returns ?? [];
-    const refunded = earlier.reduce((s, r) => s + r.total_amount, 0) + refund;
-    const cashRefunded = earlier.reduce((s, r) => s + (r.cash_tendered ?? 0), 0);
-    const cashDue = original.total_amount > 0
-      ? Math.round(((original.cash_tendered ?? 0) * refunded) / original.total_amount) - cashRefunded
-      : refund;
-    return Math.min(refund, Math.max(0, cashDue));
+    return cashPartOfRefund(
+      { total: original.total_amount, cash: original.cash_tendered ?? 0 },
+      {
+        total: earlier.reduce((s, r) => s + r.total_amount, 0),
+        cash: earlier.reduce((s, r) => s + (r.cash_tendered ?? 0), 0),
+      },
+      refund,
+    );
   }
 
   /** Put returned units back into the batch they were sold from. Returns the batch they are in now. */

@@ -392,7 +392,7 @@ export function AuditPage() {
 
                   {/* User */}
                   <TableCell className="font-medium">
-                    {entry.username || `#${entry.user_id}`}
+                    {entry.username || (entry.user_id ? `#${entry.user_id}` : t('System'))}
                   </TableCell>
 
                   {/* Action badge */}

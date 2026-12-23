@@ -52,7 +52,7 @@ export function AuditDetailDialog({ open, onOpenChange, entry }: Props) {
               </div>
               <div>
                 <span className="font-medium text-muted-foreground">{t('User')}:</span>{' '}
-                {entry.username || `#${entry.user_id}`}
+                {entry.username || (entry.user_id ? `#${entry.user_id}` : t('System'))}
               </div>
               {name && (
                 <div className="col-span-2">

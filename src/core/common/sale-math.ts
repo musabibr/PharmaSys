@@ -121,3 +121,19 @@ export function allocateRefund<L extends SoldLine>(
 export function refundTotal(slices: ReadonlyArray<{ refund: number }>): number {
   return slices.reduce((sum, s) => sum + s.refund, 0);
 }
+
+/**
+ * How much of a refund leaves the drawer when the sale was paid partly in cash:
+ * cash and bank go back in the proportion they were paid. Measured over all
+ * refunds of the sale so far, so once everything is returned, each gave back
+ * exactly its part.
+ */
+export function cashPartOfRefund(
+  sale: { total: number; cash: number },
+  earlier: { total: number; cash: number },
+  refund: number,
+): number {
+  if (sale.total <= 0) return refund;
+  const due = Math.round((sale.cash * (earlier.total + refund)) / sale.total) - earlier.cash;
+  return Math.min(refund, Math.max(0, due));
+}

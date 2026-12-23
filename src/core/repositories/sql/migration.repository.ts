@@ -11,6 +11,7 @@ import * as fs     from 'fs';
 import * as path   from 'path';
 import type { BaseRepository } from './base.repository';
 import { AuditRepository } from './audit.repository';
+import { correctPastRecords, summarize, type CorrectionResult } from './migrations/past-records-correction';
 import { toLocalISODate } from '../../common/dates';
 import { applyPurchaseOrderSchema } from './migrations/purchase-orders-schema';
 
@@ -19,6 +20,9 @@ function hashPassword(password: string): string {
   const hash = crypto.scryptSync(password, salt, 64).toString('hex');
   return `${salt}:${hash}`;
 }
+
+/** What the one-time correction did, null if it had been done before, or why it failed. */
+export type CorrectionOutcome = CorrectionResult | { error: string } | null;
 
 export class MigrationRepository {
   constructor(
@@ -32,10 +36,9 @@ export class MigrationRepository {
    *
    * @param seedDemo  If true, seed demo products and historical data. Only for dev mode.
    */
-  async initialise(seedDemo = false, seedHistory = true): Promise<void> {
-    await this._createSchema();
-    await this._createIndexes();
-    await this._runMigrations();
+  async initialise(seedDemo = false, seedHistory = true): Promise<{ correction: CorrectionOutcome }> {
+    await this.prepareSchema();
+    const correction = await this._correctPastRecords(); // before anything new is written
     await this._seedDefaultData();
     if (seedDemo) {
       const didSeed = await this._seedDemoData();
@@ -47,6 +50,27 @@ export class MigrationRepository {
 
     // Housekeeping — routine audit rows (logins, ...) older than a year
     await new AuditRepository(this.base).purgeOlderThan(365);
+    return { correction };
+  }
+
+  /** Bring the tables up to date without touching what they hold. */
+  async prepareSchema(): Promise<void> {
+    await this._createSchema();
+    await this._createIndexes();
+    await this._runMigrations();
+  }
+
+  /** Once per database: put right what earlier versions saved wrongly. The app starts either way. */
+  private async _correctPastRecords(): Promise<CorrectionOutcome> {
+    try {
+      const result = await correctPastRecords(this.base, this.dataPath);
+      if (result) console.log('[Correction] Past records checked:', JSON.stringify(summarize(result)));
+      return result;
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      console.error('[Correction] Past records were not corrected, nothing was changed:', error);
+      return { error };
+    }
   }
 
   // ─── Schema ──────────────────────────────────────────────────────────────────

@@ -2302,6 +2302,8 @@
   "No batch changes found": "لا توجد تغييرات على التشغيلات",
   "Stock Batch Deleted": "تم حذف التشغيلة",
   "Batch Restored (Return)": "تمت استعادة التشغيلة (إرجاع)",
+  "Past Record Corrected": "تصحيح سجل سابق",
+  "System": "النظام",
   "Adjustment Reversed": "تم عكس التسوية",
   "Stock Not Adjusted (Void)": "لم تُسوَّ الكمية (إلغاء)",
   "Prices Updated by Product": "تم تحديث الأسعار حسب المنتج",

@@ -7,6 +7,9 @@ import type { IBackupRepository, BackupEntry } from '../../types/repositories';
 
 const MAX_BACKUPS = 50;
 
+/** Backups with this label are never removed to make room: the one taken before past records were corrected. */
+export const KEPT_BACKUP_LABEL = 'before_correction';
+
 // Magic bytes for format detection
 const PORTABLE_MAGIC   = 'PSBK';
 const PORTABLE_VERSION = 1;
@@ -67,7 +70,7 @@ export class BackupRepository implements IBackupRepository {
   private _rotate(): void {
     try {
       const files = fs.readdirSync(this.backupDir)
-        .filter(f => this._isBackupFile(f))
+        .filter(f => this._isBackupFile(f) && !f.includes(KEPT_BACKUP_LABEL))
         .sort().reverse();
       files.slice(MAX_BACKUPS).forEach(f => {
         try {

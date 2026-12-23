@@ -39,6 +39,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'UPDATE_BATCH':                'Stock Batch Updated',
   'DELETE_BATCH':                'Stock Batch Deleted',
   'RESTORE_BATCH':               'Batch Restored (Return)',
+  'CORRECT_PAST_RECORD':         'Past Record Corrected',
   'REPORT_DAMAGE':               'Damage Reported',
   'REVERSE_ADJUSTMENT':          'Adjustment Reversed',
   'VOID_STOCK_SKIP':             'Stock Not Adjusted (Void)',

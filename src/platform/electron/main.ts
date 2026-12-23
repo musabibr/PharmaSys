@@ -9,14 +9,15 @@
  *  - Optionally start the embedded REST server
  */
 
-import { app, BrowserWindow, ipcMain, dialog, screen } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, screen, shell } from 'electron';
 import * as path   from 'path';
 import * as fs     from 'fs';
 import { execFile } from 'child_process';
 import Database     from 'better-sqlite3';
 
 import type { BaseRepository }   from '../../core/repositories/sql/base.repository';
-import { MigrationRepository }  from '../../core/repositories/sql/migration.repository';
+import { MigrationRepository, type CorrectionOutcome } from '../../core/repositories/sql/migration.repository';
+import { correctionMessage }    from './correction-message';
 import { createRepositories }   from '../../core/repositories/sql/index';
 import { ServiceContainer }     from '../../core/services/index';
 import { EventBus }             from '../../core/events/event-bus';
@@ -197,6 +198,7 @@ const setCurrentUser = (u: UserPublic | null): void => { currentUser = u; };
 
 let baseRepo: BaseRepository | null = null;
 let pendingCorruptionAlert: string | null = null;
+let pendingCorrection: CorrectionOutcome = null;
 
 // ─── Database Initialisation ─────────────────────────────────────────────────
 
@@ -290,7 +292,7 @@ async function initDatabase(): Promise<ServiceContainer> {
 
   // Run schema creation, migrations, seed data — safe to call on every startup
   const migration = new MigrationRepository(repos.base, dataPath);
-  await migration.initialise(isDev);
+  pendingCorrection = (await migration.initialise(isDev)).correction;
 
   // Convert any old encrypted backups (.enc) to raw SQLite (.bak) while key exists
   try { repos.backup.migrateEncryptedBackups(); } catch (err) {
@@ -723,6 +725,19 @@ async function bootMainApp(): Promise<void> {
   ipcMain.on('recurringExpenseTimerRestart', () => { startRecurringExpenseTimer(); });
 
   createWindow();
+
+  // Tell the shop, once, what the correction of past records did.
+  const correction = pendingCorrection;
+  pendingCorrection = null;
+  const message = correctionMessage(correction, await services.settings.get('language'));
+  if (message) {
+    setTimeout(async () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      const { response } = await dialog.showMessageBox(mainWindow, { ...message, noLink: true });
+      if (response === 1 && correction && 'report' in correction && correction.report) await shell.openPath(correction.report);
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.focus();
+    }, 1500); // brief delay so the main window has time to render first
+  }
 
   // Show deferred corruption alert (if database was corrupted on startup).
   // Use the SYNC variant — the user must acknowledge that data may be missing

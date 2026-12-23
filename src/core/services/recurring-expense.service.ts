@@ -8,6 +8,7 @@ import type {
 import { Validate }               from '../common/validation';
 import { NotFoundError, BusinessRuleError, ValidationError } from '../types/errors';
 import { diffValues }             from '../common/audit-diff';
+import { CORRECTION_FLAG }        from '../common/constants';
 import { addDaysISO, daysBetweenISO, daysInMonth, isoFromParts, todayLocalISO } from '../common/dates';
 
 // Average days per month (365.25 / 12 ≈ 30.44) gives a more accurate monthly projection
@@ -51,7 +52,7 @@ export class RecurringExpenseService {
   constructor(
     private readonly repo:         RecurringExpenseRepository,
     private readonly expenseRepo:  ExpenseRepository,
-    private readonly _settingsRepo: SettingsRepository, // kept for DI compatibility
+    private readonly settingsRepo: SettingsRepository,
     private readonly bus:          EventBus
   ) {}
 
@@ -220,6 +221,12 @@ export class RecurringExpenseService {
    * @param itemIds — optional filter: only generate for these recurring item IDs
    */
   async generateForMissedDays(userId: number, itemIds?: number[]): Promise<number> {
+    // Earlier versions booked everything a day early. Until the one-time
+    // correction has moved those entries, the next one would be a duplicate.
+    if (!await this.settingsRepo.get(CORRECTION_FLAG)) {
+      console.warn('[RecurringExpenses] Waiting for the correction of past records; nothing booked.');
+      return 0;
+    }
     const today = todayLocalISO();
     return await this.repo.inTransaction(async () => {
       let count = 0;

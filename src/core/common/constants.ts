@@ -7,3 +7,6 @@ export const PAGINATION = {
   MAX_LIMIT: 100,
   MIN_LIMIT: 1,
 } as const;
+
+/** Settings key: this database has been through the one-time correction of past records. */
+export const CORRECTION_FLAG = 'past_records_corrected';
