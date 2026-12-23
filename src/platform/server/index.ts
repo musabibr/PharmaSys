@@ -15,7 +15,7 @@ import * as fs     from 'fs';
 
 import { ServiceContainer }    from '../../core/services/index';
 import { EventBus }            from '../../core/events/event-bus';
-import { createApp }           from '../../transport/rest/server';
+import { startRestServer }     from '../../transport/rest/index';
 
 const PORT    = Number(process.env.PORT ?? 3001);
 const HOST    = process.env.HOST ?? '0.0.0.0';
@@ -110,12 +110,7 @@ async function main(): Promise<void> {
     console.warn('[Server] Failed to auto-generate recurring expenses:', (err as Error).message);
   }
 
-  const app = createApp(svc);
-
-  app.listen(PORT, HOST, () => {
-    console.log(`[Server] PharmaSys API running → http://${HOST}:${PORT}/api/v1`);
-    console.log(`[Server] Health check       → http://${HOST}:${PORT}/health`);
-  });
+  await startRestServer(svc, PORT, HOST);
 
   // Graceful shutdown
   const handleShutdown = (): void => {

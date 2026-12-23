@@ -10,7 +10,7 @@ import { Loader2, Server, Link2, CheckCircle2, Search, Wifi, XCircle, RefreshCw 
 import { api } from '@/api';
 import type { DiscoveredServer } from '@/api/types';
 
-type WizardStep = 'choose' | 'server-done' | 'client-scan' | 'client-manual' | 'restart';
+type WizardStep = 'choose' | 'client-scan' | 'client-manual';
 
 export function DeviceSetupWizard() {
   const { t } = useTranslation();
@@ -34,18 +34,14 @@ export function DeviceSetupWizard() {
   const handlePickServer = async () => {
     setSaving(true);
     try {
-      const result = await api.device.saveConfig({
+      await api.device.saveConfig({
         mode: 'server',
         serverHost: '',
         serverPort: 3001,
       });
-      if (!result?.success) {
-        toast.error(t('Failed to save configuration'));
-      }
-      // The main process reloads the window automatically after saving.
-      // The App component will re-check getConfig and see mode='server'.
-    } catch {
-      toast.error(t('Failed to save configuration'));
+      // The main process then opens a new window, which shows the login page.
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('Failed to save configuration'));
     } finally {
       setSaving(false);
     }
@@ -74,17 +70,13 @@ export function DeviceSetupWizard() {
   const handleSelectServer = async (server: DiscoveredServer) => {
     setSaving(true);
     try {
-      const result = await api.device.saveConfig({
+      await api.device.saveConfig({
         mode: 'client',
         serverHost: server.ip,
         serverPort: server.port,
       });
-      if (!result?.success) {
-        toast.error(t('Failed to save configuration'));
-      }
-      // The main process closes and recreates the window with the correct preload.
-    } catch {
-      toast.error(t('Failed to save configuration'));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('Failed to save configuration'));
     } finally {
       setSaving(false);
     }
@@ -123,24 +115,16 @@ export function DeviceSetupWizard() {
     }
     setSaving(true);
     try {
-      const result = await api.device.saveConfig({
+      await api.device.saveConfig({
         mode: 'client',
         serverHost: manualHost,
         serverPort: manualPort,
       });
-      if (!result?.success) {
-        toast.error(t('Failed to save configuration'));
-      }
-      // The main process closes and recreates the window with the correct preload.
-    } catch {
-      toast.error(t('Failed to save configuration'));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('Failed to save configuration'));
     } finally {
       setSaving(false);
     }
-  };
-
-  const handleRestart = () => {
-    api.app.restart();
   };
 
   // ── Render steps ───────────────────────────────────────────────────────────
@@ -204,33 +188,6 @@ export function DeviceSetupWizard() {
             </div>
           )}
         </div>
-      </div>
-    );
-  }
-
-  // Step: Server done
-  if (step === 'server-done') {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background p-4">
-        <Card className="w-full max-w-md">
-          <CardHeader className="text-center">
-            <div className="mx-auto mb-2 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/10">
-              <CheckCircle2 className="h-8 w-8 text-emerald-500" />
-            </div>
-            <CardTitle className="text-xl">{t('All set!')}</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4 text-center">
-            <p className="text-sm text-muted-foreground">
-              {t('This device is now the main server. Other devices can find it automatically on the network.')}
-            </p>
-            <p className="text-sm text-muted-foreground">
-              {t('The app needs to restart to apply changes.')}
-            </p>
-            <Button onClick={handleRestart} className="w-full">
-              {t('Restart Now')}
-            </Button>
-          </CardContent>
-        </Card>
       </div>
     );
   }
@@ -318,104 +275,80 @@ export function DeviceSetupWizard() {
   }
 
   // Step: Manual IP entry fallback
-  if (step === 'client-manual') {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background p-4">
-        <Card className="w-full max-w-md">
-          <CardHeader>
-            <CardTitle>{t('Enter IP Address Manually')}</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-3 gap-3">
-              <div className="col-span-2 space-y-2">
-                <Label htmlFor="manual-host">{t('Server IP Address')}</Label>
-                <Input
-                  id="manual-host"
-                  placeholder="192.168.1.100"
-                  value={manualHost}
-                  onChange={(e) => {
-                    setManualHost(e.target.value);
-                    setTestResult(null);
-                  }}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="manual-port">{t('Port')}</Label>
-                <Input
-                  id="manual-port"
-                  type="number"
-                  value={manualPort}
-                  onChange={(e) => {
-                    setManualPort(Number(e.target.value) || 3001);
-                    setTestResult(null);
-                  }}
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleTestConnection}
-                disabled={testing || !manualHost}
-              >
-                {testing ? (
-                  <Loader2 className="me-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <RefreshCw className="me-2 h-4 w-4" />
-                )}
-                {t('Test Connection')}
-              </Button>
-
-              {testResult === 'success' && (
-                <span className="flex items-center gap-1 text-sm text-green-600">
-                  <CheckCircle2 className="h-4 w-4" />
-                  {t('Connected')}
-                </span>
-              )}
-              {testResult === 'fail' && (
-                <span className="flex items-center gap-1 text-sm text-destructive">
-                  <XCircle className="h-4 w-4" />
-                  {t('Connection failed')}
-                </span>
-              )}
-            </div>
-
-            <Separator />
-
-            <div className="flex gap-2">
-              <Button variant="outline" className="flex-1" onClick={() => setStep('client-scan')}>
-                {t('Back')}
-              </Button>
-              <Button className="flex-1" onClick={handleManualSave} disabled={saving || !manualHost}>
-                {saving && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
-                {t('Connect')}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  // Step: Restart
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4">
       <Card className="w-full max-w-md">
-        <CardHeader className="text-center">
-          <div className="mx-auto mb-2 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/10">
-            <CheckCircle2 className="h-8 w-8 text-emerald-500" />
-          </div>
-          <CardTitle className="text-xl">{t('Configuration saved')}</CardTitle>
+        <CardHeader>
+          <CardTitle>{t('Enter IP Address Manually')}</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4 text-center">
-          <p className="text-sm text-muted-foreground">
-            {t('The app needs to restart to apply changes.')}
-          </p>
-          <Button onClick={handleRestart} className="w-full">
-            {t('Restart Now')}
-          </Button>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-3 gap-3">
+            <div className="col-span-2 space-y-2">
+              <Label htmlFor="manual-host">{t('Server IP Address')}</Label>
+              <Input
+                id="manual-host"
+                placeholder="192.168.1.100"
+                value={manualHost}
+                onChange={(e) => {
+                  setManualHost(e.target.value);
+                  setTestResult(null);
+                }}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="manual-port">{t('Port')}</Label>
+              <Input
+                id="manual-port"
+                type="number"
+                value={manualPort}
+                onChange={(e) => {
+                  setManualPort(Number(e.target.value) || 3001);
+                  setTestResult(null);
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleTestConnection}
+              disabled={testing || !manualHost}
+            >
+              {testing ? (
+                <Loader2 className="me-2 h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="me-2 h-4 w-4" />
+              )}
+              {t('Test Connection')}
+            </Button>
+
+            {testResult === 'success' && (
+              <span className="flex items-center gap-1 text-sm text-green-600">
+                <CheckCircle2 className="h-4 w-4" />
+                {t('Connected')}
+              </span>
+            )}
+            {testResult === 'fail' && (
+              <span className="flex items-center gap-1 text-sm text-destructive">
+                <XCircle className="h-4 w-4" />
+                {t('Connection failed')}
+              </span>
+            )}
+          </div>
+
+          <Separator />
+
+          <div className="flex gap-2">
+            <Button variant="outline" className="flex-1" onClick={() => setStep('client-scan')}>
+              {t('Back')}
+            </Button>
+            <Button className="flex-1" onClick={handleManualSave} disabled={saving || !manualHost}>
+              {saving && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
+              {t('Connect')}
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </div>

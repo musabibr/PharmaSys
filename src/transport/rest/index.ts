@@ -1,9 +1,6 @@
-/**
- * Standalone REST server entry point.
- * Used when running without Electron (e.g., web/cloud deployment).
- * See platform/server/index.ts for the full standalone entry.
- */
+/** Starts the REST server, for the Electron app and for platform/server. */
 
+import { createServer, type Server } from 'http';
 import * as os from 'os';
 import { createApp } from './server';
 import type { ServiceContainer } from '../../core/services/index';
@@ -38,18 +35,22 @@ export function getLanIp(): string {
   return ips[0].address;
 }
 
+/** Rejects if the server can't listen, for example because another program has the port. */
 export function startRestServer(
   services: ServiceContainer,
   port: number = 3001,
   host: string = '127.0.0.1'
-): void {
-  const app = createApp(services);
-
-  app.listen(port, host, () => {
-    const lanIp = getLanIp();
-    console.log(`[REST] PharmaSys API running on http://${host}:${port}/api/v1`);
-    if (host === '0.0.0.0') {
-      console.log(`[REST] LAN clients can connect to http://${lanIp}:${port}/api/v1`);
-    }
+): Promise<Server> {
+  return new Promise((resolve, reject) => {
+    // Not app.listen(): Express calls its callback on errors too.
+    const server = createServer(createApp(services));
+    server.on('error', (err) => {
+      reject(err);
+      console.error('[REST] Server error:', err.message);
+    });
+    server.listen(port, host, () => {
+      console.log(`[REST] PharmaSys API running on http://${host}:${port}/api/v1`);
+      resolve(server);
+    });
   });
 }

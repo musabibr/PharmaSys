@@ -5,7 +5,7 @@ import type { Recovery } from '../../core/repositories/sql/database-file';
 import { backupTime } from '../../core/repositories/sql/backup.repository';
 
 export interface Message {
-  type: 'info' | 'warning';
+  type: 'info' | 'warning' | 'error';
   title: string;
   message: string;
   detail: string;
@@ -101,5 +101,35 @@ export function backupFailedMessage(error: string, language?: string | null): Me
       'Your work is not affected, but there is no new backup of it. Check that the disk is not full. If this appears again, ask for help before relying on this computer.',
       'لم يتأثر عملك، لكن لا توجد نسخة احتياطية جديدة منه. تأكد من أن القرص غير ممتلئ. إذا ظهرت هذه الرسالة مرة أخرى فاطلب المساعدة قبل الاعتماد على هذا الجهاز.')}`,
     buttons: [ok(say)],
+  };
+}
+
+/** This is the main device, but its server could not start. */
+export function notConnectedMessage(error: unknown, port: number, language?: string | null): Message {
+  const say = speak(language);
+  const reason = (error as NodeJS.ErrnoException | null)?.code === 'EADDRINUSE'
+    ? say(`Another program on this computer is using port ${port}.`, `يستخدم برنامج آخر على هذا الجهاز المنفذ ${port}.`)
+    : error instanceof Error ? error.message : String(error);
+  return {
+    type: 'warning',
+    title: say('Network', 'الشبكة'),
+    message: say('The other devices can\'t connect to this one.', 'لا يمكن للأجهزة الأخرى الاتصال بهذا الجهاز.'),
+    detail: `${reason}\n\n${say(
+      'You can work normally on this device. Restart the computer so that the others can connect again. If that does not help, close the other program first.',
+      'يمكنك العمل على هذا الجهاز بشكل طبيعي. أعد تشغيل الكمبيوتر حتى تتمكن الأجهزة الأخرى من الاتصال مرة أخرى. إذا لم يساعد ذلك فأغلق البرنامج الآخر أولًا.')}`,
+    buttons: [ok(say)],
+  };
+}
+
+export function startFailedMessage(error: unknown, language?: string | null): Message {
+  const say = speak(language);
+  return {
+    type: 'error',
+    title: 'PharmaSys',
+    message: say('PharmaSys could not start.', 'تعذّر تشغيل PharmaSys.'),
+    detail: `${error instanceof Error ? error.message : String(error)}\n\n${say(
+      'Your data is still there. Restart the computer and try again, and check that the disk is not full. If this message appears again, ask for help and do not reinstall the app.',
+      'بياناتك ما زالت موجودة. أعد تشغيل الكمبيوتر وحاول مرة أخرى، وتأكد من أن القرص غير ممتلئ. إذا ظهرت هذه الرسالة مرة أخرى فاطلب المساعدة ولا تعد تثبيت التطبيق.')}`,
+    buttons: [say('Close', 'إغلاق')],
   };
 }

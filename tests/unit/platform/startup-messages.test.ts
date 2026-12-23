@@ -1,4 +1,6 @@
-import { backupFailedMessage, correctionFailedMessage, correctionMessage, recoveryMessage } from '@platform/electron/startup-messages';
+import {
+  backupFailedMessage, correctionFailedMessage, correctionMessage, notConnectedMessage, recoveryMessage, startFailedMessage,
+} from '@platform/electron/startup-messages';
 import type { CorrectionRecord } from '@core/repositories/sql/migrations/past-records-correction';
 
 const record: CorrectionRecord = {
@@ -29,13 +31,26 @@ it('gives the time of the backup in use, and says what to do without one', () =>
   expect(recoveryMessage({ damaged, backup: null }, 'en').detail).toContain('restore it in Settings');
 });
 
+it('says why the other devices cannot connect', () => {
+  const taken = Object.assign(new Error('listen EADDRINUSE: address already in use'), { code: 'EADDRINUSE' });
+  expect(notConnectedMessage(taken, 3001, 'en').detail).toMatch(/^Another program on this computer is using port 3001\./);
+  expect(notConnectedMessage(new Error('no network'), 3001, 'en').detail).toMatch(/^no network\n/);
+});
+
+it('says that the app could not start, and why', () => {
+  const message = startFailedMessage(new Error('unable to open database file'), 'en');
+  expect(message.message).toBe('PharmaSys could not start.');
+  expect(message.detail).toMatch(/^unable to open database file\n/);
+});
+
 it('speaks Arabic when the app does', () => {
   const all = [
     correctionMessage(record, 'ar')!, correctionFailedMessage('disk full', 'ar'), backupFailedMessage('disk full', 'ar'),
+    notConnectedMessage({ code: 'EADDRINUSE' }, 3001, 'ar'), startFailedMessage('disk full', 'ar'),
     recoveryMessage({ damaged: 'x', backup: null }, 'ar'), recoveryMessage({ damaged: 'x', backup: 'pharmasys-backup-2026-12-23T07-15-33-123Z-auto.bak' }, 'ar'),
   ];
   for (const m of all) {
-    const words = [m.title, m.message, m.detail, ...m.buttons].join(' ').replace(/SDG|disk full|\/data\S*|23 Dec 2026| x$/g, '');
+    const words = [m.title, m.message, m.detail, ...m.buttons].join(' ').replace(/SDG|PharmaSys|disk full|\/data\S*|23 Dec 2026| x$/g, '');
     expect(words).not.toMatch(/[a-wyz]{2,}/i);
   }
 });

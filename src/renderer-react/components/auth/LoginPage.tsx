@@ -234,19 +234,15 @@ export function LoginPage() {
     }
     setDeviceSaving(true);
     try {
-      const result = await api.device.saveConfig({
+      await api.device.saveConfig({
         mode: deviceMode,
         serverHost: deviceHost,
         serverPort: devicePort,
       });
-      if (result?.success) {
-        toast.success(t('Device configuration saved. Restart the application to apply changes.'));
-        setShowDeviceSetup(false);
-      } else {
-        toast.error(t('Failed to save configuration'));
-      }
-    } catch {
-      toast.error(t('Failed to save configuration'));
+      toast.success(t('Device configuration saved.'));
+      setShowDeviceSetup(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('Failed to save configuration'));
     } finally {
       setDeviceSaving(false);
     }
@@ -1114,7 +1110,7 @@ export function LoginPage() {
             <DialogFooter>
               <Button onClick={handleDeviceSave} disabled={deviceSaving}>
                 {deviceSaving && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
-                {t('Save & Restart Required')}
+                {t('Save')}
               </Button>
             </DialogFooter>
           </div>

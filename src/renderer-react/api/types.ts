@@ -1309,7 +1309,8 @@ export interface PharmaSysApi {
 
   device: {
     getConfig(): Promise<DeviceConfig>;
-    saveConfig(config: Omit<DeviceConfig, 'lanIp'>): Promise<{ success: boolean; restartRequired: boolean }>;
+    /** Takes effect at once, in a new window. */
+    saveConfig(config: Pick<DeviceConfig, 'mode' | 'serverHost' | 'serverPort'>): Promise<{ success: true }>;
   };
 
   discovery: {
@@ -1333,6 +1334,8 @@ export type DeviceMode = 'standalone' | 'server' | 'client';
 
 export interface DeviceConfig {
   mode: DeviceMode;
+  /** False until someone has chosen the mode. */
+  chosen: boolean;
   serverHost: string;
   serverPort: number;
   lanIp: string;

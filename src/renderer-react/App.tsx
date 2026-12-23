@@ -31,7 +31,6 @@ import { SettingsPage } from '@/components/admin/SettingsPage';
 import { UsersPage } from '@/components/admin/UsersPage';
 import { DeviceSetupPage } from '@/components/admin/DeviceSetupPage';
 import PurchasesPage from '@/components/purchases/PurchasesPage';
-import type { DeviceMode } from '@/api/types';
 
 // Lazy-load report pages (Recharts is ~200KB — defer until user navigates to reports)
 const CashFlowPage = lazy(() => import('@/components/reports/CashFlowPage').then(m => ({ default: m.CashFlowPage })));
@@ -56,16 +55,16 @@ export function App() {
   const storedLanguage = useSettingsStore((s) => s.settings['language'] || 'en');
   const { loadCurrentShift } = useShiftStore();
 
-  // Device mode — show setup wizard on fresh install (standalone mode)
-  const [deviceMode, setDeviceMode] = useState<DeviceMode | null>(null);
+  // The first start asks what this device is for
+  const [deviceChosen, setDeviceChosen] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (window.api?.device?.getConfig) {
       window.api.device.getConfig()
-        .then((config) => setDeviceMode(config.mode))
-        .catch(() => setDeviceMode('standalone'));
+        .then((config) => setDeviceChosen(config.chosen || config.mode !== 'standalone'))
+        .catch(() => setDeviceChosen(false));
     } else {
-      setDeviceMode('standalone');
+      setDeviceChosen(false);
     }
   }, []);
 
@@ -149,7 +148,7 @@ export function App() {
   // Which screen: also wait for the settings after a login, so pages get the
   // real default_markup_percent and not the fallback.
   let screen: JSX.Element;
-  if (isLoading || deviceMode === null || (isAuthenticated && !settingsLoaded)) {
+  if (isLoading || deviceChosen === null || (isAuthenticated && !settingsLoaded)) {
     screen = (
       <div className="flex h-screen items-center justify-center">
         <div className="flex flex-col items-center gap-3">
@@ -158,8 +157,8 @@ export function App() {
         </div>
       </div>
     );
-  } else if (deviceMode === 'standalone') {
-    screen = <DeviceSetupWizard />; // fresh install
+  } else if (!deviceChosen) {
+    screen = <DeviceSetupWizard />;
   } else if (!isAuthenticated) {
     screen = <LoginPage />;
   } else {

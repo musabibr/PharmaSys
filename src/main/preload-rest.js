@@ -560,7 +560,9 @@ contextBridge.exposeInMainWorld('api', {
 
     saveConfig: async (config) => {
       const { ipcRenderer } = require('electron');
-      return ipcRenderer.invoke('device:saveConfig', config);
+      const result = await ipcRenderer.invoke('device:saveConfig', config);
+      if (!result.success) throw new Error(result.error);
+      return result;
     },
   },
 

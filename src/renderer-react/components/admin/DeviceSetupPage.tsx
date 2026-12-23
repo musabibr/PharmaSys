@@ -96,18 +96,14 @@ export function DeviceSetupPage() {
     }
     setSaving(true);
     try {
-      const result = await api.device.saveConfig({
+      await api.device.saveConfig({
         mode,
         serverHost,
         serverPort,
       });
-      if (result?.success) {
-        toast.success(t('Device configuration saved. Restart the application to apply changes.'));
-      } else {
-        toast.error(t('Failed to save configuration'));
-      }
-    } catch {
-      toast.error(t('Failed to save configuration'));
+      toast.success(t('Device configuration saved.'));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('Failed to save configuration'));
     } finally {
       setSaving(false);
     }
@@ -383,7 +379,7 @@ export function DeviceSetupPage() {
       <div className="flex justify-end">
         <Button onClick={handleSave} disabled={saving}>
           {saving && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
-          {t('Save & Restart Required')}
+          {t('Save')}
         </Button>
       </div>
     </div>

@@ -6,7 +6,7 @@
  *  - Initialise repositories + services (ServiceContainer)
  *  - Register all IPC handlers
  *  - Create and manage the BrowserWindow (React frontend)
- *  - Optionally start the embedded REST server
+ *  - Serve the shop's other computers while this one is the main device
  */
 
 import { app, BrowserWindow, ipcMain, dialog, screen, shell } from 'electron';
@@ -19,13 +19,18 @@ import { registerBackupDialogs } from './backup-dialogs';
 import { MigrationRepository }  from '../../core/repositories/sql/migration.repository';
 import { recoverDatabase, type Recovery } from '../../core/repositories/sql/database-file';
 import { markCorrectionSeen, unseenCorrection } from '../../core/repositories/sql/migrations/past-records-correction';
-import { backupFailedMessage, correctionFailedMessage, correctionMessage, recoveryMessage, type Message } from './startup-messages';
+import {
+  backupFailedMessage, correctionFailedMessage, correctionMessage, notConnectedMessage, recoveryMessage, startFailedMessage,
+  type Message,
+} from './startup-messages';
+import { LanServer }            from './lan-server';
+import { keepErrors }           from './error-log';
 import { createRepositories }   from '../../core/repositories/sql/index';
 import { ServiceContainer }     from '../../core/services/index';
 import { EventBus }             from '../../core/events/event-bus';
 import { registerAllHandlers, type WindowSession } from '../../transport/ipc/register';
 import { startRestServer, getLanIp, getAllLanIps } from '../../transport/rest/index';
-import { startDiscoveryResponder, discoverServers } from '../../transport/discovery';
+import { discoverServers }      from '../../transport/discovery';
 
 // License system
 import { decodeKey }                                        from '../../license/activation-key';
@@ -49,6 +54,7 @@ interface DeviceConfig {
 // developer tools and load the screens from a local port.
 const isDev      = !app.isPackaged;
 const useLegacy  = isDev && process.argv.includes('--legacy');
+if (!isDev) process.env.NODE_ENV = 'production'; // unexpected errors are logged, not shown with their internals
 
 // Resolves to project root whether running via tsx (src/platform/electron)
 // or compiled (dist-ts/platform/electron) — both are 3 levels deep.
@@ -62,52 +68,30 @@ const dataPath = isDev
 
 // ─── Device Config ───────────────────────────────────────────────────────────
 
+const configPath = path.join(dataPath, 'device-config.json');
+
+/** What was saved or entered, with a default for anything unusable. */
+function deviceConfigFrom(raw: Partial<DeviceConfig> | null): DeviceConfig {
+  const port = Number(raw?.serverPort);
+  return {
+    mode: raw?.mode === 'server' || raw?.mode === 'client' ? raw.mode : 'standalone',
+    serverHost: String(raw?.serverHost ?? '').trim(),
+    serverPort: Number.isInteger(port) && port > 0 && port < 65536 ? port : 3001,
+  };
+}
+
 function loadDeviceConfig(): DeviceConfig {
-  const configPath = path.join(dataPath, 'device-config.json');
   try {
-    if (fs.existsSync(configPath)) {
-      return JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-    }
-  } catch { /* fall through to default */ }
-  return { mode: 'standalone', serverHost: '', serverPort: 3001 };
+    return deviceConfigFrom(JSON.parse(fs.readFileSync(configPath, 'utf-8')));
+  } catch {
+    return deviceConfigFrom(null); // first start
+  }
 }
 
 function saveDeviceConfig(config: DeviceConfig): void {
   fs.mkdirSync(dataPath, { recursive: true });
-  const configPath = path.join(dataPath, 'device-config.json');
-  fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
-  console.log(`[DeviceConfig] Saved to ${configPath}: ${JSON.stringify(config)}`);
-  // Verify the write succeeded
-  if (!fs.existsSync(configPath)) {
-    console.error(`[DeviceConfig] CRITICAL: File not found after write! dataPath=${dataPath}`);
-  }
-}
-
-// ─── Firewall Auto-Rule (Windows) ───────────────────────────────────────────
-
-function ensureFirewallRules(tcpPort: number, udpPort: number): void {
-  // Run firewall checks asynchronously to avoid blocking the main thread
-  execFile('netsh', ['advfirewall', 'firewall', 'show', 'rule', 'name=PharmaSys Server'],
-    { timeout: 5000 }, (err, stdout) => {
-      if (!err && stdout.includes('PharmaSys Server')) return; // already exists
-      // Create rules
-      execFile('netsh', ['advfirewall', 'firewall', 'add', 'rule',
-        'name=PharmaSys Server', 'dir=in', 'action=allow', 'protocol=TCP', `localport=${tcpPort}`],
-        { timeout: 5000 }, (addErr) => {
-          if (addErr) {
-            console.warn('[Firewall] Could not create TCP rule (may need admin):', addErr.message);
-          }
-        });
-      execFile('netsh', ['advfirewall', 'firewall', 'add', 'rule',
-        'name=PharmaSys Discovery', 'dir=in', 'action=allow', 'protocol=UDP', `localport=${udpPort}`],
-        { timeout: 5000 }, (addErr) => {
-          if (addErr) {
-            console.warn('[Firewall] Could not create UDP rule (may need admin):', addErr.message);
-          } else {
-            console.log(`[Firewall] Inbound rules created for TCP:${tcpPort} UDP:${udpPort}`);
-          }
-        });
-    });
+  fs.writeFileSync(`${configPath}.tmp`, JSON.stringify(config, null, 2));
+  fs.renameSync(`${configPath}.tmp`, configPath);
 }
 
 const deviceConfig = loadDeviceConfig();
@@ -119,7 +103,7 @@ let deviceMode: DeviceMode =
   : deviceConfig.mode;
 
 let mainWindow:    BrowserWindow | null = null;
-let services:      ServiceContainer | null = null;
+let services:      ServiceContainer | null = null; // null on a client, which has no data of its own
 let isReconfiguringWindow = false; // Guard: prevent app.quit() during window recreation
 
 const session: WindowSession = { login: null };
@@ -128,6 +112,9 @@ let baseRepo: BaseRepository | null = null;
 let bus: EventBus | null = null;
 let pendingRecovery: Recovery | null = null;
 let correctionError: string | null = null;
+
+const lanServer = new LanServer();
+let lanError: unknown = null;
 
 // ─── Database Initialisation ─────────────────────────────────────────────────
 
@@ -193,56 +180,51 @@ function createWindow(): void {
 
   if (fs.existsSync(iconPath)) opts.icon = iconPath;
 
-  mainWindow = new BrowserWindow(opts);
+  const win = new BrowserWindow(opts);
+  mainWindow = win;
 
   // Choose renderer: React (default) or legacy vanilla JS (--legacy flag)
   const reactDist = path.join(projectRoot, 'dist-renderer/index.html');
   const legacyHtml = path.join(projectRoot, 'src/renderer/index.html');
+  const builtPage = fs.existsSync(reactDist) ? reactDist : legacyHtml;
 
   if (useLegacy) {
-    mainWindow.loadFile(legacyHtml);
+    win.loadFile(legacyHtml);
   } else if (isDev) {
     // In dev mode, wait for Vite dev server then load it
     const viteUrl = 'http://localhost:5173';
     const tryLoadVite = (retries: number): void => {
-      mainWindow!.loadURL(viteUrl).catch(() => {
+      if (win.isDestroyed()) return;
+      win.loadURL(viteUrl).catch(() => {
         if (retries > 0) {
           setTimeout(() => tryLoadVite(retries - 1), 1000);
-        } else {
+        } else if (!win.isDestroyed()) {
           console.warn('[Window] Vite dev server not available, using built files');
-          if (fs.existsSync(reactDist)) {
-            mainWindow!.loadFile(reactDist);
-          } else {
-            mainWindow!.loadFile(legacyHtml);
-          }
+          win.loadFile(builtPage);
         }
       });
     };
     tryLoadVite(10); // retry for up to ~10 seconds
   } else {
-    if (fs.existsSync(reactDist)) {
-      mainWindow.loadFile(reactDist);
-    } else {
-      // Fallback to legacy if React build not found
-      mainWindow.loadFile(legacyHtml);
-    }
+    win.loadFile(builtPage);
   }
 
-  mainWindow.once('ready-to-show', () => {
-    mainWindow!.show();
+  win.once('ready-to-show', () => {
+    win.show();
     // DevTools: use Ctrl+Shift+I manually if needed
-    if (!isDev) mainWindow!.maximize();
+    if (!isDev) win.maximize();
     // Explicitly focus the web contents after showing. On Electron/Windows the freshly
     // shown window sometimes does not route keyboard input to inputs (the "frozen login
     // field, fixed by minimize/maximize" bug) until webContents is focused.
-    mainWindow!.focus();
-    mainWindow!.webContents.focus();
+    win.focus();
+    win.webContents.focus();
   });
   // Re-assert web-contents focus when the window regains focus or is restored — otherwise
   // input fields can stay unresponsive after alt-tab / minimize-restore on Windows.
-  mainWindow.on('focus', () => mainWindow?.webContents.focus());
-  mainWindow.on('restore', () => mainWindow?.webContents.focus());
-  mainWindow.on('closed', () => {
+  win.on('focus', () => win.webContents.focus());
+  win.on('restore', () => win.webContents.focus());
+  win.on('closed', () => {
+    if (mainWindow !== win) return; // already replaced by another
     mainWindow = null;
     session.login = null;
   });
@@ -324,15 +306,6 @@ function registerPdfParseHandler(): void {
   });
 }
 
-// ─── Register All Handlers (called after license validation) ─────────────────
-
-function registerAllAppHandlers(): void {
-  if (!services) return;
-  const router = registerAllHandlers(ipcMain, services, session);
-  registerBackupDialogs(router, services, dataPath);
-  registerPdfParseHandler();
-}
-
 // ─── License Gate ────────────────────────────────────────────────────────────
 
 function checkLicense(): { valid: boolean; reason?: string; daysRemaining?: number } {
@@ -390,17 +363,11 @@ function showActivationScreen(reason?: string): void {
     // Guard: prevent app.quit() while transitioning windows
     isReconfiguringWindow = true;
     setTimeout(async () => {
-      try {
-        ipcMain.removeHandler('license:activate');
-        ipcMain.removeHandler('license:getStatus');
-        await bootMainApp();
-        win.close();
-      } catch (err) {
-        console.error('[License] Failed to boot after activation:', err);
-        win.close();
-      } finally {
-        isReconfiguringWindow = false;
-      }
+      ipcMain.removeHandler('license:activate');
+      ipcMain.removeHandler('license:getStatus');
+      await startApp().catch(stopWithMessage);
+      win.close();
+      isReconfiguringWindow = false;
     }, 1500);
 
     return { success: true };
@@ -416,23 +383,17 @@ function showActivationScreen(reason?: string): void {
   });
 }
 
-async function bootMainApp(): Promise<void> {
-  // ── Client mode — no local database ─────────────────────────────────
-  if (deviceMode === 'client') {
-    console.log(`[Startup] Client mode → connecting to http://${deviceConfig.serverHost}:${deviceConfig.serverPort}`);
-    createWindow();
-    return;
-  }
-
-  // ── Standalone / Server mode — local database ───────────────────────
-  services = await initDatabase();
+/** Open the data on this computer and start everything that works on it. */
+async function startServices(): Promise<void> {
+  if (services) return;
+  const svc = await initDatabase();
 
   // ── Auto-generate recurring expenses ───────────────────────────────
   let startupGeneratedCount = 0;
-  const generationMode = await services.settings.get('recurring_generation_mode') ?? 'startup';
+  const generationMode = await svc.settings.get('recurring_generation_mode') ?? 'startup';
   if (generationMode !== 'manual') {
     try {
-      startupGeneratedCount = await services.recurringExpense.generateForMissedDays(1);
+      startupGeneratedCount = await svc.recurringExpense.generateForMissedDays(1);
       if (startupGeneratedCount > 0) console.log(`[Startup] Auto-generated ${startupGeneratedCount} recurring expense(s)`);
     } catch (err) {
       console.warn('[Startup] Failed to auto-generate recurring expenses:', (err as Error).message);
@@ -447,35 +408,24 @@ async function bootMainApp(): Promise<void> {
     });
   }
 
-  // ── Register IPC/REST handlers ─────────────────────────────────────
-  registerAllAppHandlers();
-
-  // ── REST server ────────────────────────────────────────────────────
-  if (deviceMode === 'server' || isDev || process.argv.includes('--rest')) {
-    const port = Number(process.env.REST_PORT ?? deviceConfig.serverPort);
-    const host = deviceMode === 'server' ? '0.0.0.0' : '127.0.0.1';
-    if (deviceMode === 'server') ensureFirewallRules(port, 41234);
-    startRestServer(services, port, host);
-    if (deviceMode === 'server') {
-      startDiscoveryResponder(port, 'PharmaSys Server');
-      console.log(`[Startup] Server mode — LAN IP: ${getLanIp()}`);
-    }
-  }
+  const router = registerAllHandlers(ipcMain, svc, session);
+  registerBackupDialogs(router, svc, dataPath);
+  registerPdfParseHandler();
 
   // ── Auto-backup timer ──────────────────────────────────────────────
   let autoBackupTimer: ReturnType<typeof setTimeout> | null = null;
   let backupWarningShown = false;
   async function scheduleAutoBackup(failed = false): Promise<void> {
     if (autoBackupTimer) clearTimeout(autoBackupTimer);
-    const saved = parseFloat(await services!.settings.get('auto_backup_hours') ?? '');
+    const saved = parseFloat(await svc.settings.get('auto_backup_hours') ?? '');
     const hours = Number.isNaN(saved) ? 1 : saved;
     if (hours <= 0) return; // 0 turns automatic backups off
     const interval = hours * 3_600_000;
-    const wait = failed ? interval : await services!.backup.untilNextAutomatic(hours);
+    const wait = failed ? interval : await svc.backup.untilNextAutomatic(hours);
     autoBackupTimer = setTimeout(async () => {
       let error: unknown = null;
       try {
-        const entry = await services!.backup.createAutomatic();
+        const entry = await svc.backup.createAutomatic();
         console.log(`[AutoBackup] Created: ${entry.filename}`);
       } catch (err) {
         error = err;
@@ -484,7 +434,7 @@ async function bootMainApp(): Promise<void> {
       void scheduleAutoBackup(error !== null);
       if (error !== null && !backupWarningShown) {
         backupWarningShown = true;
-        await showMessage(backupFailedMessage(error instanceof Error ? error.message : String(error), await services!.settings.get('language')));
+        await showMessage(backupFailedMessage(error instanceof Error ? error.message : String(error), await svc.settings.get('language')));
       }
     }, Math.min(Math.max(wait, 60_000), 2 ** 31 - 1)); // not while the app is starting, and no more than a timer can count
   }
@@ -494,16 +444,16 @@ async function bootMainApp(): Promise<void> {
   let recurringExpenseTimer: ReturnType<typeof setTimeout> | null = null;
   async function startRecurringExpenseTimer() {
     if (recurringExpenseTimer) { clearTimeout(recurringExpenseTimer); recurringExpenseTimer = null; }
-    const mode = await services!.settings.get('recurring_generation_mode') ?? 'startup';
+    const mode = await svc.settings.get('recurring_generation_mode') ?? 'startup';
     if (mode !== 'scheduled') return;
-    const hour = parseInt(await services!.settings.get('recurring_generation_hour') ?? '0', 10);
+    const hour = parseInt(await svc.settings.get('recurring_generation_hour') ?? '0', 10);
     const now = new Date();
     const target = new Date(now);
     target.setHours(hour, 0, 0, 0);
     if (target <= now) target.setDate(target.getDate() + 1);
     recurringExpenseTimer = setTimeout(async () => {
       try {
-        const count = await services!.recurringExpense.generateForMissedDays(1);
+        const count = await svc.recurringExpense.generateForMissedDays(1);
         if (count > 0 && mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('startup:recurringGenerated', { count });
         }
@@ -520,10 +470,43 @@ async function bootMainApp(): Promise<void> {
     if (newValues?.key === 'auto_backup_hours') void scheduleAutoBackup();
     if (String(newValues?.key).startsWith('recurring_generation_')) void startRecurringExpenseTimer();
   });
+  services = svc;
+}
 
+/** Serve the shop's other computers if this is the main device, and nobody otherwise. */
+async function updateLanServer(): Promise<void> {
+  lanError = null;
+  const local = isDev || process.argv.includes('--rest');
+  const host = deviceMode === 'server' ? '0.0.0.0' : deviceMode === 'standalone' && local ? '127.0.0.1' : null;
+  if (!host) return lanServer.stop();
+  try {
+    await lanServer.start(services!, lanPort(), host);
+  } catch (err) {
+    if (deviceMode === 'server') lanError = err; // the user is told once the window is open
+  }
+}
+
+function lanPort(): number {
+  return Number(process.env.REST_PORT ?? deviceConfig.serverPort);
+}
+
+function openMainWindow(): void {
   createWindow();
-
   setTimeout(() => { void showStartupMessages(); }, 1500); // brief delay so the main window has time to render first
+}
+
+/** The app itself, once it is activated. */
+async function startApp(): Promise<void> {
+  if (deviceMode !== 'client') await startServices();
+  await updateLanServer();
+  openMainWindow();
+}
+
+/** Without this the app would only disappear again. */
+async function stopWithMessage(err: unknown): Promise<void> {
+  console.error('[Startup] Fatal error:', err);
+  await dialog.showMessageBox(startFailedMessage(err, app.getLocale().slice(0, 2)));
+  app.exit(1);
 }
 
 /** Show a message box and wait until it is closed. Returns the button that was pressed. */
@@ -541,6 +524,9 @@ async function showMessage(message: Message): Promise<number> {
 async function showStartupMessages(): Promise<void> {
   if (!services || !baseRepo) return;
   const language = await services.settings.get('language');
+  if (lanError) await showMessage(notConnectedMessage(lanError, lanPort(), language));
+  lanError = null;
+
   if (pendingRecovery) await showMessage(recoveryMessage(pendingRecovery, language));
   pendingRecovery = null;
 
@@ -592,8 +578,11 @@ app.on('web-contents-created', (_event, contents) => {
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
 });
 
+process.on('unhandledRejection', (err) => console.error('[Unhandled]', err));
+
 app.whenReady().then(async () => {
   try {
+    if (!isDev) keepErrors(path.join(dataPath, 'errors.log'));
     console.log(`[Startup] Device mode: ${deviceMode}`);
 
     // Set license + machine ID paths before any license operations
@@ -603,46 +592,41 @@ app.whenReady().then(async () => {
     // ── IPC handler for device config (available in all modes) ───────────
     ipcMain.handle('device:getConfig', () => ({
       mode: deviceMode,
+      chosen: fs.existsSync(configPath), // or this is the first start
       serverHost: deviceConfig.serverHost,
       serverPort: deviceConfig.serverPort,
       lanIp: getLanIp(),
       allLanIps: getAllLanIps(),
     }));
 
-    ipcMain.handle('device:saveConfig', async (_event, config: DeviceConfig) => {
-      saveDeviceConfig(config);
-      const oldMode = deviceMode;
-      deviceMode = config.mode;
-      // Update the live config so createWindow() uses the new values
-      deviceConfig.mode = config.mode;
-      deviceConfig.serverHost = config.serverHost;
-      deviceConfig.serverPort = config.serverPort;
-
-      // Standalone → server: start REST + discovery in-place
-      if (oldMode === 'standalone' && config.mode === 'server' && services) {
-        try {
-          const port = 3001;
-          ensureFirewallRules(port, 41234);
-          startRestServer(services, port, '0.0.0.0');
-          startDiscoveryResponder(port, 'PharmaSys Server');
-          console.log(`[Device] Switched to server mode — LAN IP: ${getLanIp()}`);
-        } catch (err) {
-          console.warn('[Device] Failed to start server services:', (err as Error).message);
-        }
+    ipcMain.handle('device:saveConfig', async (_event, wanted: DeviceConfig) => {
+      const next = deviceConfigFrom(wanted);
+      if (next.mode === 'client' && !next.serverHost) {
+        return { success: false, error: 'Server IP address is required for client mode' };
       }
-
-      // Close the current window and open a new one with the correct preload.
-      // Client mode needs preload-rest.js; server mode needs preload.js.
-      // Reloading alone isn't enough because the preload is set at window creation.
-      // Guard: prevent window-all-closed from calling app.quit() between destroy and create.
-      isReconfiguringWindow = true;
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.destroy();
-        mainWindow = null;
+      if (next.mode === deviceMode && next.serverHost === deviceConfig.serverHost && next.serverPort === deviceConfig.serverPort) {
+        return { success: true };
       }
-      createWindow();
-      isReconfiguringWindow = false;
+      try {
+        if (next.mode !== 'client') await startServices(); // first, because it can fail
+        saveDeviceConfig(next);
+      } catch (err) {
+        console.error('[Device] Could not change the device mode:', err);
+        return { success: false, error: (err as Error).message };
+      }
+      Object.assign(deviceConfig, next);
+      deviceMode = next.mode;
+      await updateLanServer();
 
+      // A window keeps the bridge it was opened with: to this computer's data or
+      // to the server. So open another, once this one has its answer.
+      setTimeout(() => {
+        isReconfiguringWindow = true;
+        mainWindow?.destroy();
+        session.login = null;
+        openMainWindow();
+        isReconfiguringWindow = false;
+      }, 100);
       return { success: true };
     });
 
@@ -684,14 +668,13 @@ app.whenReady().then(async () => {
 
     if (licenseCheck.valid) {
       console.log(`[License] Valid${licenseCheck.daysRemaining === -1 ? ' (forever)' : ` (${licenseCheck.daysRemaining} days remaining)`}`);
-      await bootMainApp();
+      await startApp();
     } else {
       console.log(`[License] ${licenseCheck.reason}`);
       showActivationScreen(licenseCheck.reason);
     }
   } catch (err) {
-    console.error('[Startup] Fatal error:', err);
-    app.quit();
+    await stopWithMessage(err);
   }
 });
 
