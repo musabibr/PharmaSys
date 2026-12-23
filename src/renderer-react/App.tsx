@@ -207,7 +207,7 @@ function Pages() {
           </ProtectedRoute>
         } />
         <Route path="/inventory/quick-entry" element={
-          <ProtectedRoute permission="inventory.products.manage">
+          <ProtectedRoute permission="inventory.products.bulk_import">
             <QuickStockEntryPage />
           </ProtectedRoute>
         } />

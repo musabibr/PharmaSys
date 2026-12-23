@@ -1148,7 +1148,7 @@
   "View product list and details": "عرض قائمة المنتجات وتفاصيلها",
   "Create and update products": "إنشاء وتعديل المنتجات",
   "Delete products from the system": "حذف المنتجات من النظام",
-  "Import products via CSV": "استيراد المنتجات عبر CSV",
+  "Import products from a file, quick stock entry": "استيراد المنتجات من ملف والإدخال السريع للمخزون",
   "View batch list, expiring, expired": "عرض قائمة الدفعات والمنتهية والقريبة من الانتهاء",
   "Create and update batches": "إنشاء وتعديل الدفعات",
   "Report batch damage": "الإبلاغ عن تلف الدفعات",

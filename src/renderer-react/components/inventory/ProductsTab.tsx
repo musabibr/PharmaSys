@@ -469,6 +469,9 @@ export function ProductsTab() {
   const { t } = useTranslation();
   const canManage = usePermission('inventory.products.manage');
   const canDelete = usePermission('inventory.products.delete');
+  const canImport = usePermission('inventory.products.bulk_import');
+  const canPrice = usePermission('inventory.batches.manage');
+  const canAddCategories = usePermission('inventory.categories.manage');
 
   // ── State ────────────────────────────────────────────────────────────────
   const [query, setQuery] = useState('');
@@ -619,44 +622,56 @@ export function ProductsTab() {
           )}
         </div>
 
-        {canManage && (
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {canImport && (
             <Button size="sm" variant="default" onClick={() => navigate('/inventory/quick-entry')}>
               <PackagePlus className="me-1.5 h-4 w-4" />
               {t('Quick Stock Entry')}
             </Button>
+          )}
+          {canPrice && (
             <Button size="sm" variant="outline" onClick={() => navigate('/inventory/price-update')}>
               <TrendingUp className="me-1.5 h-4 w-4" />
               {t('Bulk Price Update')}
             </Button>
+          )}
+          {canAddCategories && (
             <Button size="sm" variant="outline" onClick={() => setCategoryDialogOpen(true)}>
               <FolderPlus className="me-1.5 h-4 w-4" />
               {t('Add Category')}
             </Button>
+          )}
+          {canManage && (
             <Button size="sm" variant="outline" onClick={() => setExportOpen(true)}>
               <Download className="me-1.5 h-4 w-4" />
               {t('Export Excel')}
             </Button>
-            <Button size="sm" variant="outline" onClick={() => setSmartImportOpen(true)}>
-              <Upload className="me-1.5 h-4 w-4" />
-              {t('Smart Import')}
-            </Button>
-            <Button data-tour="inv-bulk-import" size="sm" variant="outline" onClick={() => setBulkImportOpen(true)}>
-              <Upload className="me-1.5 h-4 w-4" />
-              {t('Bulk Import')}
-            </Button>
-            {canDelete && (
-              <Button size="sm" variant="destructive" onClick={() => setBulkDeleteOpen(true)}>
-                <Trash2 className="me-1.5 h-4 w-4" />
-                {t('Bulk Delete')}
+          )}
+          {canImport && (
+            <>
+              <Button size="sm" variant="outline" onClick={() => setSmartImportOpen(true)}>
+                <Upload className="me-1.5 h-4 w-4" />
+                {t('Smart Import')}
               </Button>
-            )}
+              <Button data-tour="inv-bulk-import" size="sm" variant="outline" onClick={() => setBulkImportOpen(true)}>
+                <Upload className="me-1.5 h-4 w-4" />
+                {t('Bulk Import')}
+              </Button>
+            </>
+          )}
+          {canDelete && (
+            <Button size="sm" variant="destructive" onClick={() => setBulkDeleteOpen(true)}>
+              <Trash2 className="me-1.5 h-4 w-4" />
+              {t('Bulk Delete')}
+            </Button>
+          )}
+          {canManage && (
             <Button data-tour="inv-add-product" size="sm" onClick={handleAddProduct}>
               <Plus className="me-1.5 h-4 w-4" />
               {t('Add Product')}
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* ── Search & Filter ─────────────────────────────────────────────── */}

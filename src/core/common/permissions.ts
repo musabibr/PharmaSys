@@ -93,7 +93,7 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
       { key: 'inventory.products.view',        label: 'View Products',           description: 'View product list and details' },
       { key: 'inventory.products.manage',      label: 'Manage Products',         description: 'Create and update products' },
       { key: 'inventory.products.delete',     label: 'Delete Products',         description: 'Delete products from the system' },
-      { key: 'inventory.products.bulk_import', label: 'Bulk Import',             description: 'Import products via CSV' },
+      { key: 'inventory.products.bulk_import', label: 'Bulk Import',             description: 'Import products from a file, quick stock entry' },
       { key: 'inventory.batches.view',         label: 'View Batches',            description: 'View batch list, expiring, expired' },
       { key: 'inventory.batches.manage',       label: 'Manage Batches',          description: 'Create and update batches' },
       { key: 'inventory.batches.damage',       label: 'Report Damage',           description: 'Report batch damage' },
