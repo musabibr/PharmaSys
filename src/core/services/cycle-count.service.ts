@@ -3,7 +3,7 @@ import type { BatchRepository } from '../repositories/sql/batch.repository';
 import type { EventBus } from '../events/event-bus';
 import type { Batch, BatchStatus, CycleCount, CycleCountItem } from '../types/models';
 import { NotFoundError, BusinessRuleError } from '../types/errors';
-import { todayLocalISO } from '../common/expiry';
+import { isExpired } from '../common/expiry';
 import { Validate } from '../common/validation';
 
 export class CycleCountService {
@@ -175,8 +175,7 @@ export class CycleCountService {
           'Add a batch for it, then count it again.'
         );
       }
-      const expired = target.expiry_date < todayLocalISO();
-      await change(target, -delta, target.status === 'sold_out' ? (expired ? 'quarantine' : 'active') : target.status);
+      await change(target, -delta, target.status === 'sold_out' ? (isExpired(target.expiry_date) ? 'quarantine' : 'active') : target.status);
     }
   }
 

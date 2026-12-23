@@ -3,7 +3,7 @@ import { containsText } from './search';
 import type { IProductRepository } from '../../types/repositories';
 import type { Product, ProductFilters, PaginatedResult, CreateProductInput, UpdateProductInput, BulkCreateProductInput } from '../../types/models';
 import { Money } from '../../common/money';
-import { batchExpiry, todayLocalISO } from '../../common/expiry';
+import { batchExpiry, isExpired } from '../../common/expiry';
 import { PAGINATION } from '../../common/constants';
 import { TODAY_SQL } from '../../common/expiry';
 
@@ -343,7 +343,7 @@ export class ProductRepository implements IProductRepository {
             const sellChild = item.selling_price_child && item.selling_price_child > 0
               ? Money.round(item.selling_price_child)
               : Money.divideToChild(sellParent, cf);
-            const status = expiry <= todayLocalISO() ? 'quarantine' : 'active';
+            const status = isExpired(expiry) ? 'quarantine' : 'active';
 
             const batchResult = await this.base.run(
               `INSERT INTO batches (product_id, batch_number, expiry_date, quantity_base,

@@ -18,7 +18,7 @@ import type { IFIFOBatch } from '../types/repositories';
 import { Validate }        from '../common/validation';
 import { Money }           from '../common/money';
 import { allocateRefund, lineAmounts, splitAmount } from '../common/sale-math';
-import { todayLocalISO }   from '../common/expiry';
+import { isExpired, todayLocalISO } from '../common/expiry';
 import { NotFoundError, ValidationError, ConflictError, BusinessRuleError, InternalError } from '../types/errors';
 
 interface DeductedLine {
@@ -313,7 +313,7 @@ export class TransactionService {
     // Quarantined batches stay quarantined, and expired stock doesn't go back
     // on sale.
     const status: BatchStatus =
-      batch.status === 'quarantine' || this._isBatchExpired(batch.expiry_date) ? 'quarantine' : 'active';
+      batch.status === 'quarantine' || isExpired(batch.expiry_date) ? 'quarantine' : 'active';
     const newQty = batch.quantity_base + quantityBase;
     const ok = await this.batchRepo.updateQuantityOptimistic(batch.id, newQty, status, batch.version);
     if (!ok) throw new ConflictError('Batch modified concurrently during return. Please retry.');
@@ -497,7 +497,7 @@ export class TransactionService {
           if (restoreQty <= 0) continue; // Fully returned — nothing to restore
           newQty    = batch.quantity_base + restoreQty;
           // Don't restore expired batches to active — quarantine instead
-          if (this._isBatchExpired(batch.expiry_date)) {
+          if (isExpired(batch.expiry_date)) {
             newStatus = 'quarantine';
           } else if (batch.status === 'sold_out') {
             newStatus = 'active';
@@ -692,7 +692,7 @@ export class TransactionService {
             if (b.status !== 'active') {
               throw new ValidationError(`Batch ${item.batch_id} is not available for sale (status: ${b.status})`, 'batch_id');
             }
-            if (this._isBatchExpired(b.expiry_date)) {
+            if (isExpired(b.expiry_date)) {
               throw new ValidationError(`Batch ${item.batch_id} is expired`, 'batch_id');
             }
             return [b];
@@ -702,7 +702,7 @@ export class TransactionService {
       if (batches.length === 0) {
         // Check if stock exists but is expired/quarantined to give a better error message
         const allBatches = await this.batchRepo.getByProduct(item.product_id);
-        const hasExpired = allBatches.some(b => b.status === 'active' && b.quantity_base > 0 && b.expiry_date <= todayLocalISO());
+        const hasExpired = allBatches.some(b => b.status === 'active' && b.quantity_base > 0 && isExpired(b.expiry_date));
         const hasQuarantined = allBatches.some(b => b.status === 'quarantine' && b.quantity_base > 0);
         const reason = hasExpired ? ' (all batches are expired)'
           : hasQuarantined ? ' (stock is quarantined)'
@@ -903,11 +903,5 @@ export class TransactionService {
     });
 
     return (await this.repo.getById(txnId))!;
-  }
-
-  /** Check if a batch has passed its expiry date. */
-  private _isBatchExpired(expiryDate: string | null | undefined): boolean {
-    if (!expiryDate) return false;
-    return expiryDate < todayLocalISO();
   }
 }

@@ -57,16 +57,14 @@ import {
 import { printHtml } from '@/lib/print';
 import { BatchForm } from './BatchForm';
 import { DamageReportForm } from './DamageReportForm';
+import { daysBetweenISO, todayLocalISO } from '../../../core/common/dates';
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
 function getExpiryDaysRemaining(expiryDate: string): number {
-  const expiry = new Date(expiryDate + 'T00:00:00');
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Math.floor((expiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  return daysBetweenISO(todayLocalISO(), expiryDate);
 }
 
 function getExpiryBadge(

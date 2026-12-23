@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { QtyInput } from '@/components/ui/qty-input';
+import { isExpired } from '../../../core/common/expiry';
 
 interface QuickRow {
   _key: string;
@@ -53,12 +54,6 @@ function generateBatchNumber(): string {
   const day = String(d.getDate()).padStart(2, '0');
   _batchSeq = (_batchSeq % 999) + 1;
   return `BN-${y}${m}${day}-${String(_batchSeq).padStart(3, '0')}`;
-}
-
-function todayStr(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 export function QuickStockEntryPage() {
@@ -192,7 +187,7 @@ export function QuickStockEntryPage() {
     if (r.isNew && r.cf > 1 && !r.childUnit.trim()) return t('Small unit is required when conversion factor > 1');
     if (r.qtyBase > 0) {
       if (!r.expiry) return t('Expiry date is required for stock');
-      if (r.expiry <= todayStr()) return t('Expiry date must be in the future');
+      if (isExpired(r.expiry)) return t('Expiry date is in the past');
       if (r.cost <= 0) return t('Cost is required for stock');
     }
     return null;

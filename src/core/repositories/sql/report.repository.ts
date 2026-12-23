@@ -582,12 +582,12 @@ export class ReportRepository implements IReportRepository {
       expiring AS (
         SELECT COUNT(*) as expiring_count FROM batches b JOIN products p ON b.product_id = p.id
         WHERE b.quantity_base > 0 AND b.status IN ('active', 'quarantine')
-          AND b.expiry_date <= ? AND b.expiry_date > ? AND p.is_active = 1
+          AND b.expiry_date <= ? AND b.expiry_date >= ? AND p.is_active = 1
       ),
       expired AS (
         SELECT COUNT(*) as expired_count FROM batches b JOIN products p ON b.product_id = p.id
         WHERE b.quantity_base > 0 AND b.status IN ('active', 'quarantine')
-          AND b.expiry_date <= ? AND p.is_active = 1
+          AND b.expiry_date < ? AND p.is_active = 1
       ),
       open_shifts AS (
         SELECT COUNT(*) as open_shifts FROM shifts WHERE status = 'open'

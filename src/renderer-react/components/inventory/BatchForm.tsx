@@ -32,6 +32,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Package, Loader2 } from 'lucide-react';
+import { isExpired } from '../../../core/common/expiry';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -226,14 +227,9 @@ export function BatchForm({
   // ---- Validation ----
   function validate(): string | null {
     // Expiry is optional (products can be flagged as non-expiring). If provided
-    // on a new batch it must be in the future.
+    // on a new batch it must not have passed.
     if (!isEditMode) {
-      if (expiryDate) {
-        const now = new Date();
-        const pad = (n: number) => String(n).padStart(2, '0');
-        const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-        if (expiryDate <= today) return t('Expiry date must be in the future');
-      }
+      if (isExpired(expiryDate)) return t('Expiry date is in the past');
       if (quantity < 1) return t('Quantity must be at least 1');
     }
     if (costPerParent <= 0) return t('Cost per base unit is required');

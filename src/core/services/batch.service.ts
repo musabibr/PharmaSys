@@ -12,7 +12,7 @@ import { diffValues }             from '../common/audit-diff';
 import { NotFoundError, ValidationError, ConflictError, BusinessRuleError } from '../types/errors';
 import { translateSqlError }     from '../common/sql-errors';
 import { Money }                  from '../common/money';
-import { batchExpiry, todayLocalISO } from '../common/expiry';
+import { batchExpiry, isExpired } from '../common/expiry';
 
 export class BatchService {
   constructor(
@@ -70,7 +70,7 @@ export class BatchService {
     // B7: a batch entered with an already-expired date (recording short-dated
     // stock you already own) must start in quarantine, never active/sellable
     // — the repo's INSERT used to hardcode status='active' unconditionally.
-    const status = expiryDate <= todayLocalISO() ? 'quarantine' : 'active';
+    const status = isExpired(expiryDate) ? 'quarantine' : 'active';
 
     let result;
     try {

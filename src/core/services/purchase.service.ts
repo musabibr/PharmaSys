@@ -17,7 +17,7 @@ import type {
 } from '../types/models';
 import { Validate } from '../common/validation';
 import { Money } from '../common/money';
-import { batchExpiry, isNoExpiry, todayLocalISO } from '../common/expiry';
+import { batchExpiry, isExpired, isNoExpiry, todayLocalISO } from '../common/expiry';
 import { NotFoundError, ValidationError, BusinessRuleError, InternalError } from '../types/errors';
 import { diffValues } from '../common/audit-diff';
 import { addDaysISO } from '../common/dates';
@@ -1208,7 +1208,7 @@ export class PurchaseService {
     // silently active/sellable batch — the INSERT used to omit the status
     // column entirely, which defaults to 'active' at the schema level
     // regardless of expiry. Matches BatchService.create's manual-entry path.
-    const status = expiryDate <= todayLocalISO() ? 'quarantine' : 'active';
+    const status = isExpired(expiryDate) ? 'quarantine' : 'active';
 
     const result = await this.base.run(
       `INSERT INTO batches (product_id, batch_number, expiry_date, quantity_base,

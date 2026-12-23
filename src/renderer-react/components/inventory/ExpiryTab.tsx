@@ -36,6 +36,7 @@ import { Button } from '@/components/ui/button';
 import { usePermission } from '@/hooks/usePermission';
 import { printHtml } from '@/lib/print';
 import { DataPagination } from '@/components/ui/data-pagination';
+import { daysBetweenISO, todayLocalISO } from '../../../core/common/dates';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -47,15 +48,12 @@ type UrgencyBucket = 'expired' | '1-30' | '31-60' | '61-90';
 
 /** Calculate days until expiry (negative = expired). */
 function daysUntilExpiry(expiryDate: string): number {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const expiry = new Date(expiryDate + 'T00:00:00');
-  return Math.floor((expiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  return daysBetweenISO(todayLocalISO(), expiryDate);
 }
 
 /** Classify a batch into an urgency bucket (or null if > 90 days). */
 function getUrgencyBucket(daysLeft: number): UrgencyBucket | null {
-  if (daysLeft <= 0) return 'expired';
+  if (daysLeft < 0) return 'expired';
   if (daysLeft <= 30) return '1-30';
   if (daysLeft <= 60) return '31-60';
   if (daysLeft <= 90) return '61-90';

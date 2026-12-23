@@ -4,7 +4,7 @@
  */
 import { createTestContext, type TestContext } from '../helpers/test-db';
 import { ADMIN, createTill } from '../helpers/till';
-import { toLocalISODate } from '@core/common/dates';
+import { addDaysISO, todayLocalISO, toLocalISODate } from '@core/common/dates';
 import type { Batch } from '@core/types/models';
 
 let ctx: TestContext;
@@ -100,5 +100,45 @@ describe('editing a batch', () => {
     const before = await ctx.services.batch.getById(batchIds[0]);
     const after = await ctx.services.batch.update(batchIds[0], { expiry_date: '', version: before.version } as any, ADMIN);
     expect(after.expiry_date).toBe('2099-12-31');
+  });
+});
+
+describe('on the last day of its expiry date', () => {
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('stock can still be sold, and no screen calls it expired', async () => {
+    const { product, batchIds: [id] } = await till.stock({ price: 1000, batches: [5] });
+    const set = (day: string) => ctx.repos.base.exec(`UPDATE batches SET expiry_date = '${day}' WHERE id = ${id}`);
+    const seen = async () => {
+      const { expired_count, expiring_soon_count } = await ctx.services.dashboard.getStats();
+      return { expired_count, expiring_soon_count, listedExpired: (await ctx.services.batch.getExpired()).some((b) => b.id === id) };
+    };
+    const before = await seen(); // valid for years
+
+    await set(todayLocalISO());
+    expect(await ctx.services.batch.getAvailable(product.id)).toHaveLength(1);
+    expect(await seen()).toEqual({ ...before, expiring_soon_count: before.expiring_soon_count + 1 });
+
+    await set(addDaysISO(todayLocalISO(), -1));
+    expect(await ctx.services.batch.getAvailable(product.id)).toHaveLength(0);
+    expect(await seen()).toEqual({ ...before, expired_count: before.expired_count + 1, listedExpired: true });
+  });
+
+  it('new stock goes on sale, and the day after into quarantine', async () => {
+    const { product } = await till.stock({ price: 1000, batches: [] });
+    const status = async (at: Date) => {
+      jest.useFakeTimers({ now: at, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask', 'setTimeout', 'setInterval'] });
+      const entered = await ctx.services.batch.create({
+        product_id: product.id, quantity_base: 1, cost_per_parent: 100, selling_price_parent: 200, expiry_date: '06/31',
+      } as any, ADMIN);
+      const { batch: received } = await receive('06/31');
+      const [imported] = await ctx.services.product.bulkCreate([{
+        name: `Last Day ${++n}`, quantity_base: 1, cost_per_parent: 100, selling_price_parent: 200, expiry_date: '06/31',
+      }] as any, ADMIN);
+      const [importedBatch] = await ctx.services.batch.getByProduct(imported.id!);
+      return [entered.status, received.status, importedBatch.status];
+    };
+    expect(await status(new Date(2031, 5, 30, 12))).toEqual(['active', 'active', 'active']);
+    expect(await status(new Date(2031, 6, 1, 12))).toEqual(['quarantine', 'quarantine', 'quarantine']);
   });
 });

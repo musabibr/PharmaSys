@@ -13,7 +13,7 @@
  */
 
 import { ValidationError } from '../types/errors';
-import { daysInMonth, parseCalendarDate, toAsciiDigits } from './dates';
+import { daysInMonth, parseCalendarDate, toAsciiDigits, todayLocalISO } from './dates';
 
 export { todayLocalISO } from './dates';
 
@@ -39,6 +39,11 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
 export function isNoExpiry(iso: string | null | undefined): boolean {
   if (!iso) return true;
   return iso >= '2099-01-01';
+}
+
+/** A batch is good through its expiry date; it is expired from the day after. */
+export function isExpired(iso: string | null | undefined): boolean {
+  return !!iso && iso < todayLocalISO();
 }
 
 /**
