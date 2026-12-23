@@ -148,8 +148,8 @@ function SidebarNavItem({
       className={cn(
         'sb-nav-item group relative flex w-full items-center transition-all duration-150',
         collapsed
-          ? 'justify-center rounded-md p-3'
-          : 'gap-3.5 rounded-md px-4 py-2.5',
+          ? 'sb-nav-closed justify-center rounded-md py-3'
+          : 'sb-nav-open gap-3.5 rounded-md px-4 py-2.5',
         isActive
           ? 'sb-nav-active'
           : 'sb-nav-idle'
@@ -212,7 +212,7 @@ function SidebarSection({
     <div className={cn(!isFirst && 'mt-3')}>
       {/* Section title */}
       {!collapsed && !isFirst && (
-        <div className="mb-1.5 px-4 pt-3">
+        <div className="sb-section-head mb-1.5 px-4 pt-3">
           <span className="sb-section-title text-[10px] font-black uppercase tracking-[0.22em]">
             {t(section.title)}
           </span>
@@ -274,7 +274,7 @@ export function Sidebar() {
       {/* ── Brand header ──────────────────────────────────────────────── */}
       <div className={cn(
         'flex shrink-0 items-center',
-        sidebarCollapsed ? 'h-20 justify-center' : 'h-20 justify-between px-5'
+        sidebarCollapsed ? 'h-20 justify-center' : 'sb-brand h-20 justify-between px-5'
       )}>
         <div className="flex items-center gap-3 overflow-hidden">
           {/* Logo — flat Bauhaus block */}
@@ -283,7 +283,7 @@ export function Sidebar() {
           </div>
           {!sidebarCollapsed && (
             <div className="flex flex-col">
-              <span className="text-[17px] font-black leading-tight tracking-[-0.02em] uppercase text-sidebar-foreground">
+              <span className="sb-brand-name text-[17px] font-black leading-tight tracking-[-0.02em] uppercase text-sidebar-foreground">
                 {t('PharmaSys')}
               </span>
               <span className="sb-subtitle text-[9px] font-bold uppercase tracking-[0.16em]">

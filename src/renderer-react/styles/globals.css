@@ -766,6 +766,14 @@ html[dir="rtl"] [dir="ltr"]:not(input):not(textarea):not(pre):not(code) {
 /*  data-density="compact" is set on <html>. No per-component JSX changes.   */
 /* ═══════════════════════════════════════════════════════════════════════════ */
 
+/* ── Side menu — 200px wide, 60px when closed ──────────────────────────── */
+[data-density="compact"] .sb-brand        { padding-inline: 12px 8px; }
+[data-density="compact"] .sb-brand-name   { font-size: 15px; }
+[data-density="compact"] .sb-section-head { padding-inline: 10px; }
+[data-density="compact"] .sb-nav-open     { gap: 10px; padding: 5px 10px; }
+[data-density="compact"] .sb-nav-open .sb-nav-label { font-size: 13px; }
+[data-density="compact"] .sb-nav-closed   { padding-block: 3px; }
+
 /* ── Table density ─────────────────────────────────────────────────────── */
 [data-density="compact"] th {
   height: var(--density-table-head-h);
