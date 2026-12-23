@@ -1,6 +1,6 @@
 import type { IpcRouter } from '../ipc-router';
 import type { ServiceContainer } from '../../../core/services/index';
-import type { CashExchangeFilters, CreateCashExchangeInput, CashExchangeValidationSettings } from '../../../core/types/models';
+import type { CashExchangeFilters, CreateCashExchangeInput } from '../../../core/types/models';
 import * as own from '../../own-records';
 
 export function registerCashExchangeHandlers(router: IpcRouter, services: ServiceContainer): void {
@@ -19,10 +19,6 @@ export function registerCashExchangeHandlers(router: IpcRouter, services: Servic
   router.handle('cashExchanges:getValidationSettings', async () => {
     return await services.cashExchange.getValidationSettings();
   }, { anyPermission: own.MAY_EXCHANGE_CASH });
-
-  router.handle('cashExchanges:updateValidationSettings', async (user, settings: Partial<CashExchangeValidationSettings>) => {
-    return await services.cashExchange.updateValidationSettings(settings, user!.id);
-  }, { adminOnly: true });
 
   router.handle('cashExchanges:validateCashAvailability', async (user, data: { amount: number; shiftId: number | null; adminOverride?: boolean }) => {
     return await own.validateCashAvailability(services, user!, data);

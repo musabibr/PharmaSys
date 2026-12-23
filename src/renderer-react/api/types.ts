@@ -1140,7 +1140,6 @@ export interface PharmaSysApi {
     getById(id: number): Promise<CashExchange>;
     create(data: CreateCashExchangeInput): Promise<CashExchange>;
     getValidationSettings(): Promise<CashExchangeValidationSettings>;
-    updateValidationSettings(settings: Partial<CashExchangeValidationSettings>): Promise<CashExchangeValidationSettings>;
     validateCashAvailability(data: { amount: number; shiftId: number | null; adminOverride?: boolean }): Promise<CashAvailabilityValidation>;
   };
 

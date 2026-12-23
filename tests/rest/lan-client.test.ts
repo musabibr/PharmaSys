@@ -134,7 +134,8 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('cashDrops.create', 500, 'to the safe');
   await ask('cashDrops.getByShift', shiftId);
   await ask('cashExchanges.getValidationSettings');
-  await ask('cashExchanges.updateValidationSettings', { enabled: true, mode: 'strict', min_cash_threshold: 100 });
+  await ask('settings.set', 'cash_exchange_validation_mode', 'strict');
+  await ask('settings.set', 'cash_exchange_min_threshold', '100');
   await ask('cashExchanges.validateCashAvailability', { amount: 1000, shiftId });
   await ask('cashExchanges.validateCashAvailability', { amount: 10_000_000, shiftId, adminOverride: true });
   const exchange = await ask('cashExchanges.create', { bank_name: '12', reference_number: '555', bank_amount: 1000, cash_amount: 1000 });

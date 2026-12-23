@@ -232,9 +232,6 @@ contextBridge.exposeInMainWorld('api', {
         getValidationSettings: () =>
             invoke('cashExchanges:getValidationSettings'),
 
-        updateValidationSettings: (settings) =>
-            invoke('cashExchanges:updateValidationSettings', settings),
-
         validateCashAvailability: (data) =>
             invoke('cashExchanges:validateCashAvailability', data),
     },

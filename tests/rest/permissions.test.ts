@@ -76,7 +76,7 @@ describe('every method', () => {
       'products.search', 'settings.get', 'settings.getAll', 'shifts.getCurrent', 'shifts.getLastCash',
     ]);
     expect(onServer).toMatchObject({
-      'cashExchanges.updateValidationSettings': 'administrators',
+      'settings.set': 'administrators',
       'transactions.getSalesByProduct': 'inventory.batches.view',
       // The checkout asks before it hands back cash.
       'cashExchanges.validateCashAvailability': expect.stringContaining('pos.bank_transfer'),

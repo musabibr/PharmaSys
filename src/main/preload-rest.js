@@ -262,9 +262,6 @@ contextBridge.exposeInMainWorld('api', {
     getValidationSettings: async () =>
       get('/api/v1/cash-exchanges/settings/validation'),
 
-    updateValidationSettings: async (settings) =>
-      put('/api/v1/cash-exchanges/settings/validation', settings),
-
     validateCashAvailability: async (data) =>
       post('/api/v1/cash-exchanges/validate/cash-availability', data),
   },

@@ -13,8 +13,6 @@ const DIST_DIR = path.resolve(__dirname, '..', 'dist-ts');
 const SKIP_PATTERNS = [
   'preload.js',
   'preload-rest.js',
-  'license-preload.js',
-  'save-worker.js',
 ];
 
 function shouldSkip(filePath) {

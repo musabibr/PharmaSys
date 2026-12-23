@@ -75,46 +75,6 @@ export class CashExchangeService {
     }
   }
 
-  async updateValidationSettings(settings: Partial<CashExchangeValidationSettings>, userId: number): Promise<CashExchangeValidationSettings> {
-    if (!this.settingsRepo) {
-      throw new BusinessRuleError('Settings repository is not available');
-    }
-
-    if (settings.enabled !== undefined) {
-      await this.settingsRepo.set('cash_exchange_validation_enabled', settings.enabled ? 'true' : 'false');
-    }
-    if (settings.mode !== undefined) {
-      await this.settingsRepo.set('cash_exchange_validation_mode', settings.mode);
-    }
-    if (settings.min_cash_threshold !== undefined) {
-      await this.settingsRepo.set('cash_exchange_min_threshold', String(settings.min_cash_threshold));
-    }
-    if (settings.allow_admin_override !== undefined) {
-      await this.settingsRepo.set('cash_exchange_allow_admin_override', settings.allow_admin_override ? 'true' : 'false');
-    }
-    if (settings.use_realtime_calculation !== undefined) {
-      await this.settingsRepo.set('cash_exchange_use_realtime', settings.use_realtime_calculation ? 'true' : 'false');
-    }
-    if (settings.cash_calculation_mode !== undefined) {
-      await this.settingsRepo.set('cash_calculation_mode', settings.cash_calculation_mode);
-    }
-    if (settings.cash_reserve_amount !== undefined) {
-      await this.settingsRepo.set('cash_reserve_amount', String(settings.cash_reserve_amount));
-    }
-
-    // Emit audit event
-    this.bus.emit('entity:mutated', {
-      action: 'UPDATE_SETTING',
-      table: 'settings',
-      recordId: 0,
-      userId,
-      oldValues: {},
-      newValues: settings,
-    });
-
-    return await this.getValidationSettings();
-  }
-
   /** Create an exchange through the standalone Finance gate. */
   async create(data: CreateCashExchangeInput, userId: number, userRole: string = 'cashier'): Promise<CashExchange> {
     const shiftId = await this._resolveStandaloneShift(userId);
