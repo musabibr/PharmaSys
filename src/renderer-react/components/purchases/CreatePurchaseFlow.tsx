@@ -34,6 +34,7 @@ import {
 } from '@/components/ui/dialog';
 import { Separator } from '@/components/ui/separator';
 import { SupplierSelect } from './SupplierSelect';
+import { asDecided, parkedLineToRaw, readExpiry, toPurchaseItem, type ImportItem, type MatchedItem } from './lines';
 import { ProductForm } from '@/components/inventory/ProductForm';
 import { usePermission } from '@/hooks/usePermission';
 import { RoundingRulesDialog, usePriceRounding } from './RoundingRules';
@@ -95,37 +96,6 @@ interface ManualItem {
   categoryName: string;
 }
 
-/** Editable row from PDF parsing (used in Step 2: Review) */
-interface ImportItem {
-  _key: string;
-  name: string;
-  genericName: string;
-  expiryDate: string;
-  parentUnit: string;
-  childUnit: string;
-  convFactor: number;
-  quantity: number;
-  costPerParent: number;
-  sellPrice: number;
-  sellPriceChild: number;
-  batchNumber: string;
-  barcode: string;
-  categoryName: string;
-  usageInstructions: string;
-}
-
-/** Match result (used in Step 3: Match) */
-interface MatchedItem extends ImportItem {
-  matchType: 'new' | 'existing';
-  matchedProductId: number | null;
-  matchedProductName: string;
-  categoryName: string;
-  /** Units, reading of the invoice and prices decided in the Match step. */
-  pick?: MatchPick;
-  /** The category the invoice gave; an existing product without one takes it. */
-  invoiceCategory?: string;
-}
-
 interface CreatePurchaseFlowProps {
   onComplete: () => void;
   /** When true, skip the import step and go straight to manual entry */
@@ -161,11 +131,6 @@ function isValidDate(dateStr: string): boolean {
     ? new Date(dateStr + '-01T00:00:00')
     : new Date(dateStr + 'T00:00:00');
   return !isNaN(d.getTime());
-}
-
-/** An expiry as stored, or the text itself when it can't be read, so the line is flagged. */
-function readExpiry(text: string): string {
-  return normalizeExpiry(text) || text.trim();
 }
 
 function isoToDisplay(iso: string): string {
@@ -1279,60 +1244,32 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
     try {
       // Build items array from matched items (PDF) or manual items
       // Parked items are excluded from ready items and saved as pending_items blobs
-      let purchaseItems;
-      let pendingItemsPayload: Array<{ raw_data: string; notes?: string }> | undefined;
+      let purchaseItems: CreatePurchaseItemInput[] | undefined;
+      const pendingItems: Array<{ raw_data: string }> = [];
       if (hasItems) {
-        const readyItems = matchedItems.filter(item => !parkedKeys.has(item._key));
-        const parkedItems = matchedItems.filter(item => parkedKeys.has(item._key));
-
-        if (parkedItems.length > 0) {
-          pendingItemsPayload = parkedItems.map(item => ({ raw_data: JSON.stringify(item) }));
-        }
-
         // Matched products not looked up yet (e.g. a draft resumed straight into this step).
-        const missing = [...new Set(readyItems
+        const missing = [...new Set(matchedItems
           .filter(i => i.matchType === 'existing' && i.matchedProductId && !matchCtx[i.matchedProductId])
           .map(i => i.matchedProductId as number))];
         const ctx = missing.length > 0 ? { ...matchCtx, ...(await loadMatchContext(missing)) } : matchCtx;
 
-        purchaseItems = readyItems.map((item): CreatePurchaseItemInput => {
+        purchaseItems = [];
+        for (const item of matchedItems) {
           // Quantity, cost and prices in the units decided for the line.
           const d = decideLine(item, ctx, priceRules, defaultMarkup);
-          const r = d ? evaluatePick(lineOf(item), d.pick, d.now, priceRules) : null;
-          const received = r
-            ? { quantity: r.quantity, cost_per_parent: r.costPerParent, selling_price_parent: r.sellPrice, selling_price_child: r.hasChild ? (r.sellPriceChild || undefined) : undefined }
-            : { quantity: item.quantity, cost_per_parent: item.costPerParent, selling_price_parent: item.sellPrice, selling_price_child: item.sellPriceChild || undefined };
-          if (item.matchType === 'existing' && item.matchedProductId) {
-            return {
-              product_id: item.matchedProductId,
-              barcode: item.barcode || undefined,
-              generic_name: item.genericName || undefined,
-              category_name: item.invoiceCategory || undefined,
-              ...received,
-              expiry_date: readExpiry(item.expiryDate),
-              batch_number: item.batchNumber || undefined,
-              product_units: r && d && r.unitsChange
-                ? { parent_unit: r.units.parentUnit, child_unit: r.units.childUnit || null, conversion_factor: r.units.convFactor, rescale_stock: d.pick.rescale }
-                : undefined,
-            };
+          const r = d && evaluatePick(lineOf(item), d.pick, d.now, priceRules);
+          const line = r ? asDecided(item, r) : item;
+          if (parkedKeys.has(item._key)) {
+            pendingItems.push({ raw_data: parkedLineToRaw(line) });
+            continue;
           }
-          const units = r ? r.units : { parentUnit: item.parentUnit, childUnit: item.childUnit, convFactor: item.convFactor };
-          return {
-            new_product: {
-              name: item.name,
-              generic_name: item.genericName || undefined,
-              usage_instructions: item.usageInstructions || undefined,
-              category_name: item.categoryName || undefined,
-              barcode: item.barcode || undefined,
-              parent_unit: units.parentUnit || 'Unit',
-              child_unit: units.childUnit || undefined,
-              conversion_factor: units.convFactor || 1,
-            },
-            ...received,
-            expiry_date: readExpiry(item.expiryDate),
-            batch_number: item.batchNumber || undefined,
-          };
-        });
+          purchaseItems.push({
+            ...toPurchaseItem(line),
+            product_units: r && r.unitsChange
+              ? { parent_unit: r.units.parentUnit, child_unit: r.units.childUnit || null, conversion_factor: r.units.convFactor, rescale_stock: d.pick.rescale }
+              : undefined,
+          });
+        }
       } else if (hasManualItems) {
         purchaseItems = manualItems.map(item => {
           if (item.productId) {
@@ -1404,7 +1341,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
               reference_number: initialPayMethod === 'bank_transfer' ? initialPayRef.trim() : undefined,
             }
           : undefined,
-        pending_items: pendingItemsPayload,
+        pending_items: pendingItems,
         purchase_order_id: purchaseOrder?.id,
         idempotency_key: idempotencyKey,
         force_confirm_mismatch: mismatchConfirmed,

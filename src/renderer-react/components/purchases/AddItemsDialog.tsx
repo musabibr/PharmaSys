@@ -24,6 +24,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import { ProductForm } from '@/components/inventory/ProductForm';
+import { readExpiry, toPurchaseItem, type ImportItem, type MatchedItem } from './lines';
 
 // ─── Constants ─────────────────────────────────────────────────────────────
 
@@ -42,31 +43,6 @@ function generateBatchNumber(): string {
 // ─── Types ─────────────────────────────────────────────────────────────────
 
 type Step = 'import' | 'review' | 'match';
-
-interface ImportItem {
-  _key: string;
-  name: string;
-  genericName: string;
-  expiryDate: string;
-  parentUnit: string;
-  childUnit: string;
-  convFactor: number;
-  quantity: number;
-  costPerParent: number;
-  sellPrice: number;
-  sellPriceChild: number;
-  batchNumber: string;
-  barcode: string;
-  categoryName: string;
-  usageInstructions: string;
-}
-
-interface MatchedItem extends ImportItem {
-  matchType: 'new' | 'existing';
-  matchedProductId: number | null;
-  matchedProductName: string;
-  categoryName: string;
-}
 
 interface AddItemsDialogProps {
   purchaseId: number;
@@ -177,7 +153,7 @@ export function AddItemsDialog({ purchaseId, purchaseNumber, open, onOpenChange,
         _key: `item-${row.row_number}-${Date.now()}`,
         name: row.name || '',
         genericName: row.generic_name || '',
-        expiryDate: row.expiry_date || '',
+        expiryDate: readExpiry(row.expiry_date || ''),
         parentUnit: row.parent_unit || 'Unit',
         childUnit: row.child_unit || '',
         convFactor: row.conversion_factor || 1,
@@ -190,8 +166,8 @@ export function AddItemsDialog({ purchaseId, purchaseNumber, open, onOpenChange,
           ? Math.floor(Math.round(row.cost_per_parent * (1 + defaultMarkup / 100)) / (row.conversion_factor || 1))
           : 0,
         batchNumber: generateBatchNumber(),
-        barcode: '',
-        categoryName: '',
+        barcode: row.code || '',
+        categoryName: row.category || '',
         usageInstructions: '',
       }));
 
@@ -315,7 +291,8 @@ export function AddItemsDialog({ purchaseId, purchaseNumber, open, onOpenChange,
             matchType: 'existing' as const,
             matchedProductId: found.id,
             matchedProductName: found.name,
-            categoryName: found.category_name || '',
+            categoryName: found.category_name || item.categoryName || '',
+            invoiceCategory: item.categoryName,
           };
         }
         return {
@@ -351,7 +328,8 @@ export function AddItemsDialog({ purchaseId, purchaseNumber, open, onOpenChange,
             matchType: 'existing' as const,
             matchedProductId: found.id,
             matchedProductName: found.name,
-            categoryName: found.category_name || '',
+            categoryName: found.category_name || item.categoryName || '',
+            invoiceCategory: item.categoryName,
           };
         }
         return item;
@@ -407,39 +385,7 @@ export function AddItemsDialog({ purchaseId, purchaseNumber, open, onOpenChange,
 
     setSubmitting(true);
     try {
-      const items = matchedItems.map(item => {
-        if (item.matchType === 'existing' && item.matchedProductId) {
-          return {
-            product_id: item.matchedProductId,
-            quantity: item.quantity,
-            cost_per_parent: item.costPerParent,
-            selling_price_parent: item.sellPrice,
-            selling_price_child: item.sellPriceChild || undefined,
-            expiry_date: item.expiryDate,
-            batch_number: item.batchNumber || undefined,
-          };
-        } else {
-          return {
-            new_product: {
-              name: item.name,
-              generic_name: item.genericName || undefined,
-              usage_instructions: item.usageInstructions || undefined,
-              category_name: item.categoryName || undefined,
-              barcode: item.barcode || undefined,
-              parent_unit: item.parentUnit || 'Unit',
-              child_unit: item.childUnit || undefined,
-              conversion_factor: item.convFactor || 1,
-            },
-            quantity: item.quantity,
-            cost_per_parent: item.costPerParent,
-            selling_price_parent: item.sellPrice,
-            selling_price_child: item.sellPriceChild || undefined,
-            expiry_date: item.expiryDate,
-            batch_number: item.batchNumber || undefined,
-          };
-        }
-      });
-
+      const items = matchedItems.map(toPurchaseItem);
       throwIfError(await api.purchases.addItems(purchaseId, { items }));
       toast.success(t('Items added successfully'));
       onSuccess();

@@ -1,0 +1,140 @@
+/**
+ * Invoice lines on the screens: read from a file, typed by hand, parked for
+ * later, and sent. One shape and one set of rules for all of them.
+ */
+import type { CreatePurchaseItemInput } from '@/api/types';
+import { normalizeExpiry } from '@/lib/utils';
+import type { MatchPick, PickResult } from '../../../core/common/purchase-match';
+
+export interface ImportItem {
+  _key: string;
+  name: string;
+  genericName: string;
+  expiryDate: string;
+  parentUnit: string;
+  childUnit: string;
+  convFactor: number;
+  quantity: number;
+  costPerParent: number;
+  sellPrice: number;
+  sellPriceChild: number;
+  batchNumber: string;
+  barcode: string;
+  categoryName: string;
+  usageInstructions: string;
+}
+
+/** A line and the product it is (Match step). */
+export interface MatchedItem extends ImportItem {
+  matchType: 'new' | 'existing';
+  matchedProductId: number | null;
+  matchedProductName: string;
+  /** Units, reading of the invoice and prices decided in the Match step. */
+  pick?: MatchPick;
+  /** The category the invoice gave; an existing product without one takes it. */
+  invoiceCategory?: string;
+}
+
+/** A line of a saved invoice that is not in stock yet. */
+export interface ParkedLine extends MatchedItem {
+  notes: string;
+}
+
+/** An expiry as stored, or the text itself when it can't be read, so the line is flagged. */
+export function readExpiry(text: string): string {
+  return normalizeExpiry(text) || text.trim();
+}
+
+/** A line as decided in the Match step: the units it is received in, and quantity, cost and prices in them. */
+export function asDecided<T extends ImportItem>(item: T, result: PickResult): T {
+  return {
+    ...item,
+    ...result.units,
+    quantity: result.quantity,
+    costPerParent: result.costPerParent,
+    sellPrice: result.sellPrice,
+    sellPriceChild: result.sellPriceChild,
+  };
+}
+
+/** A line as the server takes it. It says its own units; the server restates it when the product's differ. */
+export function toPurchaseItem(line: MatchedItem): CreatePurchaseItemInput {
+  const units = {
+    parent_unit: line.parentUnit || 'Unit',
+    child_unit: line.childUnit || undefined,
+    conversion_factor: line.convFactor || 1,
+  };
+  const received = {
+    quantity: line.quantity,
+    cost_per_parent: line.costPerParent,
+    selling_price_parent: line.sellPrice,
+    selling_price_child: line.childUnit ? line.sellPriceChild || undefined : undefined,
+    expiry_date: readExpiry(line.expiryDate),
+    batch_number: line.batchNumber || undefined,
+  };
+  if (line.matchType === 'existing' && line.matchedProductId) {
+    return {
+      product_id: line.matchedProductId,
+      barcode: line.barcode || undefined,
+      generic_name: line.genericName || undefined,
+      category_name: line.invoiceCategory || undefined,
+      line_units: units,
+      ...received,
+    };
+  }
+  return {
+    new_product: {
+      name: line.name,
+      generic_name: line.genericName || undefined,
+      usage_instructions: line.usageInstructions || undefined,
+      category_name: line.categoryName || undefined,
+      barcode: line.barcode || undefined,
+      ...units,
+    },
+    ...received,
+  };
+}
+
+// ─── Parked lines ──────────────────────────────────────────────────────────
+
+/** A parked line as it was stored. Older versions stored fewer fields. */
+export function readParkedLine(rawData: string, notes: string | null): ParkedLine {
+  let p: Partial<Record<keyof MatchedItem, unknown>> = {};
+  try { p = JSON.parse(rawData) ?? {}; } catch { /* shown empty, to be filled in */ }
+  const text = (value: unknown, otherwise = '') => String(value ?? otherwise);
+  const productId = p.matchType === 'existing' ? Number(p.matchedProductId) || null : null;
+  return {
+    _key: text(p._key),
+    name: text(p.name),
+    genericName: text(p.genericName),
+    expiryDate: text(p.expiryDate),
+    parentUnit: text(p.parentUnit, 'Unit'),
+    childUnit: text(p.childUnit),
+    convFactor: Math.max(1, Number(p.convFactor ?? 1)),
+    quantity: Number(p.quantity ?? 1),
+    costPerParent: Number(p.costPerParent ?? 0),
+    sellPrice: Number(p.sellPrice ?? 0),
+    sellPriceChild: Number(p.sellPriceChild ?? 0),
+    batchNumber: text(p.batchNumber),
+    barcode: text(p.barcode),
+    categoryName: text(p.categoryName),
+    usageInstructions: text(p.usageInstructions),
+    matchType: productId ? 'existing' : 'new',
+    matchedProductId: productId,
+    matchedProductName: productId ? text(p.matchedProductName) : '',
+    invoiceCategory: text(p.invoiceCategory),
+    notes: notes ?? '',
+  };
+}
+
+export function parkedLineToRaw(line: MatchedItem): string {
+  const { notes: _notes, pick: _pick, ...stored } = line as ParkedLine;
+  return JSON.stringify(stored);
+}
+
+/** A parked line after it was edited. Another name means another product, so the match goes. */
+export function editedParkedLine(before: ParkedLine, after: ParkedLine): ParkedLine {
+  const line = before.categoryName === after.categoryName ? after : { ...after, invoiceCategory: after.categoryName };
+  if (before.name.trim() === after.name.trim()) return line;
+  return { ...line, matchType: 'new', matchedProductId: null, matchedProductName: '' };
+}

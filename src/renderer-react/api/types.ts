@@ -722,6 +722,12 @@ export interface CreatePurchaseItemInput {
   selling_price_child?: number;
   expiry_date: string;
   batch_number?: string;
+  /** The units the numbers above are in (product_id lines); restated on the server where the product's differ. */
+  line_units?: {
+    parent_unit: string;
+    child_unit?: string | null;
+    conversion_factor?: number;
+  };
   /**
    * Received in the invoice's units: the matched product takes these units
    * first (needs inventory.products.manage). `rescale_stock` says what its

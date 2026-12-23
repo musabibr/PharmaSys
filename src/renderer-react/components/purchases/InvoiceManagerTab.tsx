@@ -8,8 +8,8 @@ import {
   Package, RefreshCw, Bookmark,
 } from 'lucide-react';
 import { api, throwIfError } from '@/api';
-import type { Purchase, EnrichedPendingItem, CreatePurchaseItemInput } from '@/api/types';
-import { formatCurrency, formatDate, displayInvoiceId, cn } from '@/lib/utils';
+import type { Purchase, EnrichedPendingItem } from '@/api/types';
+import { formatCost, formatCurrency, formatDate, formatQuantity, displayInvoiceId, cn } from '@/lib/utils';
 import { saveSheet } from '@/lib/spreadsheet';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useApiCall } from '@/api/hooks';
@@ -31,31 +31,13 @@ import {
 } from '@/components/ui/table';
 import { MergeInvoiceDialog } from './MergeInvoiceDialog';
 import {
-  PendingItemEditDialog, parseDraft, draftToRaw, type PendingItemDraft,
-} from './PendingItemEditDialog';
+  editedParkedLine, parkedLineToRaw, readParkedLine, toPurchaseItem, type ParkedLine,
+} from './lines';
+import { PendingItemEditDialog } from './PendingItemEditDialog';
 import { todayLocalISO } from '../../../core/common/dates';
+import { lineTotal } from '../../../core/common/purchase-lines';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function draftToCreateInput(d: PendingItemDraft): CreatePurchaseItemInput {
-  return {
-    new_product: {
-      name:              d.name,
-      generic_name:      d.genericName   || undefined,
-      category_name:     d.categoryName  || undefined,
-      barcode:           d.barcode       || undefined,
-      parent_unit:       d.parentUnit    || undefined,
-      child_unit:        d.childUnit     || undefined,
-      conversion_factor: d.convFactor > 1 ? d.convFactor : undefined,
-    },
-    quantity:             d.quantity,
-    cost_per_parent:      d.costPerParent,
-    selling_price_parent: d.sellPrice,
-    selling_price_child:  d.childUnit && d.sellPriceChild > 0 ? d.sellPriceChild : undefined,
-    expiry_date:          d.expiryDate,
-    batch_number:         d.batchNumber || undefined,
-  };
-}
 
 async function exportXlsx(items: EnrichedPendingItem[], file: string) {
   const headings = [
@@ -64,7 +46,7 @@ async function exportXlsx(items: EnrichedPendingItem[], file: string) {
     'Category', 'Barcode', 'Notes', 'Invoice #', 'Supplier',
   ];
   const rows = items.map(pi => {
-    const d = parseDraft(pi.raw_data, pi.notes);
+    const d = readParkedLine(pi.raw_data, pi.notes);
     return [
       d.name, d.genericName, d.quantity, d.costPerParent, d.sellPrice, d.sellPriceChild,
       d.expiryDate, d.batchNumber, d.parentUnit, d.childUnit, d.convFactor,
@@ -123,7 +105,7 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
   // Edit dialog
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [editingPi, setEditingPi]           = useState<EnrichedPendingItem | null>(null);
-  const [editingDraft, setEditingDraft]     = useState<PendingItemDraft | null>(null);
+  const [editingDraft, setEditingDraft]     = useState<ParkedLine | null>(null);
   const [savingId, setSavingId]             = useState<number | null>(null);
   const [completingId, setCompletingId]     = useState<number | null>(null);
   const [deletingId, setDeletingId]         = useState<number | null>(null);
@@ -179,15 +161,15 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
   // ── Edit dialog helpers ───────────────────────────────────────────────────────
   const openEditDialog = (pi: EnrichedPendingItem) => {
     setEditingPi(pi);
-    setEditingDraft(parseDraft(pi.raw_data, pi.notes));
+    setEditingDraft(readParkedLine(pi.raw_data, pi.notes));
     setEditDialogOpen(true);
   };
 
-  const handleSaveEdit = async (draft: PendingItemDraft) => {
-    if (!editingPi) return;
+  const handleSaveEdit = async (draft: ParkedLine) => {
+    if (!editingPi || !editingDraft) return;
     setSavingId(editingPi.id);
     try {
-      throwIfError(await api.purchases.updatePendingItem(editingPi.id, draftToRaw(draft), draft.notes || null));
+      throwIfError(await api.purchases.updatePendingItem(editingPi.id, parkedLineToRaw(editedParkedLine(editingDraft, draft)), draft.notes || null));
       setEditDialogOpen(false);
       toast.success(t('Parked item updated'));
       setParkRefreshKey(k => k + 1);
@@ -199,12 +181,12 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
   };
 
   const completeItem = async (pi: EnrichedPendingItem) => {
-    const draft = parseDraft(pi.raw_data, pi.notes);
+    const draft = readParkedLine(pi.raw_data, pi.notes);
     if (!draft.name.trim())  { toast.error(t('Item name is required')); return; }
     if (!draft.expiryDate)   { toast.error(t('Expiry date is required to add item to inventory')); return; }
     setCompletingId(pi.id);
     try {
-      throwIfError(await api.purchases.completePendingItem(pi.id, draftToCreateInput(draft)));
+      throwIfError(await api.purchases.completePendingItem(pi.id, toPurchaseItem(draft)));
       toast.success(t('Item added to inventory'));
       setParkRefreshKey(k => k + 1);
       setInvRefreshKey(k => k + 1);
@@ -236,7 +218,7 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
     const valid: EnrichedPendingItem[] = [];
     const skipped: string[] = [];
     for (const pi of items) {
-      const draft = parseDraft(pi.raw_data, pi.notes);
+      const draft = readParkedLine(pi.raw_data, pi.notes);
       if (!draft.name.trim() || !draft.expiryDate) {
         skipped.push(draft.name || `Item #${pi.id}`);
       } else {
@@ -258,9 +240,9 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
 
     for (let i = 0; i < valid.length; i++) {
       const pi = valid[i];
-      const draft = parseDraft(pi.raw_data, pi.notes);
+      const draft = readParkedLine(pi.raw_data, pi.notes);
       try {
-        await api.purchases.completePendingItem(pi.id, draftToCreateInput(draft));
+        await api.purchases.completePendingItem(pi.id, toPurchaseItem(draft));
       } catch { errors++; }
       setBulkProgress({ done: i + 1, total: valid.length, errors });
     }
@@ -645,7 +627,7 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
                 </TableHeader>
                 <TableBody>
                   {parkedItems.map(pi => {
-                    const d             = parseDraft(pi.raw_data, pi.notes);
+                    const d             = readParkedLine(pi.raw_data, pi.notes);
                     const isCompleting  = completingId === pi.id;
                     const isDeleting    = deletingId   === pi.id;
                     const isSaving      = savingId     === pi.id;
@@ -673,6 +655,12 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
                             <span className="text-sm font-medium">
                               {d.name || <span className="text-muted-foreground italic">{t('Unnamed')}</span>}
                             </span>
+                            {d.matchedProductId && (
+                              <span className="flex items-center gap-1 text-xs">
+                                <Badge variant="default" className="text-[10px] shrink-0">{t('Existing')}</Badge>
+                                <bdi>{d.matchedProductName}</bdi>
+                              </span>
+                            )}
                             {d.genericName && (
                               <span className="text-xs text-muted-foreground">{d.genericName}</span>
                             )}
@@ -692,14 +680,13 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
                           )}
                         </TableCell>
                         <TableCell className="text-end tabular-nums text-sm">
-                          {d.quantity}
-                          <span className="text-xs text-muted-foreground ms-1">{d.parentUnit}</span>
+                          {formatQuantity(Math.round(d.quantity * d.convFactor), d.parentUnit, d.childUnit, d.convFactor)}
                         </TableCell>
                         <TableCell className="text-end tabular-nums text-sm">
-                          {d.costPerParent > 0 ? formatCurrency(d.costPerParent) : '—'}
+                          {d.costPerParent > 0 ? formatCost(d.costPerParent) : '—'}
                         </TableCell>
                         <TableCell className="text-end tabular-nums text-sm font-medium">
-                          {d.costPerParent > 0 ? formatCurrency(d.quantity * d.costPerParent) : '—'}
+                          {d.costPerParent > 0 ? formatCurrency(lineTotal(d.quantity, d.costPerParent)) : '—'}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">
                           {d.expiryDate || '—'}

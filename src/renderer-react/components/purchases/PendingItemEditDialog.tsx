@@ -15,65 +15,15 @@ import {
   DialogFooter, DialogDescription,
 } from '@/components/ui/dialog';
 import { Combobox } from '@/components/ui/combobox';
-
-// ─── Types ────────────────────────────────────────────────────────────────────
-
-export interface PendingItemDraft {
-  name: string;
-  genericName: string;
-  quantity: number;
-  costPerParent: number;
-  sellPrice: number;
-  sellPriceChild: number;
-  expiryDate: string;
-  batchNumber: string;
-  parentUnit: string;
-  childUnit: string;
-  convFactor: number;
-  categoryName: string;
-  barcode: string;
-  notes: string;
-}
-
-export function parseDraft(rawData: string, notes: string | null): PendingItemDraft {
-  let p: Record<string, unknown> = {};
-  try { p = JSON.parse(rawData); } catch { /* ignore */ }
-  return {
-    name:           String(p.name          ?? ''),
-    genericName:    String(p.genericName   ?? ''),
-    quantity:       Number(p.quantity      ?? 1),
-    costPerParent:  Number(p.costPerParent ?? 0),
-    sellPrice:      Number(p.sellPrice     ?? 0),
-    sellPriceChild: Number(p.sellPriceChild ?? 0),
-    expiryDate:     String(p.expiryDate    ?? ''),
-    batchNumber:    String(p.batchNumber   ?? ''),
-    parentUnit:     String(p.parentUnit    ?? 'Unit'),
-    childUnit:      String(p.childUnit     ?? ''),
-    convFactor:     Math.max(1, Number(p.convFactor ?? 1)),
-    categoryName:   String(p.categoryName  ?? ''),
-    barcode:        String(p.barcode       ?? ''),
-    notes:          notes ?? '',
-  };
-}
-
-export function draftToRaw(d: PendingItemDraft): string {
-  return JSON.stringify({
-    name: d.name, genericName: d.genericName, quantity: d.quantity,
-    costPerParent: d.costPerParent, sellPrice: d.sellPrice,
-    sellPriceChild: d.sellPriceChild, expiryDate: d.expiryDate,
-    batchNumber: d.batchNumber, parentUnit: d.parentUnit,
-    childUnit: d.childUnit, convFactor: d.convFactor,
-    categoryName: d.categoryName, barcode: d.barcode,
-  });
-}
+import type { ParkedLine } from './lines';
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
 interface PendingItemEditDialogProps {
-  item: PendingItemDraft | null;
+  item: ParkedLine | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSave: (draft: PendingItemDraft) => void | Promise<void>;
+  onSave: (draft: ParkedLine) => void | Promise<void>;
 }
 
 export function PendingItemEditDialog({ item, open, onOpenChange, onSave }: PendingItemEditDialogProps) {
@@ -82,7 +32,7 @@ export function PendingItemEditDialog({ item, open, onOpenChange, onSave }: Pend
 
   const { data: categories } = useApiCall(() => api.categories.getAll(), []);
 
-  const [draft, setDraft] = useState<PendingItemDraft | null>(null);
+  const [draft, setDraft] = useState<ParkedLine | null>(null);
   const [markup, setMarkup] = useState(defaultMarkup);
   const [syncChildToParent, setSyncChildToParent] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -100,7 +50,7 @@ export function PendingItemEditDialog({ item, open, onOpenChange, onSave }: Pend
     }
   }, [item, open, defaultMarkup]);
 
-  function update(field: keyof PendingItemDraft, value: string | number) {
+  function update(field: keyof ParkedLine, value: string | number) {
     setDraft(prev => {
       if (!prev) return prev;
       const updated = { ...prev, [field]: value };
