@@ -380,38 +380,31 @@ export class BatchRepository implements IBatchRepository {
     );
   }
 
+  /**
+   * Set one price for all sellable batches of a product. The till prefers the
+   * override prices, so they are cleared, or it would keep charging the old
+   * ones. A price set by hand earlier ends here too: the batch follows new
+   * deliveries again (see price_manually_set_at).
+   */
   async bulkUpdateSellingPrices(
     productId: number,
     sellingPriceParent: number,
     sellingPriceChildBase: number,
     sellingPriceChildOverride: number | null,
-    preserveOverrides: boolean = false
   ): Promise<number> {
-    if (preserveOverrides) {
-      return await this.base.runAndGetChanges(
-        `UPDATE batches SET
-           selling_price_parent = ?,
-           selling_price_child = ?,
-           version = version + 1,
-           updated_at = datetime('now', 'localtime')
-         WHERE product_id = ? AND status = 'active' AND quantity_base > 0
-           AND expiry_date >= ${TODAY_SQL}`,
-        [sellingPriceParent, sellingPriceChildBase, productId]
-      );
-    } else {
-      return await this.base.runAndGetChanges(
-        `UPDATE batches SET
-           selling_price_parent = ?,
-           selling_price_child = ?,
-           selling_price_parent_override = 0,
-           selling_price_child_override = CASE WHEN ? > 0 THEN ? ELSE 0 END,
-           version = version + 1,
-           updated_at = datetime('now', 'localtime')
-         WHERE product_id = ? AND status = 'active' AND quantity_base > 0
-           AND expiry_date >= ${TODAY_SQL}`,
-        [sellingPriceParent, sellingPriceChildBase, sellingPriceChildOverride ?? 0, sellingPriceChildOverride ?? 0, productId]
-      );
-    }
+    return await this.base.runAndGetChanges(
+      `UPDATE batches SET
+         selling_price_parent = ?,
+         selling_price_child = ?,
+         selling_price_parent_override = 0,
+         selling_price_child_override = MAX(0, ?),
+         price_manually_set_at = NULL,
+         version = version + 1,
+         updated_at = datetime('now', 'localtime')
+       WHERE product_id = ? AND status = 'active' AND quantity_base > 0
+         AND expiry_date >= ${TODAY_SQL}`,
+      [sellingPriceParent, sellingPriceChildBase, sellingPriceChildOverride ?? 0, productId]
+    );
   }
 
   /**

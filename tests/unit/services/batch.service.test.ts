@@ -519,7 +519,7 @@ describe('BatchService', () => {
       await svc.updateSellingPricesByProduct(1, 5000, null, 1);
       // base child = floor(5000 / 10) = 500; preserveOverrides = false so the
       // new price actually reaches the till (overrides win in FIFO otherwise — D1).
-      expect(batchRepo.bulkUpdateSellingPrices).toHaveBeenCalledWith(1, 5000, 500, null, false);
+      expect(batchRepo.bulkUpdateSellingPrices).toHaveBeenCalledWith(1, 5000, 500, null);
     });
 
     it('emits event when batches are updated', async () => {

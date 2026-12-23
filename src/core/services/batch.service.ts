@@ -46,6 +46,10 @@ export class BatchService {
   }
 
   async create(data: CreateBatchInput, userId: number): Promise<Batch> {
+    return await this.repo.inTransaction(() => this._create(data, userId));
+  }
+
+  private async _create(data: CreateBatchInput, userId: number): Promise<Batch> {
     Validate.id(data.product_id, 'Product');
     const product = await this.productRepo.getById(data.product_id);
     if (!product) throw new NotFoundError('Product', data.product_id);
@@ -139,6 +143,10 @@ export class BatchService {
   }
 
   async update(id: number, data: Partial<UpdateBatchInput>, userId: number): Promise<Batch> {
+    return await this.repo.inTransaction(() => this._update(id, data, userId));
+  }
+
+  private async _update(id: number, data: Partial<UpdateBatchInput>, userId: number): Promise<Batch> {
     Validate.id(id);
     const existing = await this.repo.getById(id);
     if (!existing) throw new NotFoundError('Batch', id);
@@ -478,13 +486,7 @@ export class BatchService {
     const product = await this.productRepo.getById(productId);
     const cf = product?.conversion_factor ?? 1;
     const baseChildPrice = cf > 1 ? Money.divideToChild(sellingPriceParent, cf) : sellingPriceParent;
-    // preserveOverrides=false: the effective sale price in FIFO/checkout is
-    // override-first (batch.selling_price_*_override || selling_price_*), and
-    // every batch is created with a non-zero override. Preserving overrides
-    // here meant this call updated the `batches` table and reported success
-    // while the POS kept charging the old price. Clear the overrides so the
-    // newly-typed price actually reaches the till.
-    const count = await this.repo.bulkUpdateSellingPrices(productId, sellingPriceParent, baseChildPrice, sellingPriceChild, false);
+    const count = await this.repo.bulkUpdateSellingPrices(productId, sellingPriceParent, baseChildPrice, sellingPriceChild);
     if (count > 0) {
       // table/recordId identify a PRODUCT (this re-prices every active batch
       // of that product), not a single batch row — recording table:'batches'
@@ -562,7 +564,7 @@ export class BatchService {
       let updatedBatches = 0;
       for (const r of rows) {
         updatedBatches += await this.repo.bulkUpdateSellingPrices(
-          r.product_id, r.new_sell_parent, r.new_sell_child, r.new_sell_child, false
+          r.product_id, r.new_sell_parent, r.new_sell_child, r.new_sell_child
         );
       }
       // No single record_id applies to a catalogue-wide re-price — mark it
@@ -633,7 +635,7 @@ export class BatchService {
         });
 
         updatedBatches += await this.repo.bulkUpdateSellingPrices(
-          item.product_id, sellParent, derivedChild, sellChild, false
+          item.product_id, sellParent, derivedChild, sellChild
         );
       }
       this.bus.emit('entity:mutated', {

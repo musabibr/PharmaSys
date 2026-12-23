@@ -1334,6 +1334,14 @@ export class PurchaseService {
     data: { amount?: number; due_date?: string; payment_method?: string; reference_number?: string | null },
     userId: number
   ): Promise<PurchasePayment> {
+    return await this.base.inTransaction(() => this._updatePayment(paymentId, data, userId));
+  }
+
+  private async _updatePayment(
+    paymentId: number,
+    data: { amount?: number; due_date?: string; payment_method?: string; reference_number?: string | null },
+    userId: number
+  ): Promise<PurchasePayment> {
     const payment = await this.purchaseRepo.getPaymentById(paymentId);
     if (!payment) throw new NotFoundError('Payment', paymentId);
 
@@ -1376,6 +1384,10 @@ export class PurchaseService {
   }
 
   async deletePayment(paymentId: number, userId: number): Promise<void> {
+    await this.base.inTransaction(() => this._deletePayment(paymentId, userId));
+  }
+
+  private async _deletePayment(paymentId: number, userId: number): Promise<void> {
     const payment = await this.purchaseRepo.getPaymentById(paymentId);
     if (!payment) throw new NotFoundError('Payment', paymentId);
 
@@ -1397,6 +1409,10 @@ export class PurchaseService {
   }
 
   async unmarkPaymentPaid(paymentId: number, userId: number): Promise<PurchasePayment> {
+    return await this.base.inTransaction(() => this._unmarkPaymentPaid(paymentId, userId));
+  }
+
+  private async _unmarkPaymentPaid(paymentId: number, userId: number): Promise<PurchasePayment> {
     const payment = await this.purchaseRepo.getPaymentById(paymentId);
     if (!payment) throw new NotFoundError('Payment', paymentId);
     if (!payment.is_paid) throw new ValidationError('Payment is already unpaid', 'payment');
