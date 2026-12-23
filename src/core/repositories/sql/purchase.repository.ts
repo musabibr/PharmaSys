@@ -702,6 +702,9 @@ export class PurchaseRepository implements IPurchaseRepository {
       params.push(Math.round(filters.max_cost));
     }
 
+    const SALES_OF_PRODUCT = `transaction_items ti CROSS JOIN transactions t ON t.id = ti.transaction_id
+      WHERE ti.product_id = p.id AND t.is_voided = 0 AND t.transaction_type = 'sale'`;
+
     // Stock is counted in small units, the minimum in boxes.
     const lowStock = 'COALESCE(cs.stock, 0) > 0 AND cs.stock < p.min_stock_level * COALESCE(NULLIF(p.conversion_factor, 0), 1)';
 
@@ -748,7 +751,8 @@ export class PurchaseRepository implements IPurchaseRepository {
         conditions.push('lc.cost_per_parent IS NOT NULL AND pc.cost_per_parent IS NOT NULL AND pc.cost_per_parent > 0 AND lc.cost_per_parent < pc.cost_per_parent');
         break;
       case 'slow_movers':
-        conditions.push("COALESCE(cs.stock, 0) > 0 AND (ls.last_sale_date IS NULL OR ls.last_sale_date < datetime('now', 'localtime', '-90 days'))");
+        conditions.push(`COALESCE(cs.stock, 0) > 0 AND NOT EXISTS (
+          SELECT 1 FROM ${SALES_OF_PRODUCT} AND t.created_at >= datetime('now', 'localtime', '-90 days'))`);
         break;
       case 'best_margin':
         // Margin > 30% — surfaces products where this supplier's last cost gives a healthy markup
@@ -821,13 +825,6 @@ export class PurchaseRepository implements IPurchaseRepository {
         WHERE pu.supplier_id IS NOT NULL
         GROUP BY pi.product_id
       ),
-      last_sale AS (
-        SELECT ti.product_id, MAX(t.created_at) as last_sale_date
-        FROM transaction_items ti
-        JOIN transactions t ON t.id = ti.transaction_id
-        WHERE t.is_voided = 0 AND t.transaction_type = 'sale'
-        GROUP BY ti.product_id
-      ),
       current_stock AS (
         SELECT product_id, SUM(quantity_base) as stock
         FROM batches
@@ -853,23 +850,24 @@ export class PurchaseRepository implements IPurchaseRepository {
       )
     `;
 
+    const products = `FROM products p
+      JOIN window_aggs wa ON wa.product_id = p.id
+      LEFT JOIN supplier_lifetime sl ON sl.product_id = p.id
+      LEFT JOIN last_cost lc ON lc.product_id = p.id
+      LEFT JOIN prev_cost pc ON pc.product_id = p.id
+      LEFT JOIN supplier_count_per_product scp ON scp.product_id = p.id
+      LEFT JOIN current_stock cs ON cs.product_id = p.id
+      LEFT JOIN batch_min_expiry bme ON bme.product_id = p.id
+      LEFT JOIN fifo_sell fs ON fs.product_id = p.id
+      ${where}`;
+
     // Three supplier_id substitutions for: supplier_window, supplier_lifetime, batch_min_expiry
     const cteParams: unknown[] = [supplierId, startDate, endDate, supplierId, supplierId];
 
     // --- Count query ---
     const countSql = `${cteBlock}
       SELECT COUNT(*) as count
-      FROM products p
-      JOIN window_aggs wa ON wa.product_id = p.id
-      LEFT JOIN supplier_lifetime sl ON sl.product_id = p.id
-      LEFT JOIN last_cost lc ON lc.product_id = p.id
-      LEFT JOIN prev_cost pc ON pc.product_id = p.id
-      LEFT JOIN supplier_count_per_product scp ON scp.product_id = p.id
-      LEFT JOIN last_sale ls ON ls.product_id = p.id
-      LEFT JOIN current_stock cs ON cs.product_id = p.id
-      LEFT JOIN batch_min_expiry bme ON bme.product_id = p.id
-      LEFT JOIN fifo_sell fs ON fs.product_id = p.id
-      ${where}`;
+      ${products}`;
 
     const countRow = await this.base.getOne<{ count: number }>(countSql, [...cteParams, ...params]);
     const total = countRow?.count ?? 0;
@@ -886,20 +884,10 @@ export class PurchaseRepository implements IPurchaseRepository {
         COALESCE(sl.cnt, 0) as purchase_count_total,
         COALESCE(scp.cnt, 0) as supplier_count,
         COALESCE(cs.stock, 0) as current_stock,
-        ls.last_sale_date,
+        (SELECT MAX(t.created_at) FROM ${SALES_OF_PRODUCT}) as last_sale_date,
         bme.expiry as batch_min_expiry,
         COALESCE(fs.price, 0) as current_sell_price
-      FROM products p
-      JOIN window_aggs wa ON wa.product_id = p.id
-      LEFT JOIN supplier_lifetime sl ON sl.product_id = p.id
-      LEFT JOIN last_cost lc ON lc.product_id = p.id
-      LEFT JOIN prev_cost pc ON pc.product_id = p.id
-      LEFT JOIN supplier_count_per_product scp ON scp.product_id = p.id
-      LEFT JOIN last_sale ls ON ls.product_id = p.id
-      LEFT JOIN current_stock cs ON cs.product_id = p.id
-      LEFT JOIN batch_min_expiry bme ON bme.product_id = p.id
-      LEFT JOIN fifo_sell fs ON fs.product_id = p.id
-      ${where}
+      ${products}
       ORDER BY ${orderBy}, p.id
       LIMIT ? OFFSET ?`;
 
