@@ -5,7 +5,7 @@ import * as XLSX from 'xlsx';
 import { api } from '@/api';
 import { loadProducts, invalidateProducts } from '@/stores/products.store';
 import type { Purchase, Product, Supplier, CreatePurchaseItemInput } from '@/api/types';
-import { useSettingsStore } from '@/stores/settings.store';
+import { useNumberSetting } from '@/stores/settings.store';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -192,8 +192,7 @@ function mapRow(
 
 export function ProductImportDialog({ open, onOpenChange, onImported }: ProductImportDialogProps) {
   const { t } = useTranslation();
-  const getSetting    = useSettingsStore(s => s.getSetting);
-  const defaultMarkup = Number(getSetting('default_markup_percent', '20')) || 20;
+  const defaultMarkup = useNumberSetting('default_markup_percent');
   const fileInputRef  = useRef<HTMLInputElement>(null);
 
   const [step, setStep]                     = useState<Step>('options');

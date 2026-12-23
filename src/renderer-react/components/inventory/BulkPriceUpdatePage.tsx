@@ -10,7 +10,7 @@ import type { Product, BulkPriceUpdatePreviewRow } from '@/api/types';
 import { api } from '@/api';
 import { loadProducts } from '@/stores/products.store';
 import { formatCurrency, unitLabel } from '@/lib/utils';
-import { useSettingsStore } from '@/stores/settings.store';
+import { useNumberSetting } from '@/stores/settings.store';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -64,8 +64,7 @@ export function BulkPriceUpdatePage() {
   const confirm = useConfirm();
   const isRtl = i18n.dir() === 'rtl';
   const BackIcon = isRtl ? ArrowRight : ArrowLeft;
-  const getSetting = useSettingsStore((s) => s.getSetting);
-  const defaultMarkup = Number(getSetting('default_markup_percent', '20')) || 20;
+  const defaultMarkup = useNumberSetting('default_markup_percent');
 
   // Formula controls
   const [mode, setMode] = useState<'markup_over_cost' | 'increase_current'>('markup_over_cost');

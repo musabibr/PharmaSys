@@ -16,6 +16,7 @@ import { execFile } from 'child_process';
 
 import type { BaseRepository }   from '../../core/repositories/sql/base.repository';
 import { registerBackupDialogs } from './backup-dialogs';
+import { numberSetting }        from '../../core/common/number-settings';
 import { MigrationRepository }  from '../../core/repositories/sql/migration.repository';
 import { recoverDatabase, type Recovery } from '../../core/repositories/sql/database-file';
 import { markCorrectionSeen, unseenCorrection } from '../../core/repositories/sql/migrations/past-records-correction';
@@ -417,9 +418,8 @@ async function startServices(): Promise<void> {
   let backupWarningShown = false;
   async function scheduleAutoBackup(failed = false): Promise<void> {
     if (autoBackupTimer) clearTimeout(autoBackupTimer);
-    const saved = parseFloat(await svc.settings.get('auto_backup_hours') ?? '');
-    const hours = Number.isNaN(saved) ? 1 : saved;
-    if (hours <= 0) return; // 0 turns automatic backups off
+    const hours = numberSetting('auto_backup_hours', await svc.settings.get('auto_backup_hours'));
+    if (hours === 0) return; // turned off
     const interval = hours * 3_600_000;
     const wait = failed ? interval : await svc.backup.untilNextAutomatic(hours);
     autoBackupTimer = setTimeout(async () => {
@@ -446,7 +446,7 @@ async function startServices(): Promise<void> {
     if (recurringExpenseTimer) { clearTimeout(recurringExpenseTimer); recurringExpenseTimer = null; }
     const mode = await svc.settings.get('recurring_generation_mode') ?? 'startup';
     if (mode !== 'scheduled') return;
-    const hour = parseInt(await svc.settings.get('recurring_generation_hour') ?? '0', 10);
+    const hour = numberSetting('recurring_generation_hour', await svc.settings.get('recurring_generation_hour'));
     const now = new Date();
     const target = new Date(now);
     target.setHours(hour, 0, 0, 0);

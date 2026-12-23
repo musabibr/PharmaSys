@@ -9,7 +9,7 @@ import {
 import { api, throwIfError } from '@/api';
 import { loadProducts } from '@/stores/products.store';
 import type { ExpensePaymentMethod, Product, Category, CreatePurchaseItemInput, PurchaseMatchContext } from '@/api/types';
-import { useSettingsStore } from '@/stores/settings.store';
+import { useNumberSetting } from '@/stores/settings.store';
 import { formatCurrency, formatCost, formatDate, formatQuantity, normalizeExpiry, parseCost, cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -275,8 +275,7 @@ function Stepper({ currentStep, hasItems }: { currentStep: Step; hasItems: boole
 
 export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId, initialProductId, initialCost, initialSellPrice, purchaseOrder }: CreatePurchaseFlowProps) {
   const { t } = useTranslation();
-  const getSetting = useSettingsStore((s) => s.getSetting);
-  const defaultMarkup = Number(getSetting('default_markup_percent', '20')) || 20;
+  const defaultMarkup = useNumberSetting('default_markup_percent');
   const canChangeUnits = usePermission('inventory.products.manage');
   const rounding = usePriceRounding();
   const fileInputRef = useRef<HTMLInputElement>(null);

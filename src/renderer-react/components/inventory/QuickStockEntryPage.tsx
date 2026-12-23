@@ -7,7 +7,7 @@ import type { Product } from '@/api/types';
 import { api } from '@/api';
 import { loadProducts } from '@/stores/products.store';
 import { formatCurrency, formatQuantity, unitLabel, parseCost } from '@/lib/utils';
-import { useSettingsStore } from '@/stores/settings.store';
+import { useNumberSetting } from '@/stores/settings.store';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -61,8 +61,7 @@ export function QuickStockEntryPage() {
   const navigate = useNavigate();
   const isRtl = i18n.dir() === 'rtl';
   const BackIcon = isRtl ? ArrowRight : ArrowLeft;
-  const getSetting = useSettingsStore((s) => s.getSetting);
-  const defaultMarkup = Number(getSetting('default_markup_percent', '20')) || 20;
+  const defaultMarkup = useNumberSetting('default_markup_percent');
 
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<string[]>([]);

@@ -40,7 +40,7 @@ export class AuthRepository implements IAuthRepository {
 
   async incrementFailedAttempts(userId: number, newCount: number): Promise<void> {
     await this.base.rawRun(
-      'UPDATE users SET failed_login_attempts = ? WHERE id = ?',
+      'UPDATE users SET failed_login_attempts = ?, locked_until = NULL WHERE id = ?',
       [newCount, userId]
     );
   }

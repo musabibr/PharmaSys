@@ -11,6 +11,7 @@ import type {
 } from '../types/models';
 import { Validate } from '../common/validation';
 import { Money } from '../common/money';
+import { numberSetting } from '../common/number-settings';
 import { BusinessRuleError, InternalError, NotFoundError, ValidationError } from '../types/errors';
 
 /**
@@ -53,11 +54,11 @@ export class CashExchangeService {
       // On unless switched off, as the Settings screen shows it.
       const enabled = (await this.settingsRepo.get('cash_exchange_validation_enabled')) !== 'false';
       const mode = (await this.settingsRepo.get('cash_exchange_validation_mode')) as 'warning' | 'strict' || 'warning';
-      const minCashThreshold = parseInt((await this.settingsRepo.get('cash_exchange_min_threshold')) || '0', 10);
+      const minCashThreshold = numberSetting('cash_exchange_min_threshold', await this.settingsRepo.get('cash_exchange_min_threshold'));
       const allowAdminOverride = (await this.settingsRepo.get('cash_exchange_allow_admin_override')) !== 'false';
       const useRealtime = (await this.settingsRepo.get('cash_exchange_use_realtime')) !== 'false';
       const cashCalculationMode = (await this.settingsRepo.get('cash_calculation_mode')) as 'shift_only' | 'shift_with_reserve' || 'shift_only';
-      const cashReserveAmount = parseInt((await this.settingsRepo.get('cash_reserve_amount')) || '0', 10);
+      const cashReserveAmount = numberSetting('cash_reserve_amount', await this.settingsRepo.get('cash_reserve_amount'));
 
       return {
         enabled,

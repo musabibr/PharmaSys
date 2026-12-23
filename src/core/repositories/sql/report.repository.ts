@@ -8,6 +8,7 @@ import type {
   DashboardStats, PurchaseReport, PurchaseReportFilters,
 } from '../../types/models';
 import { TODAY_SQL } from '../../common/expiry';
+import { numberSetting } from '../../common/number-settings';
 
 /**
  * Consistent cost-per-child SQL fragment.
@@ -533,7 +534,7 @@ export class ReportRepository implements IReportRepository {
     const now = new Date();
     const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-    const expiryDays = parseInt(await this.getSettingFn('expiry_warning_days') ?? '90', 10) || 90;
+    const expiryDays = numberSetting('expiry_warning_days', await this.getSettingFn('expiry_warning_days'));
     const exp = new Date(now.getFullYear(), now.getMonth(), now.getDate() + expiryDays);
     const expiryDate = `${exp.getFullYear()}-${String(exp.getMonth() + 1).padStart(2, '0')}-${String(exp.getDate()).padStart(2, '0')}`;
 

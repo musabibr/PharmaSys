@@ -7,7 +7,7 @@ import { api, throwIfError } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
 import { formatCurrency } from '@/lib/utils';
 import { usePermission } from '@/hooks/usePermission';
-import { useSettingsStore } from '@/stores/settings.store';
+import { useNumberSetting } from '@/stores/settings.store';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -61,8 +61,7 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
   const { t } = useTranslation();
   const isEdit = product != null;
   const canViewCosts = usePermission('inventory.view_costs');
-  const getSetting = useSettingsStore((s) => s.getSetting);
-  const defaultMarkup = Number(getSetting('default_markup_percent', '20')) || 20;
+  const defaultMarkup = useNumberSetting('default_markup_percent');
 
   // ── Product form state ────────────────────────────────────────────────────
   const confirm = useConfirm();

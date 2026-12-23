@@ -6,7 +6,7 @@ import type { Batch } from '@/api/types';
 import { formatCurrency, formatQuantity, unitLabel, parseCost } from '@/lib/utils';
 import { ExpiryInput } from '@/components/ui/expiry-input';
 import { usePermission } from '@/hooks/usePermission';
-import { useSettingsStore } from '@/stores/settings.store';
+import { useNumberSetting } from '@/stores/settings.store';
 
 /** Generate a default batch number: BN-YYYYMMDD-XXX */
 let _batchSeq = 0;
@@ -67,8 +67,7 @@ export function BatchForm({
 }: BatchFormProps) {
   const { t } = useTranslation();
   const canViewCosts = usePermission('inventory.view_costs');
-  const getSetting = useSettingsStore((s) => s.getSetting);
-  const defaultMarkup = Number(getSetting('default_markup_percent', '20')) || 20;
+  const defaultMarkup = useNumberSetting('default_markup_percent');
   const isEditMode = !!batch;
   const hasChildUnit = conversionFactor > 1;
 

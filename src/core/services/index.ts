@@ -68,6 +68,7 @@ export class ServiceContainer {
       this.repos.auth,
       this.repos.user,
       this.bus,
+      this.repos.settings,
       this.dataPath
     ));
   }

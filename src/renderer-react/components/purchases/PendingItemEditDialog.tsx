@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { X, Loader2 } from 'lucide-react';
 import { api } from '@/api';
 import { useApiCall } from '@/api/hooks';
-import { useSettingsStore } from '@/stores/settings.store';
+import { useNumberSetting } from '@/stores/settings.store';
 import { parseCost } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -78,8 +78,7 @@ interface PendingItemEditDialogProps {
 
 export function PendingItemEditDialog({ item, open, onOpenChange, onSave }: PendingItemEditDialogProps) {
   const { t } = useTranslation();
-  const { getSetting } = useSettingsStore();
-  const defaultMarkup = Number(getSetting('default_markup_percent', '20')) || 20;
+  const defaultMarkup = useNumberSetting('default_markup_percent');
 
   const { data: categories } = useApiCall(() => api.categories.getAll(), []);
 

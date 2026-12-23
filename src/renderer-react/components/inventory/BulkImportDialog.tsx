@@ -5,7 +5,7 @@ import * as XLSX from 'xlsx';
 import { api } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
 import { TEMPLATE_HEADERS, TEMPLATE_EXAMPLE_ROW, resolveImportRow } from './productIeSchema';
-import { useSettingsStore } from '@/stores/settings.store';
+import { useNumberSetting } from '@/stores/settings.store';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -199,8 +199,7 @@ function mapRow(
 
 export function BulkImportDialog({ open, onOpenChange, onImported }: BulkImportDialogProps) {
   const { t } = useTranslation();
-  const getSetting = useSettingsStore((s) => s.getSetting);
-  const defaultMarkup = Number(getSetting('default_markup_percent', '20')) || 20;
+  const defaultMarkup = useNumberSetting('default_markup_percent');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // ---- State ----

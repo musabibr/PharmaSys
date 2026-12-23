@@ -51,6 +51,7 @@ import {
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { brokenLimits, numberSetting, type NumberSetting } from '../../../core/common/number-settings';
 import { useTourContext } from '@/tours/TourProvider';
 import { HelpCircle, Check, Play } from 'lucide-react';
 
@@ -186,8 +187,6 @@ export function SettingsPage() {
 
   // ── System Preferences ────────────────────────────────────────────────────
   const [language, setLanguage] = useState('en');
-  const [currency, setCurrency] = useState('SDG');
-  const [lowStockThreshold, setLowStockThreshold] = useState('10');
   const [expiryWarningDays, setExpiryWarningDays] = useState('90');
   const [defaultMarkup, setDefaultMarkup] = useState('20');
   const [shiftsEnabled, setShiftsEnabled] = useState(true);
@@ -251,6 +250,7 @@ export function SettingsPage() {
       const raw = await api.settings.getAll();
       const s = toRecord(raw);
       setSettings(s);
+      const number = (key: NumberSetting) => String(numberSetting(key, s[key]));
 
       setBusinessName(s['business_name'] || '');
       setBusinessAddress(s['business_address'] || '');
@@ -258,28 +258,26 @@ export function SettingsPage() {
       setReceiptHeader(s['receipt_header'] || '');
       setReceiptFooter(s['receipt_footer'] || '');
       setLanguage(s['language'] || 'en');
-      setCurrency(s['currency'] || 'SDG');
-      setLowStockThreshold(s['low_stock_threshold'] || '10');
-      setExpiryWarningDays(s['expiry_warning_days'] || '90');
-      setDefaultMarkup(s['default_markup_percent'] || '20');
+      setExpiryWarningDays(number('expiry_warning_days'));
+      setDefaultMarkup(number('default_markup_percent'));
       setShiftsEnabled(s['shifts_enabled'] !== 'false');
-      setReturnWindowShifts(s['return_window_shifts'] || '2');
-      setReturnWindowDays(s['return_window_days'] || '7');
-      setVoidWindowHours(s['void_window_hours'] || '24');
+      setReturnWindowShifts(number('return_window_shifts'));
+      setReturnWindowDays(number('return_window_days'));
+      setVoidWindowHours(number('void_window_hours'));
       setSessionTimeout(s['session_timeout_minutes'] || '30');
-      setLockoutAttempts(s['account_lockout_attempts'] || '5');
-      setLockoutDuration(s['account_lockout_duration_minutes'] || '15');
+      setLockoutAttempts(number('account_lockout_attempts'));
+      setLockoutDuration(number('account_lockout_duration_minutes'));
       setBankAccounts(parseBankAccounts(s['bank_config']));
-      setBackupInterval(s['auto_backup_hours'] || '2');
+      setBackupInterval(number('auto_backup_hours'));
       setGenerationMode(s['recurring_generation_mode'] || 'startup');
-      setGenerationHour(s['recurring_generation_hour'] || '0');
+      setGenerationHour(number('recurring_generation_hour'));
       setCashExchangeEnabled(s['cash_exchange_validation_enabled'] !== 'false');
       setCashExchangeMode((s['cash_exchange_validation_mode'] as 'warning' | 'strict') || 'warning');
-      setCashExchangeMinThreshold(s['cash_exchange_min_threshold'] || '0');
+      setCashExchangeMinThreshold(number('cash_exchange_min_threshold'));
       setCashExchangeAllowAdminOverride(s['cash_exchange_allow_admin_override'] !== 'false');
       setCashExchangeUseRealtime(s['cash_exchange_use_realtime'] !== 'false');
       setCashCalculationMode((s['cash_calculation_mode'] as 'shift_only' | 'shift_with_reserve') || 'shift_only');
-      setCashReserveAmount(s['cash_reserve_amount'] || '0');
+      setCashReserveAmount(number('cash_reserve_amount'));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('Failed to load settings'));
     }
@@ -317,6 +315,19 @@ export function SettingsPage() {
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /** Says what is wrong with the first number that can't be saved, if any. */
+  function hasBadNumber(fields: Array<[NumberSetting, label: string, value: string]>): boolean {
+    for (const [key, label, value] of fields) {
+      const limits = brokenLimits(key, value);
+      if (!limits) continue;
+      toast.error(t('{{field}}: enter a whole number from {{min}} to {{max}}', {
+        field: t(label), min: limits.min.toLocaleString(), max: limits.max.toLocaleString(),
+      }));
+      return true;
+    }
+    return false;
+  }
 
   // ── Generic multi-key save helper ─────────────────────────────────────────
   async function saveKeys(
@@ -366,51 +377,24 @@ export function SettingsPage() {
   }
 
   async function handleSavePreferences() {
-    const threshold = parseInt(lowStockThreshold, 10);
-    const warningDays = parseInt(expiryWarningDays, 10);
-    const markup = parseInt(defaultMarkup, 10);
-    if (isNaN(threshold) || threshold < 0) {
-      toast.error(t('Low stock threshold must be a non-negative number'));
-      return;
-    }
-    if (isNaN(warningDays) || warningDays < 0) {
-      toast.error(t('Expiry warning days must be a non-negative number'));
-      return;
-    }
-    const returnShifts = parseInt(returnWindowShifts, 10);
-    const returnDays = parseInt(returnWindowDays, 10);
-    const voidHours = parseInt(voidWindowHours, 10);
-    if (isNaN(returnShifts) || returnShifts < 1) {
-      toast.error(t('Return window (shifts) must be at least 1'));
-      return;
-    }
-    if (isNaN(returnDays) || returnDays < 1) {
-      toast.error(t('Return window (days) must be at least 1'));
-      return;
-    }
-    if (isNaN(voidHours) || voidHours < 1) {
-      toast.error(t('Void window (hours) must be at least 1'));
-      return;
-    }
-    if (isNaN(markup) || markup < 0) {
-      toast.error(t('Default markup must be a non-negative number'));
-      return;
-    }
+    if (hasBadNumber([
+      ['default_markup_percent', 'Default Markup %', defaultMarkup],
+      ['return_window_shifts', 'Return Window (Shifts)', returnWindowShifts],
+      ['return_window_days', 'Return Window (Days)', returnWindowDays],
+      ['void_window_hours', 'Void Window (Hours)', voidWindowHours],
+      ['expiry_warning_days', 'Expiry Warning Days', expiryWarningDays],
+    ])) return;
 
     setSavingPreferences(true);
     try {
-      const currencyVal = currency.trim() || 'SDG';
       const keys: Record<string, string> = {
         language,
-        currency: currencyVal,
-        currency_symbol: currencyVal,
-        low_stock_threshold: String(threshold),
-        expiry_warning_days: String(warningDays),
-        default_markup_percent: String(markup),
+        expiry_warning_days: expiryWarningDays,
+        default_markup_percent: defaultMarkup,
         shifts_enabled: String(shiftsEnabled),
-        return_window_shifts: String(returnShifts),
-        return_window_days: String(returnDays),
-        void_window_hours: String(voidHours),
+        return_window_shifts: returnWindowShifts,
+        return_window_days: returnWindowDays,
+        void_window_hours: voidWindowHours,
       };
 
       for (const [key, value] of Object.entries(keys)) {
@@ -475,25 +459,19 @@ export function SettingsPage() {
 
   async function handleSaveSecuritySettings() {
     const timeout = parseInt(sessionTimeout, 10);
-    const attempts = parseInt(lockoutAttempts, 10);
-    const duration = parseInt(lockoutDuration, 10);
     if (isNaN(timeout) || timeout < 1) {
       toast.error(t('Session timeout must be at least 1 minute'));
       return;
     }
-    if (isNaN(attempts) || attempts < 1) {
-      toast.error(t('Lockout attempts must be at least 1'));
-      return;
-    }
-    if (isNaN(duration) || duration < 1) {
-      toast.error(t('Lockout duration must be at least 1 minute'));
-      return;
-    }
+    if (hasBadNumber([
+      ['account_lockout_attempts', 'Lockout Attempts', lockoutAttempts],
+      ['account_lockout_duration_minutes', 'Lockout Duration (minutes)', lockoutDuration],
+    ])) return;
     await saveKeys(
       {
         session_timeout_minutes: String(timeout),
-        account_lockout_attempts: String(attempts),
-        account_lockout_duration_minutes: String(duration),
+        account_lockout_attempts: lockoutAttempts,
+        account_lockout_duration_minutes: lockoutDuration,
       },
       setSavingSecurity,
       'Security settings saved'
@@ -572,6 +550,7 @@ export function SettingsPage() {
   }
 
   async function handleSaveBackupInterval() {
+    if (hasBadNumber([['auto_backup_hours', 'Auto Backup Interval (hours)', backupInterval]])) return;
     setSavingBackupInterval(true);
     try {
       await api.settings.set('auto_backup_hours', backupInterval);
@@ -599,6 +578,10 @@ export function SettingsPage() {
   }
 
   async function handleSaveCashExchangeValidation() {
+    if (hasBadNumber([
+      ['cash_exchange_min_threshold', 'Minimum cash threshold (SDG)', cashExchangeMinThreshold],
+      ['cash_reserve_amount', 'Cash reserve amount (SDG)', cashReserveAmount],
+    ])) return;
     setSavingCashExchange(true);
     try {
       await api.settings.set('cash_exchange_validation_enabled', cashExchangeEnabled ? 'true' : 'false');
@@ -849,16 +832,6 @@ export function SettingsPage() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="currency">{t('Currency')}</Label>
-                    <Input
-                      id="currency"
-                      value={currency}
-                      onChange={(e) => setCurrency(e.target.value)}
-                      placeholder="SDG"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
                     <Label htmlFor="default-markup">{t('Default Markup %')}</Label>
                     <Input
                       id="default-markup"
@@ -929,18 +902,6 @@ export function SettingsPage() {
                         {t('How long after a sale/return it can be voided. Admins can still void an older transaction; it is flagged in the audit log.')}
                       </p>
                     </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="low-stock">{t('Low Stock Threshold')}</Label>
-                    <Input
-                      id="low-stock"
-                      type="number"
-                      min={0}
-                      step={1}
-                      value={lowStockThreshold}
-                      onChange={(e) => setLowStockThreshold(e.target.value)}
-                    />
                   </div>
 
                   <div className="space-y-1.5">

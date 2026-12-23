@@ -19,6 +19,7 @@ import { Validate }        from '../common/validation';
 import { Money }           from '../common/money';
 import { allocateRefund, cashPartOfRefund, lineAmounts, splitAmount } from '../common/sale-math';
 import { isExpired, todayLocalISO } from '../common/expiry';
+import { numberSetting } from '../common/number-settings';
 import type { SaleRights } from '../common/sale-permissions';
 import { NotFoundError, ValidationError, ConflictError, BusinessRuleError, InternalError, PermissionError } from '../types/errors';
 
@@ -64,13 +65,9 @@ export class TransactionService {
     return shift?.id ?? null;
   }
 
-  /** Numeric setting with a fallback default — used for the configurable
-   *  return/void time windows below. */
-  private async _numericSetting(key: string, fallback: number): Promise<number> {
-    if (!this.settingsRepo) return fallback;
-    const raw = await this.settingsRepo.get(key);
-    const n = Number(raw);
-    return Number.isFinite(n) && n > 0 ? n : fallback;
+  /** How far back a sale can be returned or voided. */
+  private async _window(key: 'return_window_shifts' | 'return_window_days' | 'void_window_hours'): Promise<number> {
+    return numberSetting(key, await this.settingsRepo?.get(key));
   }
 
   async getAll(filters: TransactionFilters): Promise<PaginatedResult<Transaction>> {
@@ -273,7 +270,7 @@ export class TransactionService {
     // Time window (configurable via settings)
     if (userRole !== 'admin' && await this._shiftsEnabled()) {
       // N-shift window — transaction must be from one of the user's last N shifts
-      const returnWindowShifts = await this._numericSetting('return_window_shifts', 2);
+      const returnWindowShifts = await this._window('return_window_shifts');
       const recentShiftIds = await this.shiftRepo.getLastNShiftIds(userId, returnWindowShifts);
       if (original.shift_id && !recentShiftIds.includes(original.shift_id)) {
         throw new ValidationError(
@@ -283,7 +280,7 @@ export class TransactionService {
       }
     } else if (original.created_at) {
       // Admin (with shifts on), or anyone (with shifts off): use the N-day date window instead
-      const returnWindowDays = await this._numericSetting('return_window_days', 7);
+      const returnWindowDays = await this._window('return_window_days');
       const txnDate = new Date(original.created_at).getTime();
       const windowStart = Date.now() - returnWindowDays * 24 * 60 * 60 * 1000;
       if (txnDate < windowStart) {
@@ -420,7 +417,7 @@ export class TransactionService {
     // with no trace is a standing fraud-review gap).
     let windowOverride = false;
     if (txn.created_at) {
-      const voidWindowHours = await this._numericSetting('void_window_hours', 24);
+      const voidWindowHours = await this._window('void_window_hours');
       const txnAge = Date.now() - new Date(txn.created_at).getTime();
       if (txnAge > voidWindowHours * 60 * 60 * 1000) {
         if (voidedByRole !== 'admin') {

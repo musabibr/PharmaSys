@@ -8,7 +8,7 @@ import {
 import { api, throwIfError } from '@/api';
 import { loadProducts } from '@/stores/products.store';
 import type { Product, Category } from '@/api/types';
-import { useSettingsStore } from '@/stores/settings.store';
+import { useNumberSetting } from '@/stores/settings.store';
 import { formatCurrency, normalizeExpiry, parseCost, cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -102,8 +102,7 @@ function getItemErrors(item: ImportItem, t: (k: string) => string): string[] {
 
 export function AddItemsDialog({ purchaseId, purchaseNumber, open, onOpenChange, onSuccess }: AddItemsDialogProps) {
   const { t } = useTranslation();
-  const getSetting = useSettingsStore((s) => s.getSetting);
-  const defaultMarkup = Number(getSetting('default_markup_percent', '20')) || 20;
+  const defaultMarkup = useNumberSetting('default_markup_percent');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Step state

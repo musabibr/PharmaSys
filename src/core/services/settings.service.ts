@@ -3,6 +3,7 @@ import type { EventBus }            from '../events/event-bus';
 import type { Setting }             from '../types/models';
 import { Validate }                 from '../common/validation';
 import { ValidationError }          from '../types/errors';
+import { brokenLimits, isNumberSetting } from '../common/number-settings';
 import {
   ROUNDING_RULES_SETTING, ROUNDING_DEFAULT_SETTING, ROUNDING_SMALL_DEFAULT_SETTING,
   customRulesProblem, isRuleId,
@@ -48,6 +49,10 @@ export class SettingsService {
     const k = Validate.requiredString(key, 'Setting key', 100);
     if (!ALLOWED_KEYS.has(k)) {
       throw new ValidationError(`Unknown setting key: ${k}`, 'key');
+    }
+    const limits = isNumberSetting(k) ? brokenLimits(k, String(value)) : null;
+    if (limits) {
+      throw new ValidationError(`${k} must be a whole number from ${limits.min} to ${limits.max}`, k);
     }
     if (k === ROUNDING_RULES_SETTING) {
       const problem = customRulesProblem(String(value));

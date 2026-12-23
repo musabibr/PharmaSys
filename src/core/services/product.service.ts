@@ -9,6 +9,7 @@ import { diffValues }              from '../common/audit-diff';
 import { translateSqlError }       from '../common/sql-errors';
 import { NotFoundError, ValidationError } from '../types/errors';
 import { Money }                   from '../common/money';
+import { numberSetting }           from '../common/number-settings';
 
 export class ProductService {
   constructor(
@@ -211,12 +212,7 @@ export class ProductService {
     if (!Array.isArray(items) || items.length === 0) {
       throw new ValidationError('Items array is required and must not be empty', 'items');
     }
-    let defaultMarkupPercent = 20;
-    if (this.settingsRepo) {
-      const raw = await this.settingsRepo.get('default_markup_percent');
-      const parsed = Number(raw);
-      if (Number.isFinite(parsed) && parsed > 0) defaultMarkupPercent = parsed;
-    }
+    const defaultMarkupPercent = numberSetting('default_markup_percent', await this.settingsRepo?.get('default_markup_percent'));
     const results = await this.repo.bulkCreate(items, { defaultMarkupPercent });
     const successCount = results.filter(r => r.success).length;
     const failedCount = results.length - successCount;

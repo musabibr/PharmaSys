@@ -3,6 +3,7 @@ import { ValidationError, NotFoundError, AuthenticationError } from '@core/types
 import {
   createMockAuthRepo,
   createMockUserRepo,
+  createMockSettingsRepo,
   createMockBus,
   adminUser,
   lockedUser,
@@ -23,8 +24,9 @@ function makeService() {
   const authRepo = createMockAuthRepo();
   const userRepo = createMockUserRepo();
   const bus = createMockBus();
-  const service = new AuthService(authRepo as any, userRepo as any, bus);
-  return { service, authRepo, userRepo, bus };
+  const settings = createMockSettingsRepo();
+  const service = new AuthService(authRepo as any, userRepo as any, bus, settings as any);
+  return { service, authRepo, userRepo, bus, settings };
 }
 
 // ─── Tests ───────────────────────────────────────────────────────────────────

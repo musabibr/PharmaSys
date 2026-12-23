@@ -3,13 +3,13 @@ import * as fs     from 'fs';
 import * as path   from 'path';
 import type { AuthRepository } from '../repositories/sql/auth.repository';
 import type { UserRepository } from '../repositories/sql/user.repository';
+import type { SettingsRepository } from '../repositories/sql/settings.repository';
 import type { EventBus }       from '../events/event-bus';
 import type { UserPublic } from '../types/models';
 import { Validate }             from '../common/validation';
+import { numberSetting }        from '../common/number-settings';
 import { ValidationError, NotFoundError, AuthenticationError, PermissionError } from '../types/errors';
 
-const MAX_LOGIN_ATTEMPTS      = 5;
-const LOGIN_LOCKOUT_MINUTES   = 15;
 const MAX_SECURITY_ATTEMPTS   = 3;
 const SECURITY_LOCKOUT_MINUTES = 15;
 
@@ -60,6 +60,7 @@ export class AuthService {
     private readonly repo:     AuthRepository,
     private readonly userRepo: UserRepository,
     private readonly bus:      EventBus,
+    private readonly settings: Pick<SettingsRepository, 'get'>,
     private readonly dataDir?: string
   ) {}
 
@@ -85,15 +86,20 @@ export class AuthService {
     const valid = verifyPassword(password, user.password_hash);
 
     if (!valid) {
-      const attempts = (user.failed_login_attempts ?? 0) + 1;
+      // Counting starts again once a lock has run out.
+      const attempts = (user.locked_until ? 0 : user.failed_login_attempts ?? 0) + 1;
+      const allowed = numberSetting('account_lockout_attempts', await this.settings.get('account_lockout_attempts'));
 
-      if (attempts >= MAX_LOGIN_ATTEMPTS) {
-        await this.repo.lockAccount(user.id, lockoutUntil(LOGIN_LOCKOUT_MINUTES), attempts);
+      if (attempts >= allowed) {
+        const minutes = numberSetting(
+          'account_lockout_duration_minutes', await this.settings.get('account_lockout_duration_minutes')
+        );
+        await this.repo.lockAccount(user.id, lockoutUntil(minutes), attempts);
         this.bus.emit('auth:event', {
           action: 'account_locked', userId: user.id, username: user.username,
         });
         throw new ValidationError(
-          `Too many failed attempts. Account locked for ${LOGIN_LOCKOUT_MINUTES} minutes.`,
+          `Too many failed attempts. Account locked for ${minutes} minutes.`,
           'locked'
         );
       }
@@ -163,6 +169,7 @@ export class AuthService {
 
     const hash = hashPassword(newPassword);
     await this.repo.updatePassword(targetUserId, hash, mustChange);
+    await this.repo.unlockAccount(targetUserId);
 
     this.bus.emit('auth:event', {
       action: 'password_reset', userId: requestedBy,
@@ -203,7 +210,7 @@ export class AuthService {
     const valid = verifyPassword(normalised, user.security_answer_hash);
 
     if (!valid) {
-      const attempts = (user.security_answer_failed_attempts ?? 0) + 1;
+      const attempts = (user.security_answer_locked_until ? 0 : user.security_answer_failed_attempts ?? 0) + 1;
       if (attempts >= MAX_SECURITY_ATTEMPTS) {
         await this.repo.updateSecurityAnswerAttempts(
           user.id, attempts, lockoutUntil(SECURITY_LOCKOUT_MINUTES)
@@ -221,6 +228,7 @@ export class AuthService {
     await this.repo.clearSecurityAnswerLock(user.id);
     const hash = hashPassword(newPassword);
     await this.repo.updatePassword(user.id, hash, false);
+    await this.repo.unlockAccount(user.id);
 
     this.bus.emit('auth:event', {
       action: 'password_reset', userId: user.id, username: uname,

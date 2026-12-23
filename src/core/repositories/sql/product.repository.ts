@@ -230,8 +230,7 @@ export class ProductRepository implements IProductRepository {
     opts?: { defaultMarkupPercent?: number }
   ): Promise<Array<{ success: boolean; name: string; error?: string; id?: number }>> {
     const results: Array<{ success: boolean; name: string; error?: string; id?: number }> = [];
-    const markupPct = opts?.defaultMarkupPercent && opts.defaultMarkupPercent > 0
-      ? opts.defaultMarkupPercent : 20;
+    const markupPct = opts?.defaultMarkupPercent ?? 20;
 
     await this.base.inTransaction(async () => {
       for (const item of items) {
