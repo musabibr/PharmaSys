@@ -9,7 +9,7 @@ import { PageTurner } from '@/components/ui/data-pagination';
 import { Input } from '@/components/ui/input';
 import { QtyInput } from '@/components/ui/qty-input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { priceFromMarkup } from '../../../core/common/purchase-match';
+import { priceFromMarkup } from '../../../core/common/batch-prices';
 import { LineDialog } from './LineDialog';
 import { badExpiry, changeCost, changeLine, isComplete, linesTotal, type ImportItem } from './lines';
 import type { InvoiceLines } from './useInvoiceLines';

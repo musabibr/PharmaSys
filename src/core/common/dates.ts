@@ -111,6 +111,12 @@ export function todayLocalISO(): string {
   return toLocalISODate(new Date());
 }
 
+/** Now, as SQLite's datetime('now','localtime') writes it into every table. */
+export function nowLocal(): string {
+  const d = new Date();
+  return `${toLocalISODate(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
 /** Number of days (28–31) in a 1-based month. */
 export function daysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();

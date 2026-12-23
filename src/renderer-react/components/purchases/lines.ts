@@ -6,7 +6,8 @@ import type { CreatePurchaseItemInput, Product, PythonPdfParsedRow } from '@/api
 import { nextBatchNumber } from '@/lib/batch-number';
 import { normalizeExpiry } from '@/lib/utils';
 import { lineTotal } from '../../../core/common/purchase-lines';
-import { priceFromMarkup, type MatchPick, type PickResult } from '../../../core/common/purchase-match';
+import { priceFromMarkup } from '../../../core/common/batch-prices';
+import type { MatchPick, PickResult } from '../../../core/common/purchase-match';
 
 export interface ImportItem {
   _key: string;

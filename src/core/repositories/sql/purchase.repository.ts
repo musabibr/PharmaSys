@@ -1,5 +1,6 @@
 import type { BaseRepository } from './base.repository';
 import { containsText } from './search';
+import { packPriceSql, unitPriceSql } from './price-sql';
 import type { IPurchaseRepository } from '../../types/repositories';
 import type {
   Purchase, PurchaseItem, PurchasePayment, PurchaseFilters,
@@ -126,19 +127,16 @@ export class PurchaseRepository implements IPurchaseRepository {
   async getMatchContext(productIds: readonly number[]): Promise<PurchaseMatchContextRow[]> {
     if (productIds.length === 0) return [];
     const marks = productIds.map(() => '?').join(',');
-    const price = (col: 'parent' | 'child') => col === 'parent'
-      ? 'CASE WHEN b.selling_price_parent_override > 0 THEN b.selling_price_parent_override ELSE b.selling_price_parent END'
-      : 'CASE WHEN b.selling_price_child_override > 0 THEN b.selling_price_child_override ELSE b.selling_price_child END';
     const sellable = `b.product_id = p.id AND b.status = 'active' AND b.quantity_base > 0 AND b.expiry_date >= ${TODAY_SQL}`;
     const lastLine = 'FROM purchase_items pi JOIN purchases pu ON pu.id = pi.purchase_id WHERE pi.product_id = p.id ORDER BY pu.purchase_date DESC, pi.id DESC LIMIT 1';
     return await this.base.getAll<PurchaseMatchContextRow>(
       `SELECT p.id AS product_id, p.parent_unit, p.child_unit,
               COALESCE(NULLIF(p.conversion_factor, 0), 1) AS conversion_factor,
               COALESCE((SELECT SUM(b.quantity_base) FROM batches b WHERE b.product_id = p.id AND b.quantity_base > 0), 0) AS stock_base,
-              (SELECT ${price('parent')} FROM batches b WHERE ${sellable} ORDER BY b.expiry_date ASC, b.id ASC LIMIT 1) AS current_price,
-              (SELECT ${price('child')} FROM batches b WHERE ${sellable} ORDER BY b.expiry_date ASC, b.id ASC LIMIT 1) AS current_price_child,
-              (SELECT ${price('parent')} FROM batches b WHERE b.product_id = p.id ORDER BY b.created_at DESC, b.id DESC LIMIT 1) AS last_price,
-              (SELECT ${price('child')} FROM batches b WHERE b.product_id = p.id ORDER BY b.created_at DESC, b.id DESC LIMIT 1) AS last_price_child,
+              (SELECT ${packPriceSql('b')} FROM batches b WHERE ${sellable} ORDER BY b.expiry_date ASC, b.id ASC LIMIT 1) AS current_price,
+              (SELECT ${unitPriceSql('b')} FROM batches b WHERE ${sellable} ORDER BY b.expiry_date ASC, b.id ASC LIMIT 1) AS current_price_child,
+              (SELECT ${packPriceSql('b')} FROM batches b WHERE b.product_id = p.id ORDER BY b.created_at DESC, b.id DESC LIMIT 1) AS last_price,
+              (SELECT ${unitPriceSql('b')} FROM batches b WHERE b.product_id = p.id ORDER BY b.created_at DESC, b.id DESC LIMIT 1) AS last_price_child,
               (SELECT b.cost_per_parent FROM batches b WHERE b.product_id = p.id ORDER BY b.created_at DESC, b.id DESC LIMIT 1) AS last_batch_cost,
               (SELECT pi.cost_per_parent * 1.0 / COALESCE(NULLIF(pi.conversion_factor_snapshot, 0), 1) ${lastLine}) AS last_cost_per_base,
               (SELECT pu.purchase_date ${lastLine}) AS last_cost_date,
@@ -841,9 +839,7 @@ export class PurchaseRepository implements IPurchaseRepository {
       ),
       fifo_sell AS (
         SELECT b.product_id,
-               MAX(CASE WHEN b.selling_price_parent_override > 0
-                        THEN b.selling_price_parent_override
-                        ELSE b.selling_price_parent END) as price
+               MAX(${packPriceSql('b')}) as price
         FROM batches b
         WHERE b.status = 'active' AND b.quantity_base > 0 AND b.expiry_date >= ${TODAY_SQL}
         GROUP BY b.product_id

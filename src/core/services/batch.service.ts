@@ -12,6 +12,8 @@ import { diffValues }             from '../common/audit-diff';
 import { NotFoundError, ValidationError, ConflictError, BusinessRuleError } from '../types/errors';
 import { translateSqlError }     from '../common/sql-errors';
 import { Money }                  from '../common/money';
+import { editedPrices, packPrice, priceColumns, unitPrice } from '../common/batch-prices';
+import { nowLocal }               from '../common/dates';
 import { batchExpiry, isExpired } from '../common/expiry';
 
 export class BatchService {
@@ -87,47 +89,13 @@ export class BatchService {
         selling_price_child_override: sellChild,
         status,
       });
-    } catch (err: any) {
-      // Keep the batch-number case's more specific copy (it can name the
-      // offending value); everything else goes through the shared mapper
-      // so it surfaces as a field error instead of a generic 500 (H7).
-      if (err?.message?.includes('UNIQUE constraint failed') && err?.message?.includes('idx_batches_product_batch')) {
-        throw new ValidationError(`Batch number "${data.batch_number}" already exists for this product.`, 'batch_number');
-      }
-      throw translateSqlError(err);
+    } catch (err) {
+      throw this._saveError(err, data.batch_number, product.name);
     }
-
-
     const newId = result.lastInsertRowid as number;
 
-    // Auto-propagate: new batch's selling prices → all older batches of the same product
-    if (sellParent > 0) {
-      const sellChildBase = sellParent ? Money.divideToChild(sellParent, cf) : 0;
-      // D2/D4: capture what each affected batch's price WAS before this
-      // cascade overwrites it — this previously had no audit event at all
-      // (just a console.log), so a mistaken price cascade had nothing to
-      // roll back to and no trace in the audit log.
-      const affected = await this.repo.getBatchesForPriceCascade(data.product_id, newId);
-      const propagated = await this.repo.propagateSellingPrices(
-        data.product_id, newId,
-        sellParent, sellChildBase, sellParent, sellChild
-      );
-      if (propagated > 0) {
-        this.bus.emit('entity:mutated', {
-          action: 'PROPAGATE_SELLING_PRICE', table: 'products',
-          recordId: data.product_id, userId,
-          oldValues: {
-            batches: affected.map(b => ({ batch_id: b.id, selling_price_parent: b.selling_price_parent, selling_price_child: b.selling_price_child })),
-          },
-          newValues: {
-            selling_price_parent: sellParent,
-            selling_price_child: sellChildBase,
-            source_batch_id: newId,
-            batches_updated: propagated,
-          },
-        });
-      }
-    }
+    const created = await this.getById(newId);
+    await this.passOnPrice(created, userId);
 
     this.bus.emit('entity:mutated', {
       action: 'CREATE_BATCH', table: 'batches',
@@ -139,7 +107,7 @@ export class BatchService {
       },
     });
 
-    return await this.getById(newId);
+    return created;
   }
 
   async update(id: number, data: Partial<UpdateBatchInput>, userId: number): Promise<Batch> {
@@ -192,7 +160,7 @@ export class BatchService {
     }
 
     // Validate selling prices are non-negative
-    if (data.selling_price_parent !== undefined && data.selling_price_parent < 0) {
+    if ((data.selling_price_parent_override ?? data.selling_price_parent ?? 0) < 0) {
       throw new ValidationError('Selling price cannot be negative', 'selling_price_parent');
     }
     if (data.cost_per_parent !== undefined && data.cost_per_parent < 0) {
@@ -204,57 +172,18 @@ export class BatchService {
     // NOTE: cost edits are allowed even after sales. Past sales snapshot their own
     // cost_price into transaction_items, so editing the batch cost only affects future
     // COGS/margin — it does not rewrite already-recorded sales.
+    const { columns, newPrice } = editedPrices(existing, data, existing.conversion_factor ?? 1);
+    const change: Partial<UpdateBatchInput> = { ...data, ...columns };
 
-    // Auto-recalculate base child prices when parent prices change.
-    // Cost may be fractional (3 dp); selling prices stay whole SDG.
-    const cf = existing.conversion_factor ?? 1;
-    if (data.cost_per_parent !== undefined) {
-      data.cost_per_parent = Money.roundCost(data.cost_per_parent);
-      if (cf > 1) {
-        data.cost_per_child = Money.costPerChild(data.cost_per_parent, cf);
-      }
-    }
-    if ((data.selling_price_parent !== undefined || data.selling_price_parent_override !== undefined) && cf > 1) {
-      const newSellParent = data.selling_price_parent_override
-        ?? data.selling_price_parent
-        ?? existing.selling_price_parent_override
-        ?? existing.selling_price_parent
-        ?? 0;
-      data.selling_price_child = Money.divideToChild(newSellParent, cf);
-    }
-
-    // D2: a genuine selling-price edit through this form opts the batch out
-    // of future automatic price-cascade propagation (purchase receiving,
-    // new-batch creation) until the flag is cleared by a cascade-eligible
-    // write — otherwise a deliberate manual price is silently overwritten
-    // by whatever price the next invoice line happens to carry.
-    const priceChanged =
-      (data.selling_price_parent !== undefined && data.selling_price_parent !== existing.selling_price_parent) ||
-      (data.selling_price_parent_override !== undefined && data.selling_price_parent_override !== existing.selling_price_parent_override) ||
-      (data.selling_price_child !== undefined && data.selling_price_child !== existing.selling_price_child) ||
-      (data.selling_price_child_override !== undefined && data.selling_price_child_override !== existing.selling_price_child_override);
-    if (priceChanged) {
-      // Local-time string to match every other timestamp in the schema
-      // (datetime('now','localtime')) — this column is a NULL/NOT-NULL
-      // marker for the cascade check, not a value compared against SQL
-      // dates, but stays consistent for anyone reading the raw column.
-      const n = new Date();
-      const pad = (v: number) => String(v).padStart(2, '0');
-      data.price_manually_set_at =
-        `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())} ${pad(n.getHours())}:${pad(n.getMinutes())}:${pad(n.getSeconds())}`;
-    }
+    // D2: a selling price set through this form is deliberate, so later
+    // deliveries leave it alone until the whole product gets a new price.
+    if (newPrice) change.price_manually_set_at = nowLocal();
 
     let success = false;
     try {
-      success = await this.repo.update(id, existing.version, data);
-    } catch (err: any) {
-      // Keep the batch-number case's more specific copy (it can name the
-      // offending value); everything else goes through the shared mapper
-      // so it surfaces as a field error instead of a generic 500 (H7).
-      if (err?.message?.includes('UNIQUE constraint failed') && err?.message?.includes('idx_batches_product_batch')) {
-        throw new ValidationError(`Batch number "${data.batch_number}" already exists for this product.`, 'batch_number');
-      }
-      throw translateSqlError(err);
+      success = await this.repo.update(id, existing.version, change);
+    } catch (err) {
+      throw this._saveError(err, change.batch_number ?? existing.batch_number, existing.product_name);
     }
 
     if (!success) {
@@ -276,52 +205,16 @@ export class BatchService {
       });
     }
 
-    // Auto-propagate: if selling prices changed AND this is the latest batch,
-    // push the new selling prices to all older batches of the same product.
-    const sellingPriceChanged = (
-      data.selling_price_parent !== undefined ||
-      data.selling_price_parent_override !== undefined ||
-      data.selling_price_child !== undefined ||
-      data.selling_price_child_override !== undefined
-    );
-    if (sellingPriceChanged) {
-      const latestId = await this.repo.getLatestBatchId(existing.product_id!);
-      if (latestId === id) {
-        // Re-read the updated batch to get the final prices
-        const updated = await this.repo.getById(id);
-        if (updated) {
-          const affected = await this.repo.getBatchesForPriceCascade(existing.product_id!, id);
-          const propagated = await this.repo.propagateSellingPrices(
-            existing.product_id!, id,
-            updated.selling_price_parent ?? 0,
-            updated.selling_price_child ?? 0,
-            updated.selling_price_parent_override ?? updated.selling_price_parent ?? 0,
-            updated.selling_price_child_override ?? updated.selling_price_child ?? 0
-          );
-          if (propagated > 0) {
-            this.bus.emit('entity:mutated', {
-              action: 'PROPAGATE_SELLING_PRICE', table: 'products',
-              recordId: existing.product_id!, userId,
-              oldValues: {
-                batches: affected.map(b => ({ batch_id: b.id, selling_price_parent: b.selling_price_parent, selling_price_child: b.selling_price_child })),
-              },
-              newValues: {
-                selling_price_parent: updated.selling_price_parent ?? 0,
-                selling_price_child: updated.selling_price_child ?? 0,
-                source_batch_id: id,
-                batches_updated: propagated,
-              },
-            });
-          }
-        }
-      }
+    const updated = await this.getById(id);
+    if (newPrice && await this.repo.getLatestBatchId(existing.product_id) === id) {
+      await this.passOnPrice(updated, userId);
     }
 
     // Record the PREVIOUS value of every field the patch actually changed — the
     // audit trail otherwise only shows what a batch became, never what it was.
     const { oldValues, newValues } = diffValues(
       existing as unknown as Record<string, unknown>,
-      data as Record<string, unknown>,
+      change as Record<string, unknown>,
     );
 
     this.bus.emit('entity:mutated', {
@@ -329,7 +222,44 @@ export class BatchService {
       recordId: id, userId, oldValues, newValues,
     });
 
-    return await this.getById(id);
+    return updated;
+  }
+
+  /**
+   * Give the product's other batches the price of this one, except those with
+   * a price set by hand. The till sells the oldest stock first, so a new price
+   * would otherwise only count once that is gone. Costs stay: every batch keeps
+   * its own.
+   */
+  async passOnPrice(source: Batch, userId: number): Promise<void> {
+    const price = packPrice(source);
+    if (price <= 0) return;
+    const before = await this.repo.passOnPrices(source.product_id, source.id, priceColumns(
+      { cost: source.cost_per_parent, price, pricePerUnit: unitPrice(source) }, source.conversion_factor ?? 1,
+    ));
+    if (before.length === 0) return;
+    // About a product, not one batch: with table 'batches' it would show up in
+    // the history of whichever batch has the product's number (I1/I2).
+    this.bus.emit('entity:mutated', {
+      action: 'PROPAGATE_SELLING_PRICE', table: 'products',
+      recordId: source.product_id, userId,
+      oldValues: { batches: before },
+      newValues: {
+        selling_price_parent: price,
+        selling_price_child: unitPrice(source),
+        source_batch_id: source.id,
+        batches_updated: before.length,
+      },
+    });
+  }
+
+  /** A failed save as the user should see it. */
+  private _saveError(err: unknown, batchNumber: string | null | undefined, productName: string | undefined): unknown {
+    const known = translateSqlError(err);
+    if (known instanceof ValidationError && known.field === 'batch_number') {
+      return new ValidationError(`Batch number "${batchNumber}" already exists for "${productName}". Use another number.`, 'batch_number');
+    }
+    return known;
   }
 
   async reportDamage(

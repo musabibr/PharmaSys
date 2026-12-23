@@ -1,5 +1,6 @@
 import type { BaseRepository } from './base.repository';
 import { containsText } from './search';
+import { packPriceSql, unitPriceSql } from './price-sql';
 import type { IProductRepository } from '../../types/repositories';
 import type { Product, ProductFilters, PaginatedResult, CreateProductInput, UpdateProductInput, BulkCreateProductInput } from '../../types/models';
 import { Money } from '../../common/money';
@@ -17,16 +18,12 @@ export class ProductRepository implements IProductRepository {
 
   /** Effective parent selling price from the first FIFO (oldest-expiry) active batch. */
   private static readonly SELL_PRICE_SUBQUERY =
-    `COALESCE((SELECT CASE WHEN b.selling_price_parent_override > 0
-                           THEN b.selling_price_parent_override
-                           ELSE b.selling_price_parent END
+    `COALESCE((SELECT ${packPriceSql('b')}
               FROM batches b
               WHERE b.product_id = p.id AND b.status = 'active' AND b.quantity_base > 0
                 AND b.expiry_date >= ${TODAY_SQL}
               ORDER BY b.expiry_date ASC, b.id ASC LIMIT 1), 0) as selling_price,
-     COALESCE((SELECT CASE WHEN b.selling_price_child_override > 0
-                           THEN b.selling_price_child_override
-                           ELSE COALESCE(b.selling_price_child, 0) END
+     COALESCE((SELECT ${unitPriceSql('b')}
               FROM batches b
               WHERE b.product_id = p.id AND b.status = 'active' AND b.quantity_base > 0
                 AND b.expiry_date >= ${TODAY_SQL}

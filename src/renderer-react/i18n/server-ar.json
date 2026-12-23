@@ -78,7 +78,7 @@
   "A category with this name already exists.": "توجد فئة بهذا الاسم.",
   "An expense category with this name already exists.": "توجد فئة مصروفات بهذا الاسم.",
   "This batch number already exists for this product.": "رقم الدفعة هذا موجود بالفعل لهذا المنتج.",
-  "Batch number \"{{1}}\" already exists for this product.": "رقم الدفعة «{{1}}» موجود بالفعل لهذا المنتج.",
+  "Batch number \"{{1}}\" already exists for \"{{2}}\". Use another number.": "رقم الدفعة «{{1}}» موجود بالفعل للمنتج «{{2}}». استخدم رقمًا آخر.",
   "Cannot read the expiry date \"{{1}}\" of \"{{2}}\". Use month/year, for example 06/27.": "تعذّرت قراءة تاريخ الصلاحية «{{1}}» للصنف «{{2}}». اكتبه بصيغة شهر/سنة، مثل 06/27.",
   "Cannot read the expiry date \"{{1}}\". Use month/year, for example 06/27.": "تعذّرت قراءة تاريخ الصلاحية «{{1}}». اكتبه بصيغة شهر/سنة، مثل 06/27.",
   "Batch was modified by another operation. Please refresh and try again.": "تغيّرت الدفعة بعملية أخرى. حدّث الصفحة ثم حاول مرة أخرى.",

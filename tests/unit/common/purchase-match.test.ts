@@ -1,9 +1,10 @@
 import {
-  unitKey, sameUnit, unitsDiffer, guessCountsIn, toReceivingUnits, markupPct, priceFromMarkup,
+  unitKey, sameUnit, unitsDiffer, guessCountsIn, toReceivingUnits, markupPct,
   suggestSellChoice, suggestRescale, stockAfter, priceInUnits, invoiceHasUnits,
   pickForExisting, pickForNew, evaluatePick, lineBasis, restateLine, productFinder,
   type InvoiceLine, type ProductNow, type PriceRules,
 } from '@core/common/purchase-match';
+import { priceFromMarkup } from '@core/common/batch-prices';
 import { BUILT_IN_ROUNDING_RULES } from '@core/common/price-rounding';
 
 const box10 = { parentUnit: 'Box', childUnit: 'Strip', convFactor: 10 };

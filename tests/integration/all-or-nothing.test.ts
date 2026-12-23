@@ -26,7 +26,7 @@ it('a batch quantity edit and the adjustment that explains it', async () => {
 
 it('a new batch and the price it passes on', async () => {
   const { product, batchIds } = await till.stock({ price: 100, batches: [10] });
-  jest.spyOn(ctx.repos.batch, 'propagateSellingPrices').mockRejectedValue(FAILURE);
+  jest.spyOn(ctx.repos.batch, 'passOnPrices').mockRejectedValue(FAILURE);
   await expect(ctx.services.batch.create({
     product_id: product.id, quantity_base: 5, cost_per_parent: 60, selling_price_parent: 120, expiry_date: '06/31',
   } as any, ADMIN)).rejects.toThrow('disk full');

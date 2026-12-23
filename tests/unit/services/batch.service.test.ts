@@ -171,10 +171,7 @@ describe('BatchService', () => {
       productRepo.getById.mockResolvedValue(sampleProduct);
       batchRepo.create.mockResolvedValue(runResult(9));
       batchRepo.getById.mockResolvedValue(sampleBatch);
-      batchRepo.getBatchesForPriceCascade.mockResolvedValue([
-        { id: 2, selling_price_parent: 7000, selling_price_child: 350 },
-      ]);
-      batchRepo.propagateSellingPrices.mockResolvedValue(1);
+      batchRepo.passOnPrices.mockResolvedValue([{ batch_id: 2, selling_price_parent: 7000, selling_price_child: 350 }]);
 
       await svc.create(createInput, 1);
 
@@ -190,10 +187,7 @@ describe('BatchService', () => {
       productRepo.getById.mockResolvedValue(sampleProduct);
       batchRepo.create.mockResolvedValue(runResult(9));
       batchRepo.getById.mockResolvedValue(sampleBatch);
-      // Repo already excludes manually-priced batches from both queries —
-      // simulate "nothing left to cascade to".
-      batchRepo.getBatchesForPriceCascade.mockResolvedValue([]);
-      batchRepo.propagateSellingPrices.mockResolvedValue(0);
+      batchRepo.passOnPrices.mockResolvedValue([]);
 
       await svc.create(createInput, 1);
 
@@ -352,12 +346,9 @@ describe('BatchService', () => {
       const { svc, batchRepo, bus } = createService();
       batchRepo.getById
         .mockResolvedValueOnce(sampleBatch) // existing
-        .mockResolvedValue({ ...sampleBatch, selling_price_parent: 900, selling_price_child: 45 }); // re-read after write
+        .mockResolvedValue({ ...sampleBatch, selling_price_parent: 900, selling_price_parent_override: 900 }); // re-read after write
       batchRepo.getLatestBatchId.mockResolvedValue(1);
-      batchRepo.getBatchesForPriceCascade.mockResolvedValue([
-        { id: 2, selling_price_parent: 800, selling_price_child: 40 },
-      ]);
-      batchRepo.propagateSellingPrices.mockResolvedValue(1);
+      batchRepo.passOnPrices.mockResolvedValue([{ batch_id: 2, selling_price_parent: 800, selling_price_child: 40 }]);
 
       await svc.update(1, { selling_price_parent: 900 } as any, 1);
 

@@ -7,6 +7,7 @@
  *
  * Pure: shared by the renderer and the tests; no Node or DOM APIs.
  */
+import { priceFromMarkup } from './batch-prices';
 import { roundPrice, type RoundingRule } from './price-rounding';
 
 /** Spellings seen on invoices and in product records, by the unit they mean. */
@@ -233,11 +234,6 @@ export function markupPct(price: number, cost: number): number | null {
   const c = Number(cost) || 0;
   if (!(c > 0)) return null;
   return Math.round(((Number(price) || 0) - c) * 1000 / c) / 10;
-}
-
-/** The price that earns `pct` % over the cost, in whole SDG. */
-export function priceFromMarkup(cost: number, pct: number): number {
-  return Math.round((Number(cost) || 0) * (1 + (Number(pct) || 0) / 100));
 }
 
 export interface SellChoice {

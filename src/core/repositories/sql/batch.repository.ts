@@ -1,11 +1,13 @@
 import type { BaseRepository } from './base.repository';
 import { containsText } from './search';
+import { packPriceSql, unitPriceSql } from './price-sql';
 import type { IBatchRepository, IFIFOBatch } from '../../types/repositories';
 import type {
   Batch, BatchStatus, CreateBatchInput, UpdateBatchInput,
   InventoryAdjustment, AdjustmentFilters, AdjustmentType, BatchFilters,
   LatestBatchPricing, PaginatedResult,
 } from '../../types/models';
+import type { PriceColumns } from '../../common/batch-prices';
 import { TODAY_SQL } from '../../common/expiry';
 import { PAGINATION } from '../../common/constants';
 export class BatchRepository implements IBatchRepository {
@@ -361,9 +363,7 @@ export class BatchRepository implements IBatchRepository {
               c.name AS category_name,
               COALESCE(NULLIF(p.conversion_factor, 0), 1) AS conversion_factor,
               lb.cost_per_parent AS latest_cost,
-              (SELECT CASE WHEN b2.selling_price_parent_override > 0
-                           THEN b2.selling_price_parent_override
-                           ELSE b2.selling_price_parent END
+              (SELECT ${packPriceSql('b2')}
                  FROM batches b2
                 WHERE b2.product_id = p.id AND b2.status = 'active'
                   AND b2.quantity_base > 0 AND b2.expiry_date >= ${TODAY_SQL}
@@ -408,44 +408,43 @@ export class BatchRepository implements IBatchRepository {
   }
 
   /**
-   * Propagate selling prices from a source batch to all OTHER active batches
-   * of the same product. Only selling prices are updated — cost prices are
-   * batch-specific and left untouched.
+   * Give the product's other batches on sale these selling prices, except those
+   * with a price set by hand (price_manually_set_at). Returns the batches that
+   * changed, with what they cost before.
    */
-  async propagateSellingPrices(
+  async passOnPrices(
     productId: number,
-    excludeBatchId: number,
-    sellingPriceParent: number,
-    sellingPriceChild: number,
-    sellingPriceParentOverride: number,
-    sellingPriceChildOverride: number
-  ): Promise<number> {
-    // D2: a batch with a manually-set price opts out of this cascade — see
-    // price_manually_set_at, set by BatchService.update on a genuine
-    // selling-price edit.
-    return await this.base.runAndGetChanges(
-      `UPDATE batches SET
-         selling_price_parent = ?,
-         selling_price_child = ?,
-         selling_price_parent_override = ?,
-         selling_price_child_override = ?,
-         version = version + 1,
-         updated_at = datetime('now', 'localtime')
-       WHERE product_id = ? AND id != ?
-         AND status = 'active'
-         AND price_manually_set_at IS NULL`,
-      [sellingPriceParent, sellingPriceChild, sellingPriceParentOverride, sellingPriceChildOverride, productId, excludeBatchId]
+    exceptId: number,
+    prices: PriceColumns,
+  ): Promise<Array<{ batch_id: number; selling_price_parent: number; selling_price_child: number }>> {
+    const pack = packPriceSql('batches');
+    const unit = unitPriceSql('batches');
+    const changing = `product_id = ? AND id != ? AND status = 'active' AND price_manually_set_at IS NULL
+         AND (${pack} != ? OR ${unit} != ?)`;
+    const params = [productId, exceptId, prices.selling_price_parent_override, prices.selling_price_child_override];
+    const before = await this.base.getAll<{ batch_id: number; selling_price_parent: number; selling_price_child: number }>(
+      `SELECT id AS batch_id, ${pack} AS selling_price_parent, ${unit} AS selling_price_child
+       FROM batches WHERE ${changing} ORDER BY id`,
+      params
     );
-  }
-
-  /** Batches a price cascade WOULD affect (before writing) — lets the
-   *  caller capture oldValues for an auditable/reversible event (D2/D4). */
-  async getBatchesForPriceCascade(productId: number, excludeBatchId: number): Promise<Array<{ id: number; selling_price_parent: number; selling_price_child: number | null }>> {
-    return await this.base.getAll(
-      `SELECT id, selling_price_parent, selling_price_child FROM batches
-       WHERE product_id = ? AND id != ? AND status = 'active' AND price_manually_set_at IS NULL`,
-      [productId, excludeBatchId]
-    );
+    if (before.length > 0) {
+      await this.base.run(
+        `UPDATE batches SET
+           selling_price_parent = ?,
+           selling_price_child = ?,
+           selling_price_parent_override = ?,
+           selling_price_child_override = ?,
+           version = version + 1,
+           updated_at = datetime('now', 'localtime')
+         WHERE ${changing}`,
+        [
+          prices.selling_price_parent, prices.selling_price_child,
+          prices.selling_price_parent_override, prices.selling_price_child_override,
+          ...params,
+        ]
+      );
+    }
+    return before;
   }
 
   /**
