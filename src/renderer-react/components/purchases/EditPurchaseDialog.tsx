@@ -269,13 +269,15 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
       });
 
       if (hasScheduleChanges) {
-        if (hasStructuralChanges) {
-          // Structure changed (adds/removals) — replace all unpaid with new schedule
+        if (hasStructuralChanges || totalAmount !== purchase.total_amount) {
+          // Structure changed (adds/removals) — replace all unpaid with new schedule.
+          // A new total does the same: the server has just fitted the stored
+          // instalments to it and may have removed some of them.
           const allUnpaid = [
             ...unpaidPayments.map(p => ({ amount: p.amount, due_date: p.due_date })),
             ...newInstallments.map(i => ({ amount: i.amount, due_date: i.due_date })),
           ];
-          await api.purchases.replaceUnpaidSchedule(purchase.id, allUnpaid);
+          if (allUnpaid.length > 0) await api.purchases.replaceUnpaidSchedule(purchase.id, allUnpaid);
         } else {
           // Only amounts/dates changed — use existing update
           const payments = unpaidPayments.map(p => ({ id: p.id, amount: p.amount, due_date: p.due_date }));

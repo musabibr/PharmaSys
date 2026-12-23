@@ -13,12 +13,14 @@ import type {
   PaymentAdjustmentStrategy, PurchasePendingItem, EnrichedPendingItem,
   SupplierProductFilters, SupplierProductRecord,
   ProductSupplierRecord, PurchaseMatchContext,
+  PurchasePaymentStatus,
 } from '../types/models';
 import { Validate } from '../common/validation';
 import { Money } from '../common/money';
 import { batchExpiry, isNoExpiry, todayLocalISO } from '../common/expiry';
 import { NotFoundError, ValidationError, BusinessRuleError, InternalError } from '../types/errors';
 import { diffValues } from '../common/audit-diff';
+import { addDaysISO } from '../common/dates';
 
 /** How purchases reach the purchase orders they deliver, without depending on the order service. */
 export interface PurchaseOrderLinker {
@@ -223,15 +225,12 @@ export class PurchaseService {
       data.total_amount = Money.round(Validate.nonNegativeNumber(data.total_amount, 'Total amount'));
     }
 
-    await this.purchaseRepo.update(id, data);
-
-    // If total_amount was changed, recalculate payment status
-    if (data.total_amount !== undefined) {
-      const paidTotal = await this.purchaseRepo.getPaidTotal(id);
-      const newStatus = paidTotal >= data.total_amount ? 'paid' as const
-        : paidTotal > 0 ? 'partial' as const : 'unpaid' as const;
-      await this.purchaseRepo.updateTotals(id, paidTotal, newStatus);
-    }
+    await this.base.inTransaction(async () => {
+      await this.purchaseRepo.update(id, data);
+      if (data.total_amount !== undefined && data.total_amount !== existing.total_amount) {
+        await this._applyTotal(id, data.total_amount);
+      }
+    });
 
     // Diff against the full before-state — the hardcoded 4-field oldValues
     // above missed total_amount/alert_days_before edits entirely (newValues
@@ -456,50 +455,10 @@ export class PurchaseService {
       );
       const newTotal = purchase.total_amount + additionalTotal;
 
-      // 3. Update total amount
-      await this.purchaseRepo.updateTotalAmount(purchaseId, newTotal);
+      // 3. The unpaid instalments and the payment status follow the new total
+      const { status: newStatus } = await this._applyTotal(purchaseId, newTotal);
 
-      // 4. Adjust installment schedule to cover the additional total
-      //    Without this, installments sum to less than purchase total → stuck at 'partial'
-      const unpaid = await this.purchaseRepo.getUnpaidPayments(purchaseId);
-      if (unpaid.length > 0) {
-        // Add the additional total to the last unpaid installment
-        const last = unpaid[unpaid.length - 1];
-        await this.purchaseRepo.updatePaymentAmount(last.id, last.amount + additionalTotal);
-      } else {
-        // All installments are already paid — create a new one for the additional amount
-        const today = new Date().toISOString().slice(0, 10);
-        const lastPayment = purchase.payments?.[purchase.payments.length - 1];
-        let dueDate = today;
-        if (lastPayment) {
-          const d = new Date(lastPayment.due_date + 'T00:00:00Z');
-          d.setUTCDate(d.getUTCDate() + 30);
-          dueDate = d.toISOString().slice(0, 10);
-        }
-        await this.purchaseRepo.insertPayment({
-          purchase_id: purchaseId,
-          due_date: dueDate,
-          amount: additionalTotal,
-          is_paid: 0,
-          paid_date: null,
-          payment_method: null,
-          reference_number: null,
-          expense_id: null,
-          paid_by_user_id: null,
-        });
-      }
-
-      // 5. Recalculate payment status using fresh total_paid from DB
-      const totalPaid = await this.purchaseRepo.getPaidTotal(purchaseId);
-      const newStatus = totalPaid >= newTotal
-        ? 'paid' as const
-        : totalPaid > 0
-          ? 'partial' as const
-          : 'unpaid' as const;
-
-      await this.purchaseRepo.updateTotals(purchaseId, totalPaid, newStatus);
-
-      // 6. Emit event
+      // 4. Emit event
       this.bus.emit('entity:mutated', {
         action: 'ADD_PURCHASE_ITEMS', table: 'purchase_items',
         recordId: purchaseId, userId,
@@ -511,7 +470,7 @@ export class PurchaseService {
         },
       });
 
-      // 7. Return updated purchase
+      // 5. Return updated purchase
       return (await this.purchaseRepo.getById(purchaseId))!;
     });
   }
@@ -689,11 +648,7 @@ export class PurchaseService {
             }
           }
 
-          // Update purchase totals
-          const newPaidTotal = await this.purchaseRepo.getPaidTotal(purchaseId);
-          const newStatus = newPaidTotal >= totalAmount ? 'paid' as const
-            : newPaidTotal > 0 ? 'partial' as const : 'unpaid' as const;
-          await this.purchaseRepo.updateTotals(purchaseId, newPaidTotal, newStatus);
+          await this._refreshPaid(purchaseId, totalAmount);
         }
       }
 
@@ -907,14 +862,7 @@ export class PurchaseService {
       }
 
       // 4. Recalculate totals
-      const totalPaid = await this.purchaseRepo.getPaidTotal(purchase.id);
-      const newStatus = totalPaid >= purchase.total_amount
-        ? 'paid' as const
-        : totalPaid > 0
-          ? 'partial' as const
-          : 'unpaid' as const;
-
-      await this.purchaseRepo.updateTotals(purchase.id, totalPaid, newStatus);
+      const { status: newStatus } = await this._refreshPaid(purchase.id, purchase.total_amount);
 
       // 5. Emit event (includes adjustment details for audit trail)
       this.bus.emit('entity:mutated', {
@@ -938,6 +886,55 @@ export class PurchaseService {
   }
 
   // ─── Private Helpers ─────────────────────────────────────────────────────────
+
+  /** Recalculate what was paid on an invoice, and its payment status. */
+  private async _refreshPaid(purchaseId: number, total: number): Promise<{ paid: number; status: PurchasePaymentStatus }> {
+    const paid = await this.purchaseRepo.getPaidTotal(purchaseId);
+    const status = paid >= total ? 'paid' : paid > 0 ? 'partial' : 'unpaid';
+    await this.purchaseRepo.updateTotals(purchaseId, paid, status);
+    return { paid, status };
+  }
+
+  /**
+   * Change an invoice's total and what follows from it: the unpaid instalments
+   * add up to what is still owed, or the invoice could never be paid off (or
+   * would be overpaid). The last instalments take the change; one that drops
+   * to 0 is removed.
+   */
+  private async _applyTotal(purchaseId: number, total: number): Promise<{ paid: number; status: PurchasePaymentStatus }> {
+    await this.purchaseRepo.updateTotalAmount(purchaseId, total);
+    const result = await this._refreshPaid(purchaseId, total);
+
+    const payments = await this.purchaseRepo.getPayments(purchaseId);
+    const unpaid = payments.filter((p) => !p.is_paid);
+    let change = Math.max(0, total - result.paid) - unpaid.reduce((sum, p) => sum + p.amount, 0);
+
+    if (change > 0 && unpaid.length === 0) {
+      // A month after the last one, but not already overdue.
+      const lastDue = payments[payments.length - 1]?.due_date;
+      const due = lastDue ? addDaysISO(lastDue, 30) : '';
+      await this.purchaseRepo.insertPayment({
+        purchase_id: purchaseId,
+        due_date: due > todayLocalISO() ? due : todayLocalISO(),
+        amount: change,
+        is_paid: 0,
+        paid_date: null,
+        payment_method: null,
+        reference_number: null,
+        expense_id: null,
+        paid_by_user_id: null,
+      });
+      return result;
+    }
+    for (const payment of unpaid.reverse()) {
+      if (change === 0) break;
+      const amount = Math.max(0, payment.amount + change);
+      change -= amount - payment.amount;
+      if (amount === 0) await this.purchaseRepo.deletePayment(payment.id);
+      else await this.purchaseRepo.updatePaymentAmount(payment.id, amount);
+    }
+    return result;
+  }
 
   /**
    * Process purchase items: create new products/batches or add batches to existing products.
@@ -1357,14 +1354,8 @@ export class PurchaseService {
 
     await this.purchaseRepo.updatePayment(paymentId, updateData);
 
-    // Recalculate purchase totals
     const purchase = await this.purchaseRepo.getById(payment.purchase_id);
-    if (purchase) {
-      const newPaidTotal = await this.purchaseRepo.getPaidTotal(purchase.id);
-      const newStatus = newPaidTotal >= purchase.total_amount ? 'paid' as const
-        : newPaidTotal > 0 ? 'partial' as const : 'unpaid' as const;
-      await this.purchaseRepo.updateTotals(purchase.id, newPaidTotal, newStatus);
-    }
+    if (purchase) await this._refreshPaid(purchase.id, purchase.total_amount);
 
     // This emit previously had no oldValues at all — a payment amount/due-date
     // edit was unrecoverable in the audit log.
@@ -1396,14 +1387,8 @@ export class PurchaseService {
 
     await this.purchaseRepo.deletePayment(paymentId);
 
-    // Recalculate purchase totals
     const purchase = await this.purchaseRepo.getById(payment.purchase_id);
-    if (purchase) {
-      const newPaidTotal = await this.purchaseRepo.getPaidTotal(purchase.id);
-      const newStatus = newPaidTotal >= purchase.total_amount ? 'paid' as const
-        : newPaidTotal > 0 ? 'partial' as const : 'unpaid' as const;
-      await this.purchaseRepo.updateTotals(purchase.id, newPaidTotal, newStatus);
-    }
+    if (purchase) await this._refreshPaid(purchase.id, purchase.total_amount);
 
     this.bus.emit('entity:mutated', {
       action: 'DELETE_PAYMENT', table: 'purchase_payments',
@@ -1425,14 +1410,8 @@ export class PurchaseService {
       reference_number: null,
     });
 
-    // Recalculate purchase totals
     const purchase = await this.purchaseRepo.getById(payment.purchase_id);
-    if (purchase) {
-      const newPaidTotal = await this.purchaseRepo.getPaidTotal(purchase.id);
-      const newStatus = newPaidTotal >= purchase.total_amount ? 'paid' as const
-        : newPaidTotal > 0 ? 'partial' as const : 'unpaid' as const;
-      await this.purchaseRepo.updateTotals(purchase.id, newPaidTotal, newStatus);
-    }
+    if (purchase) await this._refreshPaid(purchase.id, purchase.total_amount);
 
     this.bus.emit('entity:mutated', {
       action: 'UPDATE_PURCHASE', table: 'purchase_payments',
@@ -1549,17 +1528,10 @@ export class PurchaseService {
       }
 
       // BUG 6 FIX: Use delta to preserve pending item cost in total
-      // BUG 5 FIX: Also recalculate payment status
       const purchase = await this.purchaseRepo.getById(item.purchase_id);
       if (purchase) {
         const delta = newLineTotal - oldLineTotal;
-        const newTotal = Math.max(0, purchase.total_amount + delta);
-        await this.purchaseRepo.updateTotalAmount(purchase.id, newTotal);
-
-        const paidTotal = await this.purchaseRepo.getPaidTotal(purchase.id);
-        const newStatus = paidTotal >= newTotal ? 'paid' as const
-          : paidTotal > 0 ? 'partial' as const : 'unpaid' as const;
-        await this.purchaseRepo.updateTotals(purchase.id, paidTotal, newStatus);
+        if (delta !== 0) await this._applyTotal(purchase.id, Math.max(0, purchase.total_amount + delta));
       }
     });
 
@@ -1597,16 +1569,9 @@ export class PurchaseService {
       await this.purchaseRepo.removeReceivedBatch(item, 'Purchase item deleted — stock removed', userId);
 
       // BUG 9 FIX: Use delta, not full recalc (preserves pending item cost)
-      // BUG 5 FIX: Also recalculate payment status
       const purchase = await this.purchaseRepo.getById(item.purchase_id);
       if (purchase) {
-        const newTotal = Math.max(0, purchase.total_amount - itemLineTotal);
-        await this.purchaseRepo.updateTotalAmount(purchase.id, newTotal);
-
-        const paidTotal = await this.purchaseRepo.getPaidTotal(purchase.id);
-        const newStatus = paidTotal >= newTotal ? 'paid' as const
-          : paidTotal > 0 ? 'partial' as const : 'unpaid' as const;
-        await this.purchaseRepo.updateTotals(purchase.id, paidTotal, newStatus);
+        await this._applyTotal(purchase.id, Math.max(0, purchase.total_amount - itemLineTotal));
       }
     });
 
@@ -1781,11 +1746,7 @@ export class PurchaseService {
       await this.purchaseRepo.updateTotalAmount(targetId, newTotal);
       if (orderId && this.orders) await this.orders.relink(targetId, orderId);
 
-      // Recalculate paid totals and status
-      const newPaidTotal = await this.purchaseRepo.getPaidTotal(targetId);
-      const newStatus = newPaidTotal >= newTotal ? 'paid' as const
-        : newPaidTotal > 0 ? 'partial' as const : 'unpaid' as const;
-      await this.purchaseRepo.updateTotals(targetId, newPaidTotal, newStatus);
+      await this._refreshPaid(targetId, newTotal);
 
       this.bus.emit('entity:mutated', {
         action: 'MERGE_PURCHASES', table: 'purchases',

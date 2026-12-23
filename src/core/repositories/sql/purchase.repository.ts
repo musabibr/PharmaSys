@@ -166,7 +166,7 @@ export class PurchaseRepository implements IPurchaseRepository {
        FROM purchase_payments pp
        LEFT JOIN users u ON pp.paid_by_user_id = u.id
        WHERE pp.purchase_id = ?
-       ORDER BY pp.due_date`,
+       ORDER BY pp.due_date, pp.id`,
       [purchaseId]
     );
   }
