@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-import { Search, FileText, ChevronLeft, ChevronRight, Printer, CreditCard, PackagePlus, GitMerge, Bookmark } from 'lucide-react';
+import { Search, FileText, Printer, CreditCard, PackagePlus, GitMerge, Bookmark } from 'lucide-react';
 import { api } from '@/api';
 import type { Purchase, PurchasePaymentStatus, Supplier } from '@/api/types';
 import { formatCurrency, formatDate, displayInvoiceId, cn } from '@/lib/utils';
@@ -14,6 +14,7 @@ import { AddItemsDialog } from './AddItemsDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { PageTurner } from '@/components/ui/data-pagination';
 import { DateField } from '@/components/ui/date-field';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -408,22 +409,7 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
         )}
       </div>
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between px-2">
-          <span className="text-sm text-muted-foreground">
-            {t('Page')} {page} / {totalPages}
-          </span>
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-      )}
+      <PageTurner page={page} pages={totalPages} onPageChange={setPage} className="justify-end px-2" />
 
       {/* Add Items Dialog */}
       {addItemsTarget && (

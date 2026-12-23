@@ -21,14 +21,15 @@ import { Combobox } from '@/components/ui/combobox';
 import {
   Table, TableHeader, TableBody, TableHead, TableRow, TableCell,
 } from '@/components/ui/table';
+import { PageTurner } from '@/components/ui/data-pagination';
 import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from '@/components/ui/tooltip';
 import {
   Upload, ArrowLeft, ArrowRight, CheckCircle2, XCircle,
-  FileSpreadsheet, Loader2, ChevronLeft, ChevronRight, Link2, Plus, RefreshCw, PlusCircle, Download,
+  FileSpreadsheet, Loader2, Link2, Plus, RefreshCw, PlusCircle, Download,
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, pageOf } from '@/lib/utils';
 import {
   TEMPLATE_HEADERS, TEMPLATE_EXAMPLE_ROW, resolveImportRow,
 } from './productIeSchema';
@@ -211,7 +212,7 @@ export function ProductImportDialog({ open, onOpenChange, onImported }: ProductI
   const [parsedRows, setParsedRows]         = useState<ParsedRow[]>([]);
   const [existingProducts, setExistingProducts] = useState<Product[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(false);
-  const [currentPage, setCurrentPage]       = useState(0);
+  const [currentPage, setCurrentPage]       = useState(1);
   const [importResult, setImportResult]     = useState<ImportResult | null>(null);
   const [importProgress, setImportProgress] = useState(0);
   const [importTotal, setImportTotal]       = useState(0);
@@ -226,7 +227,7 @@ export function ProductImportDialog({ open, onOpenChange, onImported }: ProductI
     setNewInvRef('');
     setNewInvDate(todayLocalISO());
     setParsedRows([]);
-    setCurrentPage(0);
+    setCurrentPage(1);
     setImportResult(null);
     setImportProgress(0);
     setImportTotal(0);
@@ -287,7 +288,7 @@ export function ProductImportDialog({ open, onOpenChange, onImported }: ProductI
       const rows = strippedRows.map((raw, i) => mapRow(raw, i + 1, t, existingProducts, updateExistingDefault));
       setParsedRows(rows);
       setFileName(file.name);
-      setCurrentPage(0);
+      setCurrentPage(1);
       setStep('preview');
     } catch {
       toast.error(t('Failed to read file. Make sure it is a valid Excel file.'));
@@ -511,8 +512,7 @@ export function ProductImportDialog({ open, onOpenChange, onImported }: ProductI
   const matchedCount   = parsedRows.filter(r => r.matchedProductId !== null).length;
   const updateCount    = parsedRows.filter(r => r.selected && r.importMode === 'update').length;
   const createCount    = parsedRows.filter(r => r.selected && r.importMode === 'create').length;
-  const totalPages     = Math.max(1, Math.ceil(parsedRows.length / PAGE_SIZE));
-  const pageRows       = parsedRows.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
+  const { rows: pageRows, page, pages } = pageOf(parsedRows, currentPage, PAGE_SIZE);
 
   // ── Render ───────────────────────────────────────────────────────────────────
   return (
@@ -915,24 +915,7 @@ export function ProductImportDialog({ open, onOpenChange, onImported }: ProductI
                 </Table>
               </ScrollArea>
 
-              {/* Pagination */}
-              {totalPages > 1 && (
-                <div className="flex shrink-0 items-center justify-center gap-2">
-                  <Button variant="outline" size="sm"
-                    onClick={() => setCurrentPage(p => Math.max(0, p - 1))}
-                    disabled={currentPage === 0}>
-                    <ChevronLeft className="h-4 w-4" />
-                  </Button>
-                  <span className="text-sm text-muted-foreground">
-                    {t('Page {{page}} of {{total}}', { page: currentPage + 1, total: totalPages })}
-                  </span>
-                  <Button variant="outline" size="sm"
-                    onClick={() => setCurrentPage(p => Math.min(totalPages - 1, p + 1))}
-                    disabled={currentPage >= totalPages - 1}>
-                    <ChevronRight className="h-4 w-4" />
-                  </Button>
-                </div>
-              )}
+              <PageTurner page={page} pages={pages} onPageChange={setCurrentPage} className="shrink-0 justify-center" />
 
               <DialogFooter>
                 <Button variant="outline" onClick={() => { setStep('options'); setParsedRows([]); setFileName(''); }}>

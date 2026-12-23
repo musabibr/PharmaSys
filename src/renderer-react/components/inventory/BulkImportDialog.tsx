@@ -8,6 +8,7 @@ import { useNumberSetting } from '@/stores/settings.store';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { PageTurner } from '@/components/ui/data-pagination';
 import {
   Dialog,
   DialogContent,
@@ -32,10 +33,9 @@ import {
   XCircle,
   FileSpreadsheet,
   Loader2,
-  ChevronLeft,
-  ChevronRight,
 } from 'lucide-react';
 import { expiryFromCell, readSheet, saveSheet } from '@/lib/spreadsheet';
+import { pageOf } from '@/lib/utils';
 import { isCanonicalISODate, todayLocalISO } from '../../../core/common/dates';
 
 // ---------------------------------------------------------------------------
@@ -210,7 +210,7 @@ export function BulkImportDialog({ open, onOpenChange, onImported }: BulkImportD
   const [dragOver, setDragOver] = useState(false);
 
   // Pagination
-  const [currentPage, setCurrentPage] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
 
   // ---- Reset ----
   const resetState = useCallback(() => {
@@ -220,7 +220,7 @@ export function BulkImportDialog({ open, onOpenChange, onImported }: BulkImportD
     setImporting(false);
     setImportResult(null);
     setDragOver(false);
-    setCurrentPage(0);
+    setCurrentPage(1);
     if (fileInputRef.current) fileInputRef.current.value = '';
   }, []);
 
@@ -252,7 +252,7 @@ export function BulkImportDialog({ open, onOpenChange, onImported }: BulkImportD
       const rows = rawRows.map((raw, i) => mapRow(raw, i + 1, t));
       setParsedRows(rows);
       setFileName(file.name);
-      setCurrentPage(0);
+      setCurrentPage(1);
       setStep('preview');
     } catch {
       toast.error(t('Failed to read file. Make sure it is a valid Excel file.'));
@@ -361,9 +361,7 @@ export function BulkImportDialog({ open, onOpenChange, onImported }: BulkImportD
   const validCount = parsedRows.filter((r) => r.valid).length;
   const invalidCount = parsedRows.filter((r) => !r.valid).length;
 
-  // Pagination
-  const totalPages = Math.max(1, Math.ceil(parsedRows.length / PAGE_SIZE));
-  const pageRows = parsedRows.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
+  const { rows: pageRows, page, pages } = pageOf(parsedRows, currentPage, PAGE_SIZE);
 
   // ---- Render ----
   return (
@@ -543,30 +541,7 @@ export function BulkImportDialog({ open, onOpenChange, onImported }: BulkImportD
               </Table>
             </ScrollArea>
 
-            {/* Pagination */}
-            {totalPages > 1 && (
-              <div className="flex shrink-0 items-center justify-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCurrentPage(p => Math.max(0, p - 1))}
-                  disabled={currentPage === 0}
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <span className="text-sm text-muted-foreground">
-                  {t('Page {{page}} of {{total}}', { page: currentPage + 1, total: totalPages })}
-                </span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCurrentPage(p => Math.min(totalPages - 1, p + 1))}
-                  disabled={currentPage >= totalPages - 1}
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            )}
+            <PageTurner page={page} pages={pages} onPageChange={setCurrentPage} className="shrink-0 justify-center" />
 
             <DialogFooter>
               <Button
@@ -576,7 +551,7 @@ export function BulkImportDialog({ open, onOpenChange, onImported }: BulkImportD
                   setImportResult(null);
                   setParsedRows([]);
                   setFileName('');
-                  setCurrentPage(0);
+                  setCurrentPage(1);
                   if (fileInputRef.current) fileInputRef.current.value = '';
                 }}
                 disabled={importing}

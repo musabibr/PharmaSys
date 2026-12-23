@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import {
-  Search, ChevronLeft, ChevronRight, GitMerge,
+  Search, GitMerge,
   Pencil, CheckCircle2, Download, Trash2, Loader2,
   Package, RefreshCw, Bookmark,
 } from 'lucide-react';
@@ -18,6 +18,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { PageTurner } from '@/components/ui/data-pagination';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -452,22 +453,7 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
             )}
           </div>
 
-          {/* Pagination */}
-          {invTotalPages > 1 && (
-            <div className="flex items-center justify-between px-1 shrink-0">
-              <span className="text-sm text-muted-foreground">
-                {t('Page {{page}} of {{total}}', { page: invPage, total: invTotalPages })}
-              </span>
-              <div className="flex gap-2">
-                <Button variant="outline" size="sm" disabled={invPage <= 1} onClick={() => setInvPage(p => p - 1)}>
-                  <ChevronLeft className="h-4 w-4 me-1" />{t('Previous')}
-                </Button>
-                <Button variant="outline" size="sm" disabled={invPage >= invTotalPages} onClick={() => setInvPage(p => p + 1)}>
-                  {t('Next')}<ChevronRight className="h-4 w-4 ms-1" />
-                </Button>
-              </div>
-            </div>
-          )}
+          <PageTurner page={invPage} pages={invTotalPages} onPageChange={setInvPage} className="shrink-0 justify-end px-1" />
         </TabsContent>
 
         {/* ══════════════════════════════════════════════════════════════════
@@ -737,22 +723,7 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
             )}
           </div>
 
-          {/* Pagination */}
-          {parkTotalPages > 1 && (
-            <div className="flex items-center justify-between px-1 shrink-0">
-              <span className="text-sm text-muted-foreground">
-                {t('Page {{page}} of {{total}}', { page: parkPage, total: parkTotalPages })}
-              </span>
-              <div className="flex gap-2">
-                <Button variant="outline" size="sm" disabled={parkPage <= 1} onClick={() => setParkPage(p => p - 1)}>
-                  <ChevronLeft className="h-4 w-4 me-1" />{t('Previous')}
-                </Button>
-                <Button variant="outline" size="sm" disabled={parkPage >= parkTotalPages} onClick={() => setParkPage(p => p + 1)}>
-                  {t('Next')}<ChevronRight className="h-4 w-4 ms-1" />
-                </Button>
-              </div>
-            </div>
-          )}
+          <PageTurner page={parkPage} pages={parkTotalPages} onPageChange={setParkPage} className="shrink-0 justify-end px-1" />
         </TabsContent>
       </Tabs>
 
