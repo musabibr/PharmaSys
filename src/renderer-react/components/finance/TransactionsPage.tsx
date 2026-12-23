@@ -155,14 +155,10 @@ export function TransactionsPage() {
     if (filters.paymentMethod !== 'all') f.payment_method = filters.paymentMethod;
     if (debouncedSearch.trim()) f.search = debouncedSearch.trim();
     if (filters.showVoided) f.is_voided = true;
-    if (isAdmin) {
-      if (filters.cashierId) f.user_id = Number(filters.cashierId);
-    } else {
-      // Non-admin: only see own transactions (voided or not)
-      f.user_id = currentUser!.id;
-    }
+    // The server limits people without "View All Transactions" to their own.
+    if (filters.cashierId) f.user_id = Number(filters.cashierId);
     return f;
-  }, [filters, debouncedSearch, isAdmin, currentUser]);
+  }, [filters, debouncedSearch]);
 
   const fetchTransactions = useCallback(async () => {
     setLoading(true);
