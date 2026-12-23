@@ -47,6 +47,7 @@ import {
   type InvoiceLine, type MatchPick, type PickResult, type PriceRules, type ProductNow, type Units,
 } from '../../../core/common/purchase-match';
 import { todayLocalISO } from '../../../core/common/dates';
+import { lineTotal } from '../../../core/common/purchase-lines';
 
 // ─── Constants ─────────────────────────────────────────────────────────────
 
@@ -851,7 +852,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
       }).slice(0, 8)
     : [];
 
-  const manualItemsTotal = manualItems.reduce((sum, item) => sum + (item.costPerParent * item.quantity), 0);
+  const manualItemsTotal = manualItems.reduce((sum, item) => sum + lineTotal(item.quantity, item.costPerParent), 0);
 
   // ─── Step 2: Review handlers ──────────────────────────────────────────────
 
@@ -899,7 +900,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
   // Computed review stats
   const reviewErrors = importItems.filter(item => getItemErrors(item, t).length > 0).length;
   const reviewValid = importItems.length - reviewErrors;
-  const reviewTotal = importItems.reduce((sum, item) => sum + (item.costPerParent * item.quantity), 0);
+  const reviewTotal = importItems.reduce((sum, item) => sum + lineTotal(item.quantity, item.costPerParent), 0);
   const reviewTotalPages = Math.max(1, Math.ceil(importItems.length / PAGE_SIZE));
   const reviewPageItems = importItems.slice(reviewPage * PAGE_SIZE, (reviewPage + 1) * PAGE_SIZE);
 
@@ -1191,7 +1192,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
 
   // Parked items are included in the invoice total (they're part of the invoice even if not yet completed)
   const computedTotal = hasItems
-    ? matchedItems.reduce((sum, item) => sum + (item.costPerParent * item.quantity), 0)
+    ? matchedItems.reduce((sum, item) => sum + lineTotal(item.quantity, item.costPerParent), 0)
     : hasManualItems ? manualItemsTotal : totalAmount;
   const invoiceTotal = totalOverride ?? computedTotal;
 
@@ -2463,7 +2464,7 @@ export function CreatePurchaseFlow({ onComplete, startManual, initialSupplierId,
                                 </div>
                               </div>
                               <span className="text-sm font-semibold tabular-nums shrink-0">
-                                {formatCurrency(item.costPerParent * item.quantity)}
+                                {formatCurrency(lineTotal(item.quantity, item.costPerParent))}
                               </span>
                               <div className="flex items-center gap-1 shrink-0">
                                 <Button
