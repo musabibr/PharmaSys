@@ -146,17 +146,7 @@ export function CreatePurchaseFlow({
 
   function byHand() {
     invoice.start([]);
-    setManualMode('total');
     setStep('details');
-  }
-
-  function back() {
-    if (imported) {
-      setStep('match');
-    } else {
-      setManualItems([]);
-      setStep('import');
-    }
   }
 
   // ─── Saving ───
@@ -316,7 +306,7 @@ export function CreatePurchaseFlow({
       {step === 'details' && (
         <StepFooter>
           <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={back}>
+            <Button variant="outline" onClick={() => setStep(imported ? 'match' : 'import')}>
               <ChevronLeft className="me-1 h-4 w-4" />
               {t('Back')}
             </Button>
