@@ -699,6 +699,9 @@ export class PurchaseRepository implements IPurchaseRepository {
       params.push(Math.round(filters.max_cost));
     }
 
+    // Stock is counted in small units, the minimum in boxes.
+    const lowStock = 'COALESCE(cs.stock, 0) > 0 AND cs.stock < p.min_stock_level * COALESCE(NULLIF(p.conversion_factor, 0), 1)';
+
     // Stock-status filter — applied as HAVING/WHERE on derived columns
     switch (filters.stock_status) {
       case 'in_stock':
@@ -708,7 +711,7 @@ export class PurchaseRepository implements IPurchaseRepository {
         conditions.push('COALESCE(cs.stock, 0) = 0');
         break;
       case 'low_stock':
-        conditions.push('COALESCE(cs.stock, 0) > 0 AND COALESCE(cs.stock, 0) < p.min_stock_level');
+        conditions.push(lowStock);
         break;
       case 'expired':
         // Product has stock in expired-only batches: lifetime-stock > active-stock
@@ -727,7 +730,7 @@ export class PurchaseRepository implements IPurchaseRepository {
         conditions.push('COALESCE(cs.stock, 0) = 0');
         break;
       case 'low_stock':
-        conditions.push('COALESCE(cs.stock, 0) > 0 AND COALESCE(cs.stock, 0) < p.min_stock_level');
+        conditions.push(lowStock);
         break;
       case 'never_reordered':
         conditions.push('COALESCE(sl.cnt, 0) = 1');
@@ -777,7 +780,7 @@ export class PurchaseRepository implements IPurchaseRepository {
     // Three placeholders for the supplier_id (used in 3 different CTEs).
     const cteBlock = `
       WITH supplier_window AS (
-        SELECT pi.product_id, pi.cost_per_parent, pi.quantity_received, pi.line_total, pu.purchase_date
+        SELECT pi.id, pi.product_id, pi.cost_per_parent, pi.quantity_received, pi.line_total, pu.purchase_date
         FROM purchase_items pi
         JOIN purchases pu ON pu.id = pi.purchase_id
         WHERE pu.supplier_id = ?
@@ -803,7 +806,7 @@ export class PurchaseRepository implements IPurchaseRepository {
       ),
       costs_ranked AS (
         SELECT product_id, cost_per_parent, purchase_date,
-               ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY purchase_date DESC, ROWID DESC) as rn
+               ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY purchase_date DESC, id DESC) as rn
         FROM supplier_window
       ),
       last_cost AS (SELECT product_id, cost_per_parent FROM costs_ranked WHERE rn = 1),
