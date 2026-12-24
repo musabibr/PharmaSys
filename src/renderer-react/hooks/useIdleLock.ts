@@ -5,19 +5,25 @@ import { useNumberSetting } from '@/stores/settings.store';
 
 const INPUT = ['pointerdown', 'pointermove', 'wheel', 'keydown'];
 
-/** Calls `onIdle` after this many minutes without input, unless `busy()`. Returns how to stop. */
-export function watchIdle(minutes: number, busy: () => boolean, onIdle: () => void, source: EventTarget): () => void {
+/** Notes when the user last did something, until `stop`. */
+export function watchInput(source: EventTarget): { last: () => number; stop: () => void } {
   let last = Date.now();
   const active = () => { last = Date.now(); };
   INPUT.forEach((event) => source.addEventListener(event, active, { capture: true, passive: true }));
+  return {
+    last: () => last,
+    stop: () => INPUT.forEach((event) => source.removeEventListener(event, active, { capture: true })),
+  };
+}
+
+/** Calls `onIdle` after this many minutes without input, unless `busy()`. Returns how to stop. */
+export function watchIdle(minutes: number, busy: () => boolean, onIdle: () => void, source: EventTarget): () => void {
+  const input = watchInput(source);
   // Compares times instead of waiting once, so time the computer slept counts too.
   const timer = setInterval(() => {
-    if (Date.now() - last >= minutes * 60_000 && !busy()) onIdle();
+    if (Date.now() - input.last() >= minutes * 60_000 && !busy()) onIdle();
   }, 5_000);
-  return () => {
-    clearInterval(timer);
-    INPUT.forEach((event) => source.removeEventListener(event, active, { capture: true }));
-  };
+  return () => { clearInterval(timer); input.stop(); };
 }
 
 /** Asks for the password after the minutes set in Settings, but never while a sale is in the cart. */
