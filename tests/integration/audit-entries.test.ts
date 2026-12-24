@@ -79,7 +79,7 @@ it('says what was counted, and has one entry for starting and one for ending a c
   await cycleCount.addProducts(count.id, [other.id], ADMIN);
   await cycleCount.addProducts(count.id, [other.id], ADMIN); // it is there already, so nothing happens
   expect(entries()).toEqual([{ action: 'ADD_CYCLE_COUNT_PRODUCTS', user: ADMIN, record: count.id, values: { product_ids: [other.id] } }]);
-  await cycleCount.complete(count.id, true, ADMIN, true);
+  await cycleCount.complete(count.id, { adjust: true, uncounted: 'keep' }, ADMIN);
   expect(entries()).toEqual([{ action: 'COMPLETE_CYCLE_COUNT', user: ADMIN, record: count.id, values: { status: 'completed', adjusted: true, item_count: 1, differences: 1 } }]);
 });
 

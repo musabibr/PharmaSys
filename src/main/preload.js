@@ -648,14 +648,20 @@ contextBridge.exposeInMainWorld('api', {
         recordCount: (itemId, counted_quantity, entry) =>
             invoke('cycleCounts:recordCount', { ...entry, itemId, counted_quantity }),
 
+        confirmCount: (itemId, counted_quantity, entry) =>
+            invoke('cycleCounts:confirmCount', { ...entry, itemId, counted_quantity }),
+
         clearCount: (itemId) =>
             invoke('cycleCounts:clearCount', itemId),
 
-        complete: (id, applyAdjustments, skipUncounted) =>
-            invoke('cycleCounts:complete', { id, applyAdjustments, skipUncounted }),
+        complete: (id, how) =>
+            invoke('cycleCounts:complete', id, how),
 
         cancel: (id) =>
             invoke('cycleCounts:cancel', id),
+
+        reopen: (id) =>
+            invoke('cycleCounts:reopen', id),
     },
 
     // ════════════════════════════════════════

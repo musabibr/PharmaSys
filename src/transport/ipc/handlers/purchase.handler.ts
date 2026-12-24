@@ -73,8 +73,7 @@ export function registerPurchaseHandlers(router: IpcRouter, services: ServiceCon
   }, { permission: 'purchases.edit' });
 
   router.handle('purchases:delete', async (user, id: number, force?: boolean) => {
-    await services.purchase.deletePurchase(id, user!.id, force && user!.role === 'admin');
-    return { success: true };
+    return { success: true, ...await services.purchase.deletePurchase(id, user!.id, force && user!.role === 'admin') };
   }, { permission: 'purchases.delete' });
 
   router.handle('purchases:addItems', async (user, purchaseId: number, data: { items: CreatePurchaseItemInput[] }) => {
@@ -140,8 +139,7 @@ export function registerPurchaseHandlers(router: IpcRouter, services: ServiceCon
   }, { permission: 'purchases.edit' });
 
   router.handle('purchases:deleteItem', async (user, itemId: number) => {
-    await services.purchase.deletePurchaseItem(itemId, user!.id);
-    return { success: true };
+    return { success: true, ...await services.purchase.deletePurchaseItem(itemId, user!.id) };
   }, { permission: 'purchases.edit' });
 
   // ─── Pending Items ──────────────────────────────────────────────────────────

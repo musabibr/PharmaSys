@@ -8,6 +8,7 @@ import type { BaseRepository } from './base.repository';
 import { AuditRepository } from './audit.repository';
 import { correctPastRecords } from './migrations/past-records-correction';
 import { applyPurchaseOrderSchema } from './migrations/purchase-orders-schema';
+import { clearOpenCounts, updateEarlierCounts } from './migrations/earlier-counts';
 import { seedDemoData, seedHistoricalData } from './migrations/demo-data';
 import { hashPassword } from '../../common/passwords';
 import { keptUnits } from '../../common/purchase-match';
@@ -267,6 +268,8 @@ export class MigrationRepository {
         user_id INTEGER NOT NULL,
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         reverses_adjustment_id INTEGER REFERENCES inventory_adjustments(id),
+        cycle_count_id INTEGER REFERENCES cycle_counts(id),
+        corrects_batch_id INTEGER REFERENCES batches(id),
         FOREIGN KEY (product_id) REFERENCES products(id),
         FOREIGN KEY (batch_id) REFERENCES batches(id),
         FOREIGN KEY (user_id) REFERENCES users(id)
@@ -387,7 +390,13 @@ export class MigrationRepository {
         status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'counted', 'verified')),
         counted_by INTEGER,
         counted_at TEXT,
+        entered_at TEXT,
         unit_cost REAL,
+        moved_between INTEGER,
+        confirmed_variance INTEGER,
+        last_transaction_id INTEGER,
+        last_batch_id INTEGER,
+        last_adjustment_id INTEGER,
         FOREIGN KEY (cycle_count_id) REFERENCES cycle_counts(id) ON DELETE CASCADE,
         FOREIGN KEY (product_id) REFERENCES products(id),
         FOREIGN KEY (batch_id) REFERENCES batches(id)
@@ -450,6 +459,10 @@ export class MigrationRepository {
       'CREATE INDEX IF NOT EXISTS idx_purchase_payments_purchase_paid ON purchase_payments(purchase_id, is_paid)',
       'CREATE INDEX IF NOT EXISTS idx_purchase_pending_items_purchase ON purchase_pending_items(purchase_id)',
       'CREATE INDEX IF NOT EXISTS idx_cycle_count_items_ccid ON cycle_count_items(cycle_count_id)',
+      'CREATE INDEX IF NOT EXISTS idx_cycle_count_items_product ON cycle_count_items(product_id, counted_at)',
+      'CREATE INDEX IF NOT EXISTS idx_adjustments_count ON inventory_adjustments(cycle_count_id) WHERE cycle_count_id IS NOT NULL',
+      // What was voided since a product was counted, without reading every sale.
+      'CREATE INDEX IF NOT EXISTS idx_transactions_voided_at ON transactions(voided_at) WHERE is_voided = 1',
       'CREATE INDEX IF NOT EXISTS idx_purchases_created ON purchases(created_at)',
       'CREATE INDEX IF NOT EXISTS idx_products_active_name ON products(is_active, name)',
       // Report performance indexes
@@ -689,35 +702,6 @@ export class MigrationRepository {
        )`);
 
     // Cycle counts
-    await this.base.rawRun(`CREATE TABLE IF NOT EXISTS cycle_counts (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL,
-      status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'in_progress', 'completed', 'cancelled')),
-      created_by INTEGER NOT NULL,
-      assigned_to INTEGER,
-      started_at TEXT,
-      completed_at TEXT,
-      notes TEXT,
-      created_at TEXT DEFAULT (datetime('now', 'localtime')),
-      FOREIGN KEY (created_by) REFERENCES users(id),
-      FOREIGN KEY (assigned_to) REFERENCES users(id)
-    )`);
-    await this.base.rawRun(`CREATE TABLE IF NOT EXISTS cycle_count_items (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      cycle_count_id INTEGER NOT NULL,
-      product_id INTEGER NOT NULL,
-      batch_id INTEGER,
-      expected_quantity INTEGER NOT NULL DEFAULT 0,
-      counted_quantity INTEGER,
-      system_quantity INTEGER,
-      variance INTEGER,
-      status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'counted', 'verified')),
-      FOREIGN KEY (cycle_count_id) REFERENCES cycle_counts(id) ON DELETE CASCADE,
-      FOREIGN KEY (product_id) REFERENCES products(id),
-      FOREIGN KEY (batch_id) REFERENCES batches(id)
-    )`);
-    // The stock at the moment an item was counted. The shop keeps selling during
-    // a count, so neither the stock at the start nor at the end can stand in for it.
     await this._migrateColumn('cycle_count_items', 'system_quantity',
       'ALTER TABLE cycle_count_items ADD COLUMN system_quantity INTEGER');
     await this._migrateColumn('cycle_count_items', 'counted_at',
@@ -726,6 +710,11 @@ export class MigrationRepository {
       'ALTER TABLE cycle_count_items ADD COLUMN unit_cost REAL');
     await this._migrateColumn('cycle_counts', 'adjusted',
       'ALTER TABLE cycle_counts ADD COLUMN adjusted INTEGER');
+    await this._migrateColumn('inventory_adjustments', 'cycle_count_id',
+      'ALTER TABLE inventory_adjustments ADD COLUMN cycle_count_id INTEGER REFERENCES cycle_counts(id)');
+    await this._migrateColumn('inventory_adjustments', 'corrects_batch_id',
+      'ALTER TABLE inventory_adjustments ADD COLUMN corrects_batch_id INTEGER REFERENCES batches(id)');
+    await this._migrateCountMoments();
 
     await this._migrateCashReceived();
 
@@ -848,6 +837,31 @@ export class MigrationRepository {
           await this.base.rawRun(`RELEASE ${sp}`);
         } catch {}
       }
+    }
+  }
+
+  /**
+   * When each row of a stock count was counted, as the last sale, batch and
+   * adjustment there were by then. The shop goes on selling during a count, so
+   * neither the stock at its start nor at its end can stand in for that.
+   */
+  private async _migrateCountMoments(): Promise<void> {
+    const columns = await this.base.getAll<{ name: string }>('PRAGMA table_info(cycle_count_items)');
+    if (columns.some(({ name }) => name === 'last_adjustment_id')) return;
+    const upgrade = (update: (base: BaseRepository) => Promise<void>) => this.base.inTransaction(async () => {
+      for (const column of [
+        'entered_at TEXT', 'moved_between INTEGER', 'confirmed_variance INTEGER',
+        'last_transaction_id INTEGER', 'last_batch_id INTEGER', 'last_adjustment_id INTEGER',
+      ]) await this.base.rawRun(`ALTER TABLE cycle_count_items ADD COLUMN ${column}`);
+      await update(this.base);
+    });
+    try {
+      await upgrade(updateEarlierCounts);
+      console.log('[Migration] Stock counts know when each product was counted');
+    } catch (err: any) {
+      // The shop has to open. What an open count has so far is counted again.
+      console.error('[Migration] Earlier stock counts could not be read:', err.message);
+      await upgrade(clearOpenCounts);
     }
   }
 

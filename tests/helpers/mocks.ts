@@ -160,6 +160,7 @@ export function createMockBatchRepo() {
     getAdjustments: jest.fn().mockResolvedValue({ data: [], total: 0, page: 1, limit: 20, totalPages: 1 }),
     getAdjustmentById: jest.fn().mockResolvedValue(undefined),
     getReversalOf: jest.fn().mockResolvedValue(undefined),
+    getCountSince: jest.fn().mockResolvedValue(undefined),
     getBatchDeleteInfo: jest.fn().mockResolvedValue(undefined),
     getLatestBatchId: jest.fn().mockResolvedValue(null),
     getLatestBatchPricingPerProduct: jest.fn().mockResolvedValue([]),

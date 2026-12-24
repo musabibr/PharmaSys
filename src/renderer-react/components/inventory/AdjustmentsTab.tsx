@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { api } from '@/api';
+import { api, localMessage } from '@/api';
 import type { InventoryAdjustment, AdjustmentType, Product, Batch } from '@/api/types';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -305,7 +305,7 @@ export function AdjustmentsTab() {
                       <TableCell className="text-end font-mono">
                         {adj.quantity_base > 0 ? `-${adj.quantity_base}` : `+${Math.abs(adj.quantity_base)}`}
                       </TableCell>
-                      <TableCell className="max-w-[200px] truncate" title={adj.reason || ''}>{adj.reason || '-'}</TableCell>
+                      <TableCell className="max-w-[200px] truncate" title={localMessage(adj.reason ?? '')}>{localMessage(adj.reason ?? '') || '-'}</TableCell>
                       <TableCell>{adj.username}</TableCell>
                       {canManage && (
                         <TableCell className="text-end">

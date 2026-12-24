@@ -34,8 +34,13 @@ export function createCycleCountRoutes(services: ServiceContainer): Router {
   }));
 
   router.post('/items/:itemId', count, handle(async (req, res) => {
-    const { counted_quantity, add, known } = req.body;
-    res.json({ data: await services.cycleCount.recordCount(Number(req.params.itemId), counted_quantity, req.user!.id, { add: add === true, known }) });
+    const { counted_quantity, add, known, at } = req.body;
+    res.json({ data: await services.cycleCount.recordCount(Number(req.params.itemId), counted_quantity, req.user!.id, { add: add === true, known, at }) });
+  }));
+
+  router.post('/items/:itemId/confirm', count, handle(async (req, res) => {
+    const { counted_quantity, known } = req.body;
+    res.json({ data: await services.cycleCount.confirmCount(Number(req.params.itemId), counted_quantity, req.user!.id, { known }) });
   }));
 
   router.post('/items/:itemId/clear', count, handle(async (req, res) => {
@@ -43,12 +48,15 @@ export function createCycleCountRoutes(services: ServiceContainer): Router {
   }));
 
   router.post('/:id/complete', count, handle(async (req, res) => {
-    const { applyAdjustments, skipUncounted } = req.body;
-    res.json({ data: await services.cycleCount.complete(Number(req.params.id), applyAdjustments, req.user!.id, skipUncounted === true) });
+    res.json({ data: await services.cycleCount.complete(Number(req.params.id), req.body, req.user!.id) });
   }));
 
   router.post('/:id/cancel', count, handle(async (req, res) => {
     res.json({ data: await services.cycleCount.cancel(Number(req.params.id), req.user!.id) });
+  }));
+
+  router.post('/:id/reopen', count, handle(async (req, res) => {
+    res.json({ data: await services.cycleCount.reopen(Number(req.params.id), req.user!.id) });
   }));
 
   return router;

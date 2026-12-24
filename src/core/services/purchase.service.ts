@@ -11,7 +11,7 @@ import type {
   PaymentAdjustmentStrategy, PurchasePendingItem, EnrichedPendingItem,
   SupplierProductFilters, SupplierProductRecord,
   ProductDetails, UpdateProductInput, ProductSupplierRecord, PurchaseMatchContext,
-  PurchasePaymentStatus,
+  PurchasePaymentStatus, StockKept,
 } from '../types/models';
 import type { BatchService } from './batch.service';
 import type { ProductService, ReceivingProduct } from './product.service';
@@ -378,7 +378,7 @@ export class PurchaseService {
 
   // ─── Delete Purchase ────────────────────────────────────────────────────────
 
-  async deletePurchase(id: number, userId: number, force = false): Promise<void> {
+  async deletePurchase(id: number, userId: number, force = false): Promise<StockKept> {
     Validate.id(id);
     const existing = await this.purchaseRepo.getById(id);
     if (!existing) throw new NotFoundError('Purchase', id);
@@ -393,12 +393,14 @@ export class PurchaseService {
       }
     }
 
+    const stock_kept: string[] = [];
     await this.base.inTransaction(async () => {
       // CASCADE removes the lines and payments with the purchase
       const lines = await this.purchaseRepo.getItems(id);
       await this.purchaseRepo.delete(id);
       for (const line of lines) {
-        await this.purchaseRepo.removeReceivedBatch(line, `Purchase ${existing.purchase_number} deleted`, userId);
+        const changed = await this.batches.takeBack(line, `Purchase ${existing.purchase_number} deleted`, userId);
+        if (!changed && !stock_kept.includes(line.product_name!)) stock_kept.push(line.product_name!);
       }
     });
 
@@ -411,6 +413,7 @@ export class PurchaseService {
         supplier_name: existing.supplier_name,
       },
     });
+    return { stock_kept };
   }
 
   // ─── Add Items to Purchase ──────────────────────────────────────────────────
@@ -1129,7 +1132,7 @@ export class PurchaseService {
     itemId: number,
     data: { quantity_received?: number; cost_per_parent?: number; selling_price_parent?: number },
     userId: number
-  ): Promise<PurchaseItem> {
+  ): Promise<PurchaseItem & StockKept> {
     const item = await this.purchaseRepo.getItemById(itemId);
     if (!item) throw new NotFoundError('PurchaseItem', itemId);
 
@@ -1155,6 +1158,7 @@ export class PurchaseService {
 
     // Wrap all writes (item, batch, purchase totals) in a single transaction so a
     // partial failure can't leave the purchase total inconsistent with its items.
+    const stock_kept: string[] = [];
     await this.base.inTransaction(async () => {
       await this.purchaseRepo.updateItem(itemId, updateData);
 
@@ -1166,19 +1170,12 @@ export class PurchaseService {
           throw new BusinessRuleError(`The pack size of "${item.product_name}" has changed since this delivery. Change the price or cost on the batch instead.`);
         }
         // Only the difference, so what was sold or adjusted since stays gone.
-        const received = Math.round(item.quantity_received * packSize);
-        const quantityChange = Math.round(qty * packSize) - received;
-        if (batch.quantity_base + quantityChange < 0) {
-          const gone = Math.ceil((received - batch.quantity_base) / packSize);
-          throw new BusinessRuleError(
-            `${gone} of "${item.product_name}" on this invoice are already sold or removed from stock, so the quantity cannot be lower than that.`
-          );
-        }
-        await this.batches.correctReceived(item.batch_id, {
-          quantityChange,
+        const changed = await this.batches.correctReceived(item.batch_id, {
+          received: { from: Math.round(item.quantity_received * packSize), to: Math.round(qty * packSize) },
           cost_per_parent: updateData.cost_per_parent,
           selling_price_parent: updateData.selling_price_parent,
         }, userId);
+        if (!changed) stock_kept.push(item.product_name!);
       }
 
       // BUG 6 FIX: Use delta to preserve pending item cost in total
@@ -1204,10 +1201,10 @@ export class PurchaseService {
 
     const updated = await this.purchaseRepo.getItemById(itemId);
     if (!updated) throw new InternalError('Failed to retrieve updated item');
-    return updated;
+    return { ...updated, stock_kept };
   }
 
-  async deletePurchaseItem(itemId: number, userId: number): Promise<void> {
+  async deletePurchaseItem(itemId: number, userId: number): Promise<StockKept> {
     const item = await this.purchaseRepo.getItemById(itemId);
     if (!item) throw new NotFoundError('PurchaseItem', itemId);
 
@@ -1215,12 +1212,13 @@ export class PurchaseService {
 
     // Wrap item removal, batch cleanup, adjustment insert and total recalculation in a
     // single transaction so a mid-sequence failure can't leave the purchase inconsistent.
+    const stock_kept: string[] = [];
     await this.base.inTransaction(async () => {
       // BUG 1 FIX: Delete item FIRST (removes purchase_items FK to batch),
       // THEN handle batch cleanup safely
       await this.purchaseRepo.deleteItem(itemId);
 
-      await this.purchaseRepo.removeReceivedBatch(item, 'Purchase item deleted — stock removed', userId);
+      if (!(await this.batches.takeBack(item, 'Invoice line deleted', userId))) stock_kept.push(item.product_name!);
 
       // BUG 9 FIX: Use delta, not full recalc (preserves pending item cost)
       const purchase = await this.purchaseRepo.getById(item.purchase_id);
@@ -1233,6 +1231,7 @@ export class PurchaseService {
       action: 'DELETE_PURCHASE_ITEM', table: 'purchase_items',
       recordId: itemId, userId,
     });
+    return { stock_kept };
   }
 
   // ─── Pending Items ──────────────────────────────────────────────────────

@@ -120,8 +120,7 @@ export function purchaseRoutes(services: ServiceContainer): Router {
 
   router.delete('/:id', requireMicroPerm('purchases.delete'), handle(async (req, res) => {
     const force = req.query.force === 'true' && req.user!.role === 'admin';
-    await services.purchase.deletePurchase(Number(req.params.id), req.user!.id, force);
-    res.json({ data: { success: true } });
+    res.json({ data: { success: true, ...await services.purchase.deletePurchase(Number(req.params.id), req.user!.id, force) } });
   }));
 
   // Replace the unpaid installment schedule. Declared before PUT /:id/schedule so the
@@ -178,8 +177,7 @@ export function purchaseRoutes(services: ServiceContainer): Router {
   }));
 
   router.delete('/items/:itemId', requireMicroPerm('purchases.edit'), handle(async (req, res) => {
-    await services.purchase.deletePurchaseItem(Number(req.params.itemId), req.user!.id);
-    res.json({ data: { success: true } });
+    res.json({ data: { success: true, ...await services.purchase.deletePurchaseItem(Number(req.params.itemId), req.user!.id) } });
   }));
 
   // ─── Pending Items ─────────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 import type { IpcRouter } from '../ipc-router';
 import type { ServiceContainer } from '../../../core/services/index';
-import type { CountEntry, CreateCycleCountInput } from '../../../core/types/models';
+import type { CountEntry, CreateCycleCountInput, FinishCount } from '../../../core/types/models';
 import { STOCK_COUNT_PERMISSIONS } from '../../../core/common/permissions';
 
 export function registerCycleCountHandlers(router: IpcRouter, services: ServiceContainer): void {
@@ -32,18 +32,26 @@ export function registerCycleCountHandlers(router: IpcRouter, services: ServiceC
   }, count);
 
   router.handle('cycleCounts:recordCount', async (user, payload: { itemId: number; counted_quantity: number } & CountEntry) => {
-    return await services.cycleCount.recordCount(payload.itemId, payload.counted_quantity, user!.id, { add: payload.add === true, known: payload.known });
+    return await services.cycleCount.recordCount(payload.itemId, payload.counted_quantity, user!.id, { add: payload.add === true, known: payload.known, at: payload.at });
+  }, count);
+
+  router.handle('cycleCounts:confirmCount', async (user, payload: { itemId: number; counted_quantity: number } & Pick<CountEntry, 'known'>) => {
+    return await services.cycleCount.confirmCount(payload.itemId, payload.counted_quantity, user!.id, { known: payload.known });
   }, count);
 
   router.handle('cycleCounts:clearCount', async (user, itemId: number) => {
     return await services.cycleCount.clearCount(itemId, user!.id);
   }, count);
 
-  router.handle('cycleCounts:complete', async (user, payload: { id: number; applyAdjustments: boolean; skipUncounted?: boolean }) => {
-    return await services.cycleCount.complete(payload.id, payload.applyAdjustments, user!.id, payload.skipUncounted === true);
+  router.handle('cycleCounts:complete', async (user, id: number, how: FinishCount) => {
+    return await services.cycleCount.complete(id, how, user!.id);
   }, count);
 
   router.handle('cycleCounts:cancel', async (user, id: number) => {
     return await services.cycleCount.cancel(id, user!.id);
+  }, count);
+
+  router.handle('cycleCounts:reopen', async (user, id: number) => {
+    return await services.cycleCount.reopen(id, user!.id);
   }, count);
 }

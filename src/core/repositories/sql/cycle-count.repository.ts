@@ -7,21 +7,89 @@ const onHandSql = (product: string, only = ''): string =>
   `COALESCE((SELECT SUM(quantity_base) FROM batches
      WHERE product_id = ${product} AND status IN ('active', 'quarantine')${only}), 0)`;
 
+/** Units of row `i`'s product that these sales took off the shelf, less those that returns put back. */
+const soldSql = (tables: string, where: string): string =>
+  `COALESCE((SELECT SUM(CASE t.transaction_type WHEN 'sale' THEN ti.quantity_base WHEN 'return' THEN -ti.quantity_base END)
+     FROM ${tables} WHERE ti.product_id = i.product_id AND ${where}), 0)`;
+
+const SOLD_SINCE = `transaction_items ti CROSS JOIN transactions t ON t.id = ti.transaction_id`;
+const VOIDED_SINCE = soldSql(
+  'transactions t CROSS JOIN transaction_items ti ON ti.transaction_id = t.id',
+  't.is_voided = 1 AND t.voided_at > i.counted_at AND t.id <= i.last_transaction_id AND ti.batch_id <= i.last_batch_id'
+);
+const REPORTED_SINCE = `COALESCE((SELECT SUM(a.quantity_base) FROM inventory_adjustments a
+  WHERE a.product_id = i.product_id AND a.id > i.last_adjustment_id AND a.batch_id <= i.last_batch_id AND a.type IN ('damage', 'expiry')
+    AND NOT EXISTS (SELECT 1 FROM inventory_adjustments r WHERE r.reverses_adjustment_id = a.id)), 0)`;
+
+/**
+ * When an invoice is corrected, what was sold of it comes off other batches.
+ * Those sales are of the time after counting if the invoice is, whichever
+ * batch it comes off.
+ */
+const CORRECTED_FOR_OTHERS = `COALESCE((SELECT SUM(quantity_base * ((batch_id <= i.last_batch_id) - (corrects_batch_id <= i.last_batch_id)))
+  FROM inventory_adjustments WHERE product_id = i.product_id AND id > i.last_adjustment_id AND corrects_batch_id IS NOT NULL), 0)`;
+
+/**
+ * What was in stock when row `i` was counted, by the records as they are today:
+ * the stock now, without what moved since. A record that was wrong then and has
+ * been put right since (an invoice, a batch edited by hand, another count)
+ * counts as it is now, or finishing the count would correct it a second time.
+ */
+const BOOKS_THEN = `(${onHandSql('i.product_id', ' AND id <= i.last_batch_id')}
+  + ${soldSql(SOLD_SINCE, 'ti.transaction_id > i.last_transaction_id AND ti.batch_id <= i.last_batch_id AND t.is_voided = 0')}
+  - ${VOIDED_SINCE}
+  + ${REPORTED_SINCE}
+  + ${CORRECTED_FOR_OTHERS})`;
+
+const RECEIVED_SINCE = `(${onHandSql('i.product_id', ' AND id > i.last_batch_id')}
+  + ${soldSql(SOLD_SINCE, 'ti.transaction_id > i.last_transaction_id AND ti.batch_id > i.last_batch_id AND t.is_voided = 0')}
+  + COALESCE((SELECT SUM(quantity_base) FROM inventory_adjustments
+      WHERE product_id = i.product_id AND id > i.last_adjustment_id AND batch_id > i.last_batch_id), 0)
+  + ${VOIDED_SINCE})`;
+/** By hand, on any batch: nobody can tell whether that was about the time before counting or after. */
+const CORRECTED_SINCE = `COALESCE((SELECT SUM(quantity_base) FROM inventory_adjustments
+  WHERE product_id = i.product_id AND id > i.last_adjustment_id
+    AND type = 'correction' AND COALESCE(cycle_count_id, corrects_batch_id, reverses_adjustment_id) IS NULL), 0)`;
+const LATER_COUNT = `(SELECT c.name FROM cycle_count_items v JOIN cycle_counts c ON c.id = v.cycle_count_id
+  WHERE v.product_id = i.product_id AND v.counted_at > i.counted_at AND v.status = 'verified' AND v.cycle_count_id <> i.cycle_count_id
+  LIMIT 1)`;
+
+const IS_COUNTED = `c.status = 'in_progress' AND i.status = 'counted'`;
+
+/** Rows of counts. While a count is open they are compared with the records as they are now; closing it settles them. */
+const itemSql = (where: string): string => `
+  WITH compared AS MATERIALIZED (
+    SELECT i.*, c.status AS count_status, CASE WHEN ${IS_COUNTED} THEN ${BOOKS_THEN} ELSE i.system_quantity END AS books
+    FROM cycle_count_items i
+    JOIN cycle_counts c ON c.id = i.cycle_count_id
+    WHERE ${where}
+  ), measured AS MATERIALIZED (
+    SELECT *, count_status = 'in_progress' AND status = 'counted' AS is_live,
+           CASE WHEN count_status = 'in_progress' THEN counted_quantity - books ELSE variance END AS difference
+    FROM compared
+  )
+  SELECT i.id, i.cycle_count_id, i.product_id, i.batch_id, i.expected_quantity, i.counted_quantity,
+         i.books AS system_quantity, i.difference AS variance, i.status, i.counted_by, i.counted_at, i.entered_at,
+         i.unit_cost, i.moved_between, i.confirmed_variance, i.count_status,
+         u.username AS counted_by_username, b.batch_number,
+         p.name AS product_name, p.generic_name, p.barcode, p.parent_unit, p.child_unit, p.conversion_factor,
+         ${onHandSql('i.product_id')} AS stock_now,
+         ${onHandSql('i.product_id', ` AND (status = 'quarantine' OR expiry_date < ${TODAY_SQL})`)} AS unsellable_now,
+         EXISTS (SELECT 1 FROM batches WHERE product_id = i.product_id) AS has_batch,
+         CASE WHEN i.is_live AND i.difference <> 0 THEN ${RECEIVED_SINCE} ELSE 0 END AS received_since,
+         CASE WHEN i.is_live AND i.difference <> 0 THEN ${REPORTED_SINCE} ELSE 0 END AS damaged_since,
+         CASE WHEN i.is_live AND i.difference <> 0 THEN ${CORRECTED_SINCE} ELSE 0 END AS corrected_since,
+         CASE WHEN i.is_live THEN ${LATER_COUNT} END AS later_count
+  FROM measured i
+  JOIN products p ON p.id = i.product_id
+  LEFT JOIN batches b ON b.id = i.batch_id
+  LEFT JOIN users u ON u.id = i.counted_by
+  ORDER BY p.name COLLATE NOCASE, p.id, b.expiry_date`;
+
 const COUNT_WITH_NAMES = `
   cycle_counts c
   LEFT JOIN users u1 ON c.created_by = u1.id
   LEFT JOIN users u2 ON c.assigned_to = u2.id`;
-
-const ITEM_SQL = `
-  SELECT i.*, c.status AS count_status, u.username AS counted_by_username, b.batch_number,
-         p.name AS product_name, p.generic_name, p.barcode, p.parent_unit, p.child_unit, p.conversion_factor,
-         ${onHandSql('i.product_id')} AS stock_now,
-         ${onHandSql('i.product_id', ` AND (status = 'quarantine' OR expiry_date < ${TODAY_SQL})`)} AS unsellable_now
-  FROM cycle_count_items i
-  JOIN cycle_counts c ON c.id = i.cycle_count_id
-  JOIN products p ON p.id = i.product_id
-  LEFT JOIN batches b ON b.id = i.batch_id
-  LEFT JOIN users u ON u.id = i.counted_by`;
 
 /** A row of a count, with the status of the count it belongs to. */
 export type CountItemRow = CycleCountItem & { count_status: CycleCount['status']; stock_now: number };
@@ -36,7 +104,13 @@ export class CycleCountRepository {
   /** Every count with how far it got and what it found, the open ones first. */
   async getAll(): Promise<CycleCountSummary[]> {
     return await this.base.getAll<CycleCountSummary>(
-      `SELECT c.*, u1.username AS created_by_username, u2.username AS assigned_to_username,
+      `WITH measured AS MATERIALIZED (
+         SELECT i.cycle_count_id, i.status, i.unit_cost,
+                CASE WHEN ${IS_COUNTED} THEN i.counted_quantity - ${BOOKS_THEN} ELSE i.variance END AS variance
+         FROM cycle_count_items i
+         JOIN cycle_counts c ON c.id = i.cycle_count_id
+       )
+       SELECT c.*, u1.username AS created_by_username, u2.username AS assigned_to_username,
               COALESCE(s.products, 0) AS products, COALESCE(s.counted, 0) AS counted,
               COALESCE(s.differences, 0) AS differences,
               COALESCE(s.shortage_value, 0) AS shortage_value, COALESCE(s.overage_value, 0) AS overage_value
@@ -47,7 +121,7 @@ export class CycleCountRepository {
                 SUM(COALESCE(variance, 0) <> 0) AS differences,
                 SUM(CASE WHEN variance < 0 THEN ROUND(-variance * COALESCE(unit_cost, 0)) ELSE 0 END) AS shortage_value,
                 SUM(CASE WHEN variance > 0 THEN ROUND(variance * COALESCE(unit_cost, 0)) ELSE 0 END) AS overage_value
-         FROM cycle_count_items
+         FROM measured
          GROUP BY cycle_count_id
        ) s ON s.cycle_count_id = c.id
        ORDER BY c.status IN ('pending', 'in_progress') DESC, c.created_at DESC, c.id DESC`
@@ -73,29 +147,40 @@ export class CycleCountRepository {
   /** The rows of a count, or only those of some products. */
   async getItems(countId: number, productIds?: number[]): Promise<CountItemRow[]> {
     return await this.base.getAll<CountItemRow>(
-      `${ITEM_SQL}
-       WHERE i.cycle_count_id = ?${productIds ? ' AND i.product_id IN (SELECT value FROM json_each(?))' : ''}
-       ORDER BY p.name COLLATE NOCASE, p.id, b.expiry_date`,
+      itemSql(`i.cycle_count_id = ?${productIds ? ' AND i.product_id IN (SELECT value FROM json_each(?))' : ''}`),
       productIds ? [countId, JSON.stringify(productIds)] : [countId]
     );
   }
 
   async getItemById(id: number): Promise<CountItemRow | undefined> {
-    return await this.base.getOne<CountItemRow>(`${ITEM_SQL} WHERE i.id = ?`, [id]);
+    return await this.base.getOne<CountItemRow>(itemSql('i.id = ?'), [id]);
+  }
+
+  /** Which of these products are in an open count, apart from count `except`, and in which. */
+  async getOpenElsewhere(productIds: number[], except: number): Promise<Array<{ product_id: number; count_name: string }>> {
+    return await this.base.getAll(
+      `SELECT i.product_id, c.name AS count_name
+       FROM cycle_count_items i
+       JOIN cycle_counts c ON c.id = i.cycle_count_id
+       WHERE c.status = 'in_progress' AND c.id <> ? AND i.product_id IN (SELECT value FROM json_each(?))`,
+      [except, JSON.stringify(productIds)]
+    );
   }
 
   /** Every product on sale, with its stock and when it was last counted. */
   async getCountableProducts(): Promise<CountableProduct[]> {
     return await this.base.getAll<CountableProduct>(
       `SELECT p.id, p.name, p.generic_name, p.barcode, p.parent_unit, p.child_unit, p.conversion_factor,
-              cat.name AS category_name, ${onHandSql('p.id')} AS on_hand, last.counted_at AS last_counted_at
+              cat.name AS category_name, ${onHandSql('p.id')} AS on_hand, last.counted_at AS last_counted_at,
+              (SELECT c.id FROM cycle_count_items i JOIN cycle_counts c ON c.id = i.cycle_count_id
+               WHERE i.product_id = p.id AND c.status = 'in_progress' LIMIT 1) AS open_count_id
        FROM products p
        LEFT JOIN categories cat ON cat.id = p.category_id
        LEFT JOIN (
          SELECT i.product_id, MAX(COALESCE(i.counted_at, c.completed_at, c.started_at)) AS counted_at
          FROM cycle_count_items i
          JOIN cycle_counts c ON c.id = i.cycle_count_id
-         WHERE i.status <> 'pending' AND c.status <> 'cancelled'
+         WHERE i.status = 'verified' OR (i.status = 'counted' AND (c.status = 'in_progress' OR (c.status = 'completed' AND c.adjusted = 0)))
          GROUP BY i.product_id
        ) last ON last.product_id = p.id
        WHERE p.is_active = 1
@@ -118,11 +203,39 @@ export class CycleCountRepository {
     );
   }
 
+  /** What the rows were compared with, for good. To be done before anything is booked. */
+  async settleItems(countId: number): Promise<void> {
+    await this.base.run(
+      `UPDATE cycle_count_items AS i SET system_quantity = ${BOOKS_THEN} WHERE cycle_count_id = ? AND status = 'counted'`, [countId]
+    );
+    await this.base.run(
+      `UPDATE cycle_count_items SET variance = counted_quantity - system_quantity WHERE cycle_count_id = ? AND status = 'counted'`, [countId]
+    );
+  }
+
+  /** The stock is now what was counted in these rows. */
+  async markBooked(itemIds: number[]): Promise<void> {
+    await this.base.run(
+      `UPDATE cycle_count_items SET status = 'verified' WHERE id IN (SELECT value FROM json_each(?))`, [JSON.stringify(itemIds)]
+    );
+  }
+
   async close(id: number, status: 'completed' | 'cancelled', adjusted: boolean): Promise<void> {
     await this.base.run(
       `UPDATE cycle_counts SET status = ?, adjusted = ?, completed_at = datetime('now', 'localtime') WHERE id = ?`,
       [status, adjusted ? 1 : 0, id]
     );
+  }
+
+  /** What was counted is open to change again; what nobody entered still has to be counted. */
+  async reopen(id: number): Promise<void> {
+    await this.base.run(`UPDATE cycle_counts SET status = 'in_progress', adjusted = NULL, completed_at = NULL WHERE id = ?`, [id]);
+    await this.base.run(
+      `UPDATE cycle_count_items SET status = 'pending', counted_quantity = NULL, system_quantity = NULL, variance = NULL,
+              unit_cost = NULL, counted_by = NULL, counted_at = NULL
+       WHERE cycle_count_id = ? AND status = 'verified' AND entered_at IS NULL`, [id]
+    );
+    await this.base.run(`UPDATE cycle_count_items SET status = 'counted' WHERE cycle_count_id = ? AND status = 'verified'`, [id]);
   }
 
   /** Add products with the stock they have now, leaving out those the count already has. Returns how many were added. */
@@ -137,22 +250,54 @@ export class CycleCountRepository {
     );
   }
 
-  async saveCount(itemId: number, count: { counted_quantity: number; system_quantity: number; unit_cost: number; counted_by: number }): Promise<void> {
+  /**
+   * Save an entry. `moment` is when the shelf was counted: when it is entered,
+   * a time on a paper list, or 'kept' when only the number changes. It is kept as the last
+   * sale, batch and adjustment there were by then; unlike a time, that tells
+   * records of the same second apart. `entered_at` stays empty for a product
+   * nobody has counted.
+   */
+  async saveCount(
+    itemId: number,
+    count: { counted_quantity: number; unit_cost: number; counted_by: number; moved_between?: number; entered?: boolean },
+    moment: 'entered' | 'kept' | { at: string } = 'entered',
+  ): Promise<void> {
+    const at = typeof moment === 'object' ? moment.at : null;
+    const last = (table: string, order: string) => at === null
+      ? `(SELECT COALESCE(MAX(id), 0) FROM ${table})`
+      : `COALESCE((SELECT id FROM ${table} WHERE created_at <= ? ORDER BY ${order} LIMIT 1), 0)`;
+    const position = moment === 'kept' ? '' : `
+           counted_at = COALESCE(?, datetime('now', 'localtime')),
+           last_transaction_id = ${last('transactions', 'created_at DESC, id DESC')},
+           last_batch_id = ${last('batches', 'id DESC')},
+           last_adjustment_id = ${last('inventory_adjustments', 'id DESC')},`;
     await this.base.run(
       `UPDATE cycle_count_items
-       SET counted_quantity = ?, system_quantity = ?, variance = ?, unit_cost = ?,
-           counted_by = ?, counted_at = datetime('now', 'localtime'), status = 'counted'
+       SET counted_quantity = ?, unit_cost = ?, counted_by = ?, moved_between = ?,
+           entered_at = ${count.entered === false ? 'NULL' : "datetime('now', 'localtime')"},${position}
+           confirmed_variance = NULL, status = 'counted'
        WHERE id = ?`,
-      [count.counted_quantity, count.system_quantity, count.counted_quantity - count.system_quantity,
-        count.unit_cost, count.counted_by, itemId]
+      [
+        count.counted_quantity, count.unit_cost, count.counted_by, count.moved_between ?? 0,
+        ...(moment === 'kept' ? [] : at === null ? [null] : [at, at, at, at]), itemId,
+      ]
     );
+  }
+
+  async saveMovedBetween(itemId: number, units: number): Promise<void> {
+    await this.base.run('UPDATE cycle_count_items SET moved_between = ? WHERE id = ?', [units, itemId]);
+  }
+
+  /** Someone has looked at this variance again: it is right. */
+  async saveConfirmed(itemId: number, variance: number | null): Promise<void> {
+    await this.base.run('UPDATE cycle_count_items SET confirmed_variance = ? WHERE id = ?', [variance, itemId]);
   }
 
   async clearCount(itemId: number): Promise<void> {
     await this.base.run(
       `UPDATE cycle_count_items
-       SET counted_quantity = NULL, system_quantity = NULL, variance = NULL, unit_cost = NULL,
-           counted_by = NULL, counted_at = NULL, status = 'pending'
+       SET counted_quantity = NULL, system_quantity = NULL, variance = NULL, unit_cost = NULL, counted_by = NULL,
+           counted_at = NULL, entered_at = NULL, moved_between = NULL, confirmed_variance = NULL, status = 'pending'
        WHERE id = ?`,
       [itemId]
     );

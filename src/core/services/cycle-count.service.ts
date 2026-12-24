@@ -1,28 +1,31 @@
 import type { CountItemRow, CycleCountRepository } from '../repositories/sql/cycle-count.repository';
-import type { BatchRepository } from '../repositories/sql/batch.repository';
+import type { BatchService } from './batch.service';
 import type { EventBus } from '../events/event-bus';
 import type {
-  Batch, BatchStatus, CountableProduct, CountEntry, CreateCycleCountInput, CycleCount, CycleCountItem, CycleCountSummary,
+  CountableProduct, CountEntry, CreateCycleCountInput, CycleCount, CycleCountItem, CycleCountSummary, FinishCount,
 } from '../types/models';
 import type { MutationAction } from '../types/events';
 import { BusinessRuleError, ConflictError, NotFoundError, ValidationError } from '../types/errors';
 import { baseUnitCost, stockCost } from '../common/batch-prices';
-import { isExpired } from '../common/expiry';
+import { nowLocal, toLocalISODate } from '../common/dates';
 import { Money } from '../common/money';
 import { Validate } from '../common/validation';
 
-/** Product names a message lists before it stops with "…". */
-const NAMES_SHOWN = 10;
+/** A paper list may be typed in this many days later. */
+const PAPER_DAYS = 31;
 
 /**
  * Stock counts, one row per product: the shelves are counted in packs and small
  * units, whatever batch they are from. The shop keeps selling meanwhile, so
- * every row is compared with the stock at the moment it is counted.
+ * every row is compared with the stock at the moment it was counted. Finishing
+ * books the difference; it never sets the stock to the counted number, which
+ * would undo every sale and delivery since. A product is in one open count at
+ * a time.
  */
 export class CycleCountService {
   constructor(
     private readonly repo: CycleCountRepository,
-    private readonly batchRepo: BatchRepository,
+    private readonly batches: BatchService,
     private readonly bus: EventBus
   ) {}
 
@@ -41,7 +44,10 @@ export class CycleCountService {
     return await this.repo.getCountableProducts();
   }
 
-  /** A new count. With products, or an empty list to add them while counting, it starts at once. */
+  /**
+   * A new count. With products, or an empty list to add them while counting, it
+   * starts at once. Products of another open count are left out.
+   */
   async create(data: CreateCycleCountInput, userId: number): Promise<CycleCount> {
     const name = Validate.requiredString(data.name, 'Name', 200);
     const notes = Validate.optionalString(data.notes, 'Notes', 500);
@@ -75,6 +81,10 @@ export class CycleCountService {
     const ids = this._productIds(productIds);
     return await this.repo.inTransaction(async () => {
       this._requireOpen(await this._head(id));
+      const [elsewhere] = await this.repo.getOpenElsewhere(ids, id);
+      if (elsewhere) {
+        throw new ConflictError(`This product is already in the stock count "${elsewhere.count_name}". Count it there, or finish that one first.`);
+      }
       const added = await this.repo.addProducts(id, ids);
       const items = await this.repo.getItems(id, ids);
       if (items.length === 0) throw new NotFoundError('Product', ids[0]);
@@ -85,28 +95,47 @@ export class CycleCountService {
 
   /**
    * Save what is on the shelf, or with `add` what was found in another place.
-   * Compared with the stock at this moment: measured against the stock at the
-   * start, earlier sales look like a loss; at the end, later sales look like
-   * stock that was found, and completing the count would add it.
+   * It is compared with the stock at the moment of counting. For a total from
+   * several places that is the last of them; what was sold or received between
+   * is kept with it, because it may be counted twice, or not at all.
    */
-  async recordCount(itemId: number, quantity: number, userId: number, { add = false, known }: CountEntry = {}): Promise<CycleCountItem> {
-    if (!Number.isInteger(quantity) || quantity < 0) {
-      throw new BusinessRuleError('Counted quantity must be a non-negative integer');
-    }
+  async recordCount(itemId: number, quantity: number, userId: number, { add = false, known, at }: CountEntry = {}): Promise<CycleCountItem> {
+    this._requireQuantity(quantity);
+    const countedAt = this._countedAt(at);
     return await this.repo.inTransaction(async () => {
       const item = await this._openItem(itemId);
-      if (!add && known !== undefined && item.counted_at && item.counted_at > (known ?? '')) {
-        throw new ConflictError('Someone else has counted this product meanwhile.');
+      if (!add) this._requireKnown(item, known);
+      const before = add && item.counted_quantity !== null ? item : null;
+      const isEarlier = !!before && !!countedAt && countedAt < before.counted_at!;
+      await this.repo.saveCount(itemId, {
+        counted_quantity: quantity + (before?.counted_quantity ?? 0), unit_cost: await this._unitCost(item), counted_by: userId,
+      }, isEarlier ? 'kept' : countedAt ? { at: countedAt } : 'entered');
+      if (before && !isEarlier) {
+        const moved = (await this._item(itemId)).system_quantity! - before.system_quantity!;
+        await this.repo.saveMovedBetween(itemId, (before.moved_between ?? 0) + moved);
       }
-      const counted_quantity = quantity + (add ? item.counted_quantity ?? 0 : 0);
-      const { quantity: system_quantity, unit_cost } = await this._onHand(item);
-      await this.repo.saveCount(itemId, { counted_quantity, system_quantity, unit_cost, counted_by: userId });
-      this.bus.emit('entity:mutated', {
-        action: 'RECORD_CYCLE_COUNT_ITEM', table: 'cycle_count_items', recordId: itemId, userId,
-        ...(item.counted_quantity !== null && { oldValues: { counted_quantity: item.counted_quantity } }),
-        newValues: { product_id: item.product_id, counted_quantity, system_quantity, variance: counted_quantity - system_quantity },
-      });
-      return (await this.repo.getItemById(itemId))!;
+      const saved = await this._item(itemId);
+      this._announceItem('RECORD_CYCLE_COUNT_ITEM', saved, item, userId, countedAt ? { counted_at: countedAt } : {});
+      return saved;
+    });
+  }
+
+  /**
+   * Somebody has looked at an entry again: this is what was there when it was
+   * counted, whether the number was right or is corrected. The moment of
+   * counting stays, unlike for a new entry.
+   */
+  async confirmCount(itemId: number, quantity: number, userId: number, { known }: Pick<CountEntry, 'known'> = {}): Promise<CycleCountItem> {
+    this._requireQuantity(quantity);
+    return await this.repo.inTransaction(async () => {
+      const item = await this._openItem(itemId);
+      this._requireKnown(item, known);
+      if (item.status !== 'counted') throw new BusinessRuleError('This product has not been counted yet.');
+      await this.repo.saveCount(itemId, { counted_quantity: quantity, unit_cost: item.unit_cost ?? 0, counted_by: userId }, 'kept');
+      await this.repo.saveConfirmed(itemId, (await this._item(itemId)).variance);
+      const saved = await this._item(itemId);
+      this._announceItem('CONFIRM_CYCLE_COUNT_ITEM', saved, item, userId);
+      return saved;
     });
   }
 
@@ -124,29 +153,34 @@ export class CycleCountService {
   }
 
   /**
-   * End a count. `applyAdjustments` books the differences it found; products
-   * nobody counted keep their stock, and only pass with `skipUncounted`.
+   * End a count. With `adjust` the stock is changed by what was found, whatever
+   * it is now. Rows that can't be booked stay as they are: those the user
+   * leaves out, those a later count has counted again, and found goods without
+   * a batch to go to. Products nobody has counted keep their stock, or with
+   * 'zero' aren't there, unless they were sold or received during the count.
    */
-  async complete(id: number, applyAdjustments: boolean, userId: number, skipUncounted = false): Promise<CycleCount> {
+  async complete(id: number, { adjust, uncounted, leave_out = [] }: Partial<FinishCount> = {}, userId: number): Promise<CycleCount> {
+    if (typeof adjust !== 'boolean') throw new ValidationError('This device has an older version of the app. Update it, then finish the count.', 'adjust');
     await this.repo.inTransaction(async () => {
       const cc = await this.getById(id);
       this._requireOpen(cc);
-      const items = cc.items ?? [];
-      const counted = items.filter((i) => i.status === 'counted' && i.counted_quantity !== null);
-
-      if (applyAdjustments) {
-        const uncounted = items.length - counted.length;
-        if (uncounted > 0 && !skipUncounted) {
-          throw new BusinessRuleError(
-            `Cannot apply adjustments: ${uncounted} item(s) have not been counted yet. Count all items or complete without adjustments.`
-          );
-        }
-        await this._book(counted, cc.name, userId);
+      const open = cc.items!.filter((i) => i.status === 'pending');
+      if (adjust && open.length > 0 && !uncounted) {
+        throw new BusinessRuleError(
+          `Cannot apply adjustments: ${open.length} item(s) have not been counted yet. Count all items or complete without adjustments.`
+        );
       }
-      await this.repo.close(id, 'completed', applyAdjustments);
+      if (adjust && uncounted === 'zero') await this._recordMissing(open, userId);
+
+      await this.repo.settleItems(id);
+      const counted = (await this.repo.getItems(id)).filter((i) => i.status === 'counted');
+      const booked = adjust ? await this._book(cc, counted.filter((i) => !leave_out.includes(i.id) && !i.later_count), userId) : [];
+      await this.repo.markBooked(booked.map((i) => i.id));
+      await this.repo.close(id, 'completed', adjust);
       this._announce('COMPLETE_CYCLE_COUNT', id, userId, {
-        status: 'completed', adjusted: applyAdjustments, item_count: counted.length,
-        differences: counted.filter((i) => i.variance).length,
+        status: 'completed', adjusted: adjust, item_count: counted.length,
+        differences: (adjust ? booked : counted).filter((i) => i.variance).length,
+        ...(adjust && counted.length > booked.length && { left_out: counted.length - booked.length }),
       });
     });
     return await this.getById(id);
@@ -163,8 +197,40 @@ export class CycleCountService {
     return await this.getById(id);
   }
 
-  private _announce(action: MutationAction, id: number, userId: number, newValues: Record<string, unknown>): void {
-    this.bus.emit('entity:mutated', { action, table: 'cycle_counts', recordId: id, userId, newValues });
+  /**
+   * Open a finished or cancelled count again, with everything counted so far.
+   * What it has changed in stock is taken back; finishing it books it anew.
+   */
+  async reopen(id: number, userId: number): Promise<CycleCount> {
+    await this.repo.inTransaction(async () => {
+      const cc = await this.getById(id);
+      if (cc.status !== 'completed' && cc.status !== 'cancelled') throw new BusinessRuleError('This stock count is open already.');
+      if (cc.items!.some((i) => i.batch_id !== null)) {
+        throw new BusinessRuleError('This stock count was made with an earlier version, so it cannot be opened again. Start a new one instead.');
+      }
+      const [elsewhere] = await this.repo.getOpenElsewhere(cc.items!.map((i) => i.product_id), id);
+      if (elsewhere) {
+        throw new ConflictError(`Some of its products are in the stock count "${elsewhere.count_name}" now. Finish or cancel that one first.`);
+      }
+      await this.repo.reopen(id);
+      await this.batches.undoCount(id, `Stock count opened again (${cc.name})`, userId);
+      this._announce('REOPEN_CYCLE_COUNT', id, userId, { status: 'in_progress' }, { status: cc.status, adjusted: !!cc.adjusted });
+    });
+    return await this.getById(id);
+  }
+
+  private _announce(action: MutationAction, id: number, userId: number, newValues: Record<string, unknown>, oldValues?: Record<string, unknown>): void {
+    this.bus.emit('entity:mutated', { action, table: 'cycle_counts', recordId: id, userId, newValues, ...(oldValues && { oldValues }) });
+  }
+
+  private _announceItem(action: MutationAction, item: CycleCountItem, before: CycleCountItem, userId: number, more: Record<string, unknown> = {}): void {
+    this.bus.emit('entity:mutated', {
+      action, table: 'cycle_count_items', recordId: item.id, userId,
+      ...(before.counted_quantity !== null && { oldValues: { counted_quantity: before.counted_quantity } }),
+      newValues: {
+        product_id: item.product_id, counted_quantity: item.counted_quantity, system_quantity: item.system_quantity, variance: item.variance, ...more,
+      },
+    });
   }
 
   private _productIds(ids: unknown): number[] {
@@ -174,7 +240,8 @@ export class CycleCountService {
 
   private async _begin(id: number, productIds: number[]): Promise<number> {
     await this.repo.markStarted(id);
-    return await this.repo.addProducts(id, productIds);
+    const elsewhere = new Set((await this.repo.getOpenElsewhere(productIds, id)).map((p) => p.product_id));
+    return await this.repo.addProducts(id, productIds.filter((p) => !elsewhere.has(p)));
   }
 
   private async _head(id: number): Promise<CycleCount> {
@@ -185,81 +252,81 @@ export class CycleCountService {
 
   private _requireOpen({ status }: { status: CycleCount['status'] }): void {
     if (status === 'pending') throw new BusinessRuleError('Start this stock count first.');
-    if (status !== 'in_progress') throw new BusinessRuleError('This stock count is closed, so it can no longer be changed.');
+    if (status !== 'in_progress') throw new BusinessRuleError('This stock count is closed. Open it again to change it.');
+  }
+
+  private async _item(itemId: number): Promise<CountItemRow> {
+    const item = await this.repo.getItemById(itemId);
+    if (!item) throw new NotFoundError('CycleCountItem', itemId);
+    return item;
   }
 
   private async _openItem(itemId: number): Promise<CountItemRow> {
-    const item = await this.repo.getItemById(itemId);
-    if (!item) throw new NotFoundError('CycleCountItem', itemId);
+    const item = await this._item(itemId);
     this._requireOpen({ status: item.count_status });
     return item;
   }
 
-  /**
-   * What the system says is on the shelf, quarantined stock included, and what a
-   * base unit of it cost: the average, or the latest batch's when nothing is left.
-   */
-  private async _onHand(item: { product_id: number }): Promise<{ quantity: number; unit_cost: number }> {
-    const batches = await this.batchRepo.getByProduct(item.product_id);
+  private _requireQuantity(quantity: number): void {
+    if (!Number.isInteger(quantity) || quantity < 0) {
+      throw new BusinessRuleError('Counted quantity must be a non-negative integer');
+    }
+  }
+
+  private _requireKnown(item: CycleCountItem, known: string | null | undefined): void {
+    if (known !== undefined && item.counted_quantity !== null && item.entered_at && item.entered_at > (known ?? '')) {
+      throw new ConflictError('Someone else has counted this product meanwhile.');
+    }
+  }
+
+  /** The time on a paper list, or null for now. */
+  private _countedAt(at: string | null | undefined): string | null {
+    if (!at) return null;
+    const time = `${at}:00`;
+    if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(at) || isNaN(new Date(time.replace(' ', 'T')).getTime())) {
+      throw new ValidationError('Enter the day and time of counting.', 'at');
+    }
+    if (time > nowLocal()) throw new ValidationError('The time of counting cannot be in the future.', 'at');
+    const oldest = new Date();
+    oldest.setDate(oldest.getDate() - PAPER_DAYS);
+    if (at < toLocalISODate(oldest)) throw new ValidationError(`These numbers are more than ${PAPER_DAYS} days old. Please count again.`, 'at');
+    return time;
+  }
+
+  /** What a base unit of the stock cost on average, or of the latest batch when nothing is left. */
+  private async _unitCost({ product_id }: CycleCountItem): Promise<number> {
+    const batches = await this.batches.getByProduct(product_id);
     const packSize = batches[0]?.conversion_factor ?? 1;
     const live = batches.filter((b) => b.status !== 'sold_out');
     const quantity = live.reduce((sum, b) => sum + b.quantity_base, 0);
     const last = batches[batches.length - 1];
-    const unit_cost = quantity > 0
+    return Money.roundCost(quantity > 0
       ? live.reduce((sum, b) => sum + stockCost(b, packSize), 0) / quantity
-      : last ? baseUnitCost(last, packSize) : 0;
-    return { quantity, unit_cost: Money.roundCost(unit_cost) };
-  }
-
-  /** Book what the count found, as changes to whatever the stock is now: sales made since don't alter them. */
-  private async _book(counted: CycleCountItem[], ccName: string, userId: number): Promise<void> {
-    const withoutBatch: string[] = [];
-    for (const item of counted) {
-      // Rows counted before system_quantity was recorded are compared with today's stock, as they always were.
-      const system = item.system_quantity ?? (await this._onHand(item)).quantity;
-      const booked = await this._applyVariance(item.product_id, item.counted_quantity! - system, ccName, userId);
-      if (!booked) withoutBatch.push(item.product_name ?? `#${item.product_id}`);
-    }
-    if (withoutBatch.length > 0) {
-      const names = withoutBatch.slice(0, NAMES_SHOWN).join(', ') + (withoutBatch.length > NAMES_SHOWN ? ' …' : '');
-      throw new BusinessRuleError(
-        `The stock you counted has no batch to go to: ${names}. Add a batch for each of these products, then count them again.`
-      );
-    }
+      : last ? baseUnitCost(last, packSize) : 0);
   }
 
   /**
-   * Shortages come off the oldest-expiry batch first (FIFO). Each change of a batch is
-   * recorded as a correction, so the reconciliation ledger stays in step with the stock.
-   * False when stock was found but there is no batch to add it to.
+   * Record that uncounted products aren't there. Not those whose stock has
+   * changed since the count began: somebody sold or received them, so they are
+   * on a shelf that was counted before. Nor those that have to be counted
+   * again: they were there.
    */
-  private async _applyVariance(productId: number, delta: number, ccName: string, userId: number): Promise<boolean> {
-    if (delta === 0) return true;
-    const change = async (batch: Batch, removed: number, status: BatchStatus) => {
-      const ok = await this.batchRepo.updateQuantityOptimistic(batch.id, batch.quantity_base - removed, status, batch.version);
-      if (!ok) throw new BusinessRuleError(`Batch ${batch.id} was modified concurrently. Please retry the count.`);
-      await this.batchRepo.insertAdjustment({
-        product_id: productId, batch_id: batch.id, quantity_base: removed,
-        reason: `Stock count (${ccName})`, type: 'correction', user_id: userId,
-      });
-    };
-
-    const batches = await this.batchRepo.getByProduct(productId); // oldest expiry first
-    if (delta < 0) {
-      let toRemove = -delta;
-      for (const batch of batches) {
-        const take = batch.status === 'sold_out' ? 0 : Math.min(batch.quantity_base, toRemove);
-        if (take <= 0) continue;
-        await change(batch, take, take === batch.quantity_base ? 'sold_out' : batch.status);
-        toRemove -= take;
-      }
-      return true;
+  private async _recordMissing(uncounted: CycleCountItem[], userId: number): Promise<void> {
+    for (const item of uncounted) {
+      if (item.counted_at || !item.stock_now || item.stock_now !== item.expected_quantity) continue;
+      await this.repo.saveCount(item.id, { counted_quantity: 0, unit_cost: await this._unitCost(item), counted_by: userId, entered: false });
     }
-    // Found stock goes to the longest-dated batch on sale, else a quarantined one, else one that was sold out.
-    const last = (status: BatchStatus) => batches.filter((b) => b.status === status).pop();
-    const target = last('active') ?? last('quarantine') ?? last('sold_out');
-    if (!target) return false;
-    await change(target, -delta, target.status === 'sold_out' ? (isExpired(target.expiry_date) ? 'quarantine' : 'active') : target.status);
-    return true;
+  }
+
+  /** Change the stock by what the count found. Returns the rows it could book. */
+  private async _book(cc: CycleCount, counted: CycleCountItem[], userId: number): Promise<CycleCountItem[]> {
+    const booked: CycleCountItem[] = [];
+    for (const item of counted) {
+      const change = item.variance ?? 0;
+      const note = { reason: `Stock count (${cc.name})`, cycle_count_id: cc.id };
+      const noPlace = change === 0 ? 0 : await this.batches.correctStock(item.product_id, change, note, userId);
+      if (change <= 0 || noPlace === 0) booked.push(item);
+    }
+    return booked;
   }
 }

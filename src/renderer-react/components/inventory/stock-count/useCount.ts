@@ -73,7 +73,7 @@ export function useCount(id: number) {
     clear: useCallback(async (itemId: number) => take([await api.cycleCounts.clearCount(itemId)]), [take]),
     addProduct: useCallback(async (productId: number) => take(await api.cycleCounts.addProducts(id, [productId])), [id, take]),
     /** Products nobody counted keep their stock; the screen says how many there are before it asks. */
-    finish: async (adjust: boolean) => replace(await api.cycleCounts.complete(id, adjust, true)),
+    finish: async (adjust: boolean) => replace(await api.cycleCounts.complete(id, { adjust, uncounted: 'keep' })),
     cancel: async () => replace(await api.cycleCounts.cancel(id)),
   };
 }

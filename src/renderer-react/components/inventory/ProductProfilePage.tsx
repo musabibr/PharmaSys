@@ -517,7 +517,7 @@ export function ProductProfilePage() {
                   return (
                     <TableRow key={i}>
                       <TableCell>{formatDate(a.created_at.slice(0, 10))}</TableCell>
-                      <TableCell>{a.reason?.trim() || t(ADJUSTMENT_LABELS[a.type])}</TableCell>
+                      <TableCell>{localMessage(a.reason?.trim() ?? '') || t(ADJUSTMENT_LABELS[a.type])}</TableCell>
                       <TableCell>{a.username ?? '—'}</TableCell>
                       <TableCell className={`text-end tabular-nums font-medium ${removed ? 'text-destructive' : 'text-emerald-600'}`}>
                         {removed ? '−' : '+'}{qtyBase(Math.abs(a.quantity_base))}

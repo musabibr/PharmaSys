@@ -521,9 +521,11 @@ contextBridge.exposeInMainWorld('api', {
     start:       async (id, productIds) => post(`/api/v1/cycle-counts/${id}/start`, { productIds }),
     addProducts: async (id, productIds) => post(`/api/v1/cycle-counts/${id}/products`, { productIds }),
     recordCount: async (itemId, counted_quantity, entry) => post(`/api/v1/cycle-counts/items/${itemId}`, { ...entry, counted_quantity }),
+    confirmCount: async (itemId, counted_quantity, entry) => post(`/api/v1/cycle-counts/items/${itemId}/confirm`, { ...entry, counted_quantity }),
     clearCount:  async (itemId)         => post(`/api/v1/cycle-counts/items/${itemId}/clear`),
-    complete:    async (id, applyAdjustments, skipUncounted) => post(`/api/v1/cycle-counts/${id}/complete`, { applyAdjustments, skipUncounted }),
+    complete:    async (id, how)        => post(`/api/v1/cycle-counts/${id}/complete`, how),
     cancel:      async (id)             => post(`/api/v1/cycle-counts/${id}/cancel`),
+    reopen:      async (id)             => post(`/api/v1/cycle-counts/${id}/reopen`),
   },
 
   // ════════════════════════════════════════

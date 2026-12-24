@@ -242,12 +242,46 @@ export class BatchRepository implements IBatchRepository {
     type: AdjustmentType;
     user_id: number;
     reverses_adjustment_id?: number | null;
+    cycle_count_id?: number | null;
+    corrects_batch_id?: number | null;
   }) {
     return await this.base.run(
       `INSERT INTO inventory_adjustments
-       (product_id, batch_id, quantity_base, reason, type, user_id, reverses_adjustment_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [data.product_id, data.batch_id, data.quantity_base, data.reason, data.type, data.user_id, data.reverses_adjustment_id ?? null]
+       (product_id, batch_id, quantity_base, reason, type, user_id, reverses_adjustment_id, cycle_count_id, corrects_batch_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [data.product_id, data.batch_id, data.quantity_base, data.reason, data.type, data.user_id,
+        data.reverses_adjustment_id ?? null, data.cycle_count_id ?? null, data.corrects_batch_id ?? null]
+    );
+  }
+
+  /** What a stock count has booked and nobody has taken back. */
+  async getAdjustmentsOfCount(countId: number): Promise<InventoryAdjustment[]> {
+    return await this.base.getAll<InventoryAdjustment>(
+      `SELECT * FROM inventory_adjustments a
+       WHERE cycle_count_id = ? AND reverses_adjustment_id IS NULL
+         AND NOT EXISTS (SELECT 1 FROM inventory_adjustments r WHERE r.reverses_adjustment_id = a.id)
+       ORDER BY id`,
+      [countId]
+    );
+  }
+
+  /**
+   * The last stock count that has set the product's stock after this batch came
+   * in, or after this adjustment. The stock is right since then, whatever the
+   * record turns out to have been.
+   */
+  async getCountSince(productId: number, record: { batch: number } | { adjustment: number }): Promise<number | undefined> {
+    const [column, id] = 'batch' in record ? ['last_batch_id', record.batch] : ['last_adjustment_id', record.adjustment];
+    return (await this.base.getOne<{ id: number }>(
+      `SELECT cycle_count_id AS id FROM cycle_count_items
+       WHERE product_id = ? AND status = 'verified' AND ${column} >= ? ORDER BY counted_at DESC, id DESC LIMIT 1`, [productId, id]
+    ))?.id;
+  }
+
+  /** The count no longer stands for the product's stock, because what it booked was taken back. */
+  async dropCounted(countId: number, productId: number): Promise<void> {
+    await this.base.run(
+      `UPDATE cycle_count_items SET status = 'counted' WHERE cycle_count_id = ? AND product_id = ? AND status = 'verified'`, [countId, productId]
     );
   }
 
@@ -467,9 +501,11 @@ export class BatchRepository implements IBatchRepository {
    * 50 strips), ROUNDED (not floored) to avoid losing the remainder. Only called
    * when rescaleStock === 'keep_packs'.
    *
-   * Invoice lines and stock counts are restated as well, so the stock ledger still
-   * reads "5 boxes bought" and an open count still says "5 boxes". Past sales keep the units they were recorded in; an adjustment
-   * covers the difference, or the ledger would report it as missing stock.
+   * Invoice lines and finished stock counts are restated as well, so they still
+   * read "5 boxes". What an open count has so far has to be counted again: it
+   * can no longer be compared with the sales since. Past sales keep the units
+   * they were recorded in; an adjustment covers the difference, or the ledger
+   * would report it as missing stock.
    */
   async rescaleQuantitiesForProduct(productId: number, oldCf: number, newCf: number, userId: number): Promise<void> {
     if (oldCf === newCf) return;
@@ -479,6 +515,11 @@ export class BatchRepository implements IBatchRepository {
        SET conversion_factor_snapshot = MAX(1, CAST(ROUND(conversion_factor_snapshot * 1.0 * ? / ?) AS INTEGER))
        WHERE product_id = ? AND batch_id IS NOT NULL`,
       [newCf, oldCf, productId]
+    );
+    await this.base.run(
+      `UPDATE cycle_count_items SET counted_quantity = NULL, status = 'pending'
+       WHERE product_id = ? AND status = 'counted' AND cycle_count_id IN (SELECT id FROM cycle_counts WHERE status = 'in_progress')`,
+      [productId]
     );
     const restated = (column: string) => `CAST(ROUND(${column} * 1.0 * ? / ?) AS INTEGER)`;
     await this.base.run(

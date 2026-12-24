@@ -31,6 +31,15 @@ describe('server messages in Arabic', () => {
     expect(untranslated(entities.flatMap((e) => [`${e} not found`, `${e} with ID 12 not found`]))).toEqual([]);
   });
 
+  it('has the reasons the system gives for its own stock corrections', () => {
+    const reasons = ['Invoice line corrected', 'Invoice line deleted', 'Purchase 7001 deleted'];
+    expect(untranslated([
+      ...reasons, ...reasons.map((r) => `${r}, stock stays as counted`), 'Stock count (7)', 'Stock count opened again (7)',
+      'Reversal of adjustment #7', 'Pack size changed from 10 to 12', 'Purchase item deleted — stock removed',
+    ])).toEqual([]);
+    expect(serverMessageInArabic('Purchase 7001 deleted, stock stays as counted')).toBe('حذف الفاتورة 7001، والمخزون يبقى كما جُرد');
+  });
+
   it('puts the values in their places and leaves names as they are', () => {
     expect(serverMessageInArabic('Insufficient stock for product "Panadol (500 mg)"')).toBe('المخزون غير كافٍ من المنتج «Panadol (500 mg)»');
     expect(serverMessageInArabic('Overpayment of 500 exceeds remaining balance. Maximum payable: 300')).toBe('المبلغ 500 أكبر من المتبقي. أقصى مبلغ يمكن سداده: 300');

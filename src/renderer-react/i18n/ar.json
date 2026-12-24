@@ -2314,5 +2314,9 @@
   "{{name}} has already counted {{product}}: {{quantity}}. Press Enter to add yours to it, or Escape to leave it.": "{{name}} عدّ {{product}} بالفعل: {{quantity}}. اضغط Enter لإضافة كميتك إليها، أو Escape لتركها كما هي.",
   "Last counted": "آخر جرد",
   "\"{{text}}\" is neither a whole number nor a known barcode": "\"{{text}}\" ليس رقماً صحيحاً ولا باركوداً معروفاً",
-  "{{name}} has just counted {{product}} again: {{quantity}}. If that is wrong, enter yours once more.": "{{name}} أعاد عدّ {{product}} للتو: {{quantity}}. إذا كان ذلك خطأ فأدخل كميتك مرة أخرى."
+  "{{name}} has just counted {{product}} again: {{quantity}}. If that is wrong, enter yours once more.": "{{name}} أعاد عدّ {{product}} للتو: {{quantity}}. إذا كان ذلك خطأ فأدخل كميتك مرة أخرى.",
+  "Stock Count Entry Checked": "مراجعة عدد في الجرد",
+  "Stock Count Opened Again": "إعادة فتح الجرد",
+  "Left Out": "لم يُطبّق",
+  "Counted At": "وقت العدّ"
 }

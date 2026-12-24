@@ -26,7 +26,7 @@ async function startCount(...productIds: number[]) {
     id,
     started,
     count: (productId: number, quantity: number) => ctx.services.cycleCount.recordCount(itemOf(productId), quantity, ADMIN),
-    complete: () => ctx.services.cycleCount.complete(id, true, ADMIN),
+    complete: () => ctx.services.cycleCount.complete(id, { adjust: true }, ADMIN),
   };
 }
 
@@ -61,17 +61,42 @@ describe('counting while the shop is open', () => {
     const { data } = await ctx.services.batch.getAdjustments({ product_id: product.id });
     expect(data.map((a) => a.quantity_base)).toEqual([5]);
   });
+
+  it('takes what is missing off the batches that expire first', async () => {
+    const { product, batchIds } = await till.stock({ price: 100, batches: [10, 40, 5] });
+    const c = await startCount(product.id);
+    await c.count(product.id, 35);
+    await c.complete();
+    const batches = await Promise.all(batchIds.map((id) => ctx.services.batch.getById(id)));
+    expect(batches.map((b) => [b.quantity_base, b.status])).toEqual([[0, 'sold_out'], [30, 'active'], [5, 'active']]);
+  });
 });
 
-it('keeps what was counted when the pack size changes', async () => {
-  const { product } = await till.stock({ cf: 1, price: 1000, cost: 500, batches: [5] });
-  const c = await startCount(product.id);
-  await c.count(product.id, 4); // boxes
-  await ctx.services.product.update(product.id, { conversion_factor: 10, rescaleStock: 'keep_packs' } as any, ADMIN);
-  const [item] = (await ctx.services.cycleCount.getById(c.id)).items!;
-  expect(item).toMatchObject({ counted_quantity: 40, system_quantity: 50, variance: -10, stock_now: 50, unit_cost: 50 });
-  await c.complete();
-  expect(await stockOf(product.id)).toBe(40);
+describe('when the pack size changes', () => {
+  const change = (id: number) => ctx.services.product.update(id, { conversion_factor: 10, rescaleStock: 'keep_packs' } as any, ADMIN);
+
+  it('a product of an open count has to be counted again', async () => {
+    const { product } = await till.stock({ cf: 1, price: 1000, cost: 500, batches: [5] });
+    const c = await startCount(product.id);
+    const { counted_at } = await c.count(product.id, 4);
+    await change(product.id);
+    const [item] = (await ctx.services.cycleCount.getById(c.id)).items!;
+    expect(item).toMatchObject({ status: 'pending', counted_quantity: null, counted_at, expected_quantity: 50, stock_now: 50 });
+    await expect(c.complete()).rejects.toThrow(/not been counted/);
+    await ctx.services.cycleCount.complete(c.id, { adjust: true, uncounted: 'zero' }, ADMIN); // it is there, just not known how many
+    expect(await stockOf(product.id)).toBe(50);
+  });
+
+  it('a finished count says what it said, in the new units', async () => {
+    const { product } = await till.stock({ cf: 1, price: 1000, cost: 500, batches: [5] });
+    const c = await startCount(product.id);
+    await c.count(product.id, 4);
+    await c.complete();
+    await change(product.id);
+    const [item] = (await ctx.services.cycleCount.getById(c.id)).items!;
+    expect(item).toMatchObject({ counted_quantity: 40, system_quantity: 50, variance: -10, unit_cost: 50 });
+    expect(await stockOf(product.id)).toBe(40);
+  });
 });
 
 describe('what a count covers', () => {
@@ -165,9 +190,9 @@ describe('an entry', () => {
     const first = await count(6, null);
     await expect(count(4, null)).rejects.toMatchObject({ statusCode: 409 });
     await expect(count(4, '2020-01-01 08:00:00')).rejects.toMatchObject({ code: 'CONFLICT' });
-    expect(await count(4, first.counted_at)).toMatchObject({ counted_quantity: 4 });
+    expect(await count(4, first.entered_at)).toMatchObject({ counted_quantity: 4 });
     await ctx.services.cycleCount.clearCount(itemId, ADMIN);
-    expect(await count(5, first.counted_at)).toMatchObject({ counted_quantity: 5 });
+    expect(await count(5, first.entered_at)).toMatchObject({ counted_quantity: 5 });
   });
 
   it('can be taken back', async () => {
@@ -189,7 +214,7 @@ describe('ending a count', () => {
     const count = await startCount(a.id, b.id, c.id);
     await count.count(a.id, 8);
     await count.count(b.id, 11);
-    const end = (adjust: boolean, skipUncounted?: boolean) => ctx.services.cycleCount.complete(count.id, adjust, ADMIN, skipUncounted);
+    const end = (adjust: boolean, uncounted?: 'keep' | 'zero') => ctx.services.cycleCount.complete(count.id, { adjust, uncounted }, ADMIN);
     const stock = async () => [await stockOf(a.id), await stockOf(b.id), await stockOf(c.id)];
     const listed = async () => (await ctx.services.cycleCount.getAll()).find((x) => x.id === count.id);
     return { id: count.id, end, stock, listed };
@@ -204,7 +229,7 @@ describe('ending a count', () => {
     const { end, stock, listed } = await halfCounted();
     await expect(end(true)).rejects.toThrow(/1 item\(s\) have not been counted yet/);
     expect(await listed()).toMatchObject({ status: 'in_progress' });
-    expect(await end(true, true)).toMatchObject({ status: 'completed', adjusted: 1 });
+    expect(await end(true, 'keep')).toMatchObject({ status: 'completed', adjusted: 1 });
     expect(await stock()).toEqual([8, 11, 10]);
   });
 
@@ -218,7 +243,7 @@ describe('ending a count', () => {
     const { id, end, stock } = await halfCounted();
     expect(await ctx.services.cycleCount.cancel(id, ADMIN)).toMatchObject({ status: 'cancelled', adjusted: 0 });
     expect(await stock()).toEqual([10, 10, 10]);
-    await expect(end(true, true)).rejects.toThrow(/closed/);
+    await expect(end(true, 'keep')).rejects.toThrow(/closed/);
     await expect(ctx.services.cycleCount.cancel(id, ADMIN)).rejects.toThrow(/closed/);
     const { id: unstarted } = await ctx.services.cycleCount.create({ name: 'Never started' }, ADMIN);
     expect(await ctx.services.cycleCount.cancel(unstarted, ADMIN)).toMatchObject({ status: 'cancelled' });
@@ -245,26 +270,178 @@ describe('stock found on the shelf', () => {
     expect(await ctx.services.batch.getById(batchIds[0])).toMatchObject({ quantity_base: 2, status: 'active' });
   });
 
-  it('is refused with an explanation when the product has no batch at all', async () => {
-    const { product } = await till.stock({ price: 100, batches: [] });
-    const c = await startCount(product.id);
-    await c.count(product.id, 3);
-    await expect(c.complete()).rejects.toThrow(new RegExp(product.name));
-    expect((await ctx.services.cycleCount.getById(c.id)).status).toBe('in_progress');
-  });
-
-  it('names every product without a batch, and books nothing until they have one', async () => {
+  it('waits when the product has no batch at all; the others are booked', async () => {
     const { product: a } = await till.stock({ price: 100, batches: [] });
-    const { product: b } = await till.stock({ price: 100, batches: [] });
-    const { product: c } = await till.stock({ price: 100, batches: [5] });
-    const count = await startCount(a.id, b.id, c.id);
-    for (const p of [a, b, c]) await count.count(p.id, 1);
-    await expect(count.complete()).rejects.toThrow(new RegExp(`${a.name}, ${b.name}\\.`));
-    expect(await stockOf(c.id)).toBe(5);
+    const { product: b } = await till.stock({ price: 100, batches: [5] });
+    const count = await startCount(a.id, b.id);
+    expect(await count.count(a.id, 3)).toMatchObject({ variance: 3, has_batch: 0 });
+    expect(await count.count(b.id, 4)).toMatchObject({ variance: -1, has_batch: 1 });
+    const { items } = await count.complete();
+    expect(items!.map((i) => [i.status, i.variance])).toEqual([['counted', 3], ['verified', -1]]);
+    expect([await stockOf(a.id), await stockOf(b.id)]).toEqual([0, 4]);
   });
 });
 
-describe('a closed count', () => {
+describe('how a count is finished', () => {
+  /** Counted 8 of 10; not counted: 10, 10 of which 3 were sold meanwhile, and one that is sold out. */
+  async function half() {
+    const made: number[] = [];
+    for (const batches of [[10], [6, 4], [10], [2]]) made.push((await till.stock({ price: 100, cost: 60, batches })).product.id);
+    await till.sell([cartLine(made[3], { unit_price: 100, quantity: 2 })]);
+    const count = await startCount(...made);
+    await count.count(made[0], 8);
+    await till.sell([cartLine(made[2], { unit_price: 100, quantity: 3 })]);
+    return { count, stocks: async () => await Promise.all(made.map(stockOf)), item: (i: number) => count.started.items!.find((x) => x.product_id === made[i])!.id };
+  }
+  const finish = (id: number, how: object) => ctx.services.cycleCount.complete(id, { adjust: true, ...how }, ADMIN);
+
+  it('products nobody found are not there, unless they were sold during the count', async () => {
+    const { count, stocks } = await half();
+    const { items } = await finish(count.id, { uncounted: 'zero' });
+    expect(await stocks()).toEqual([8, 0, 7, 0]);
+    expect(items!.map((i) => [i.status, i.counted_quantity, i.variance, i.entered_at !== null])).toEqual([
+      ['verified', 8, -2, true], ['verified', 0, -10, false], ['pending', null, null, false], ['pending', null, null, false],
+    ]);
+  });
+
+  it('rows can be left out, and keep their stock', async () => {
+    const { count, stocks, item } = await half();
+    const { items } = await finish(count.id, { uncounted: 'keep', leave_out: [item(0)] });
+    expect(await stocks()).toEqual([10, 10, 7, 0]);
+    expect(items![0]).toMatchObject({ status: 'counted', variance: -2 });
+    expect(await ctx.services.cycleCount.getProducts()).toEqual(expect.arrayContaining([expect.objectContaining({ id: items![0].product_id, last_counted_at: null })]));
+  });
+
+  it('a device with an older version is told, instead of finishing without the adjustments', async () => {
+    const { count } = await half();
+    await expect(ctx.services.cycleCount.complete(count.id, { applyAdjustments: true } as never, ADMIN)).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it('it can be opened again: every batch gets its stock back', async () => {
+    const { count, stocks, item } = await half();
+    const batches = async () => (await ctx.services.batch.getByProduct(count.started.items![1].product_id)).map((b) => [b.quantity_base, b.status]);
+    await finish(count.id, { uncounted: 'zero' });
+    const reopened = await ctx.services.cycleCount.reopen(count.id, ADMIN);
+    expect(reopened).toMatchObject({ status: 'in_progress', adjusted: null, completed_at: null });
+    expect(reopened.items!.map((i) => [i.status, i.counted_quantity, i.variance])).toEqual([['counted', 8, -2], ['pending', null, null], ['pending', null, null], ['pending', null, null]]);
+    expect(await stocks()).toEqual([10, 10, 7, 0]);
+    expect(await batches()).toEqual([[6, 'active'], [4, 'active']]);
+    await ctx.services.cycleCount.recordCount(item(1), 9, ADMIN);
+    await finish(count.id, { uncounted: 'keep' });
+    expect(await stocks()).toEqual([8, 9, 7, 0]);
+    await expect(ctx.services.cycleCount.reopen(987654, ADMIN)).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('found goods that were sold since stay booked when it is opened again', async () => {
+    const { product } = await till.stock({ price: 100, batches: [2] });
+    const c = await startCount(product.id);
+    await c.count(product.id, 7);
+    await c.complete();
+    await till.sell([cartLine(product.id, { unit_price: 100, quantity: 6 })]);
+    expect((await ctx.services.cycleCount.reopen(c.id, ADMIN)).items![0]).toMatchObject({ counted_quantity: 7 });
+    expect(await stockOf(product.id)).toBe(0);
+    await c.complete();
+    expect(await stockOf(product.id)).toBe(1);
+  });
+
+  it('a cancelled count still has its entries', async () => {
+    const { count, stocks } = await half();
+    await ctx.services.cycleCount.cancel(count.id, ADMIN);
+    await ctx.services.cycleCount.reopen(count.id, ADMIN);
+    await expect(ctx.services.cycleCount.reopen(count.id, ADMIN)).rejects.toThrow(/open already/);
+    await finish(count.id, { uncounted: 'keep' });
+    expect(await stocks()).toEqual([8, 10, 7, 0]);
+  });
+});
+
+describe('a product is in one open count at a time', () => {
+  it('so that nobody counts it twice, or half of it', async () => {
+    const { product: a } = await till.stock({ price: 100, batches: [5] });
+    const { product: b } = await till.stock({ price: 100, batches: [6] });
+    const shop = await ctx.services.cycleCount.create({ name: 'Shop', product_ids: [a.id] }, ADMIN);
+    const store = await ctx.services.cycleCount.create({ name: 'Store', product_ids: [a.id, b.id] }, ADMIN);
+    expect(store.items!.map((i) => i.product_id)).toEqual([b.id]);
+    await expect(ctx.services.cycleCount.addProducts(store.id, [a.id], ADMIN)).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('"Shop"') });
+    const listed = (await ctx.services.cycleCount.getProducts()).filter((p) => p.id === a.id || p.id === b.id).map((p) => p.open_count_id);
+    expect(listed).toEqual([shop.id, store.id]);
+
+    await ctx.services.cycleCount.cancel(shop.id, ADMIN);
+    await ctx.services.cycleCount.addProducts(store.id, [a.id], ADMIN);
+    await expect(ctx.services.cycleCount.reopen(shop.id, ADMIN)).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('"Store"') });
+  });
+});
+
+describe('an entry that is looked at again', () => {
+  it('keeps the time it was counted, also with another number', async () => {
+    const { product } = await till.stock({ cf: 10, price: 100, batches: [30] });
+    const c = await startCount(product.id);
+    const typed = await c.count(product.id, 270); // 27 boxes instead of 27 strips
+    await till.sell([cartLine(product.id, { unit_price: 100, quantity: 1, conversion_factor: 10 })]);
+    const itemId = c.started.items![0].id;
+    const { confirmCount } = ctx.services.cycleCount;
+    const right = await confirmCount.call(ctx.services.cycleCount, itemId, 27, ADMIN, { known: typed.entered_at });
+    expect(right).toMatchObject({ counted_quantity: 27, system_quantity: 30, variance: -3, confirmed_variance: -3, counted_at: typed.counted_at });
+    await expect(confirmCount.call(ctx.services.cycleCount, itemId, 27, ADMIN, { known: '2020-01-01 08:00:00' })).rejects.toMatchObject({ statusCode: 409 });
+    await c.complete();
+    expect(await stockOf(product.id)).toBe(17);
+  });
+
+  it('has to be there', async () => {
+    const { product } = await till.stock({ price: 100, batches: [3] });
+    const c = await startCount(product.id);
+    await expect(ctx.services.cycleCount.confirmCount(c.started.items![0].id, 3, ADMIN)).rejects.toThrow(/not been counted/);
+  });
+});
+
+describe('counted in several places', () => {
+  it('knows what was sold or received between', async () => {
+    const { product } = await till.stock({ price: 100, batches: [50] });
+    const c = await startCount(product.id);
+    const itemId = c.started.items![0].id;
+    const add = (quantity: number) => ctx.services.cycleCount.recordCount(itemId, quantity, ADMIN, { add: true });
+    expect(await add(20)).toMatchObject({ moved_between: 0 });
+    await till.sell([cartLine(product.id, { unit_price: 100, quantity: 3 })]);
+    expect(await add(20)).toMatchObject({ moved_between: -3 });
+    expect(await add(10)).toMatchObject({ counted_quantity: 50, system_quantity: 47, variance: 3, moved_between: -3 });
+    expect(await ctx.services.cycleCount.recordCount(itemId, 47, ADMIN)).toMatchObject({ variance: 0, moved_between: 0 });
+  });
+});
+
+describe('numbers from a paper list', () => {
+  const minutesAgo = (minutes: number) => {
+    const d = new Date(Date.now() - minutes * 60_000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+
+  it('are compared with the stock when the shelf was counted', async () => {
+    const { product } = await till.stock({ price: 100, batches: [50] });
+    const { product: other } = await till.stock({ price: 100, batches: [50] });
+    ctx.repos.base.db.exec(`UPDATE batches SET created_at = datetime('now', 'localtime', '-1 day')`);
+    const { sale } = await till.sell([cartLine(product.id, { unit_price: 100, quantity: 5 })]);
+    ctx.repos.base.db.exec(`UPDATE transactions SET created_at = datetime('now', 'localtime', '-3 hours') WHERE id = ${sale.id}`);
+    const c = await startCount(product.id, other.id);
+    const itemId = c.started.items!.find((i) => i.product_id === product.id)!.id;
+    const at = (minutes: number, quantity: number, add = false) => ctx.services.cycleCount.recordCount(itemId, quantity, ADMIN, { at: minutesAgo(minutes), add });
+
+    expect(await at(240, 50)).toMatchObject({ system_quantity: 50, variance: 0 }); // before the sale
+    expect(await at(120, 45)).toMatchObject({ system_quantity: 45, variance: 0, counted_at: `${minutesAgo(120)}:00` }); // after it
+    // Two places, typed in the wrong order: the later one is when the total was right.
+    await at(120, 20);
+    expect(await at(240, 25, true)).toMatchObject({ counted_quantity: 45, system_quantity: 45, counted_at: `${minutesAgo(120)}:00` });
+    await ctx.services.cycleCount.complete(c.id, { adjust: true, uncounted: 'keep' }, ADMIN);
+    expect(await stockOf(product.id)).toBe(45);
+  });
+
+  it('need a time that can be right', async () => {
+    const { product } = await till.stock({ price: 100, batches: [5] });
+    const c = await startCount(product.id);
+    for (const at of [minutesAgo(-10), '2020-01-01 08:00', '2026-13-45 08:00', 'yesterday', '2026-01-01']) {
+      await expect(ctx.services.cycleCount.recordCount(c.started.items![0].id, 5, ADMIN, { at })).rejects.toMatchObject({ statusCode: 400 });
+    }
+  });
+});
+
+describe('a finished count', () => {
   it('is booked once, also when two people end it at the same time', async () => {
     const { product } = await till.stock({ price: 100, batches: [10] });
     const c = await startCount(product.id);

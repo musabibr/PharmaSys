@@ -236,9 +236,17 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('cycleCounts.recordCount', started.items[0].id, 2, { add: true });
   await ask('cycleCounts.recordCount', started.items[0].id, 3, { known: null });
   await ask('cycleCounts.addProducts', count.id, [other.id, product.id]);
-  await ask('cycleCounts.complete', count.id, true);
+  await ask('cycleCounts.confirmCount', started.items[0].id, 91);
+  await ask('cycleCounts.confirmCount', started.items[0].id, 92, { known: '2020-01-01 08:00:00' });
+  await ask('cycleCounts.recordCount', started.items[0].id, 3, { at: '2020-01-01 08:00' });
+  await ask('cycleCounts.complete', count.id, { adjust: true });
+  await ask('cycleCounts.complete', count.id, { applyAdjustments: true, skipUncounted: true }); // as earlier versions asked
+  await ask('cycleCounts.complete', count.id);
+  await ask('cycleCounts.complete', count.id, { adjust: true, uncounted: 'keep' });
+  await ask('cycleCounts.reopen', count.id);
+  await ask('cycleCounts.reopen', count.id);
   await ask('cycleCounts.clearCount', started.items[0].id);
-  await ask('cycleCounts.complete', count.id, true, true);
+  await ask('cycleCounts.complete', count.id, { adjust: true, uncounted: 'keep', leave_out: [started.items[0].id] });
   await ask('cycleCounts.getById', count.id);
   const unwanted = await ask('cycleCounts.create', { name: 'Shelf 2', notes: 'By mistake', product_ids: [] });
   await ask('cycleCounts.cancel', unwanted.id);

@@ -6,7 +6,7 @@ import type {
   Batch, CreateBatchInput, UpdateBatchInput, Product,
   InventoryAdjustment, AdjustmentFilters, AdjustmentType, BatchFilters,
   LatestBatchPricing, BulkPriceUpdateOptions, BulkPriceUpdatePreviewRow, BulkPriceUpdateResult,
-  ManualPriceUpdateItem, PaginatedResult,
+  ManualPriceUpdateItem, PaginatedResult, BatchStatus, PurchaseItem,
 } from '../types/models';
 import { Validate }               from '../common/validation';
 import { diffValues }             from '../common/audit-diff';
@@ -28,6 +28,13 @@ export interface ReceivedGoods {
   cost_per_child?: number | null;
   selling_price_parent?: number | null;
   selling_price_child?: number | null;
+}
+
+/** What a correction of the stock says about itself. */
+interface CorrectionNote {
+  reason: string;
+  cycle_count_id?: number;
+  corrects_batch_id?: number;
 }
 
 export class BatchService {
@@ -142,26 +149,130 @@ export class BatchService {
    * An invoice line was corrected, and with it the batch it brought in. A new
    * price also goes to the rest of the stock while this is the latest delivery,
    * as if it had been entered like that. Part of the caller's transaction.
+   * False when the stock stays as it is: it was counted since.
    */
   async correctReceived(
     id: number,
-    change: { quantityChange?: number; cost_per_parent?: number; selling_price_parent?: number },
+    change: { received?: { from: number; to: number }; cost_per_parent?: number; selling_price_parent?: number },
     userId: number,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const batch = await this.getById(id);
-    const { columns, newPrice } = editedPrices(batch, change, batch.conversion_factor || 1);
-    const data: Partial<UpdateBatchInput> = { ...columns };
-    if (change.quantityChange) {
-      const quantity = batch.quantity_base + change.quantityChange;
-      data.quantity_base = quantity;
-      data.status = quantity === 0 ? 'sold_out' : batch.status === 'sold_out' ? 'active' : batch.status;
-    }
-    if (Object.values(data).every((value) => value === undefined)) return;
-    if (!(await this.repo.update(id, batch.version, data))) {
+    const { received, ...prices } = change;
+    const { columns, newPrice } = editedPrices(batch, prices, batch.conversion_factor || 1);
+    if (Object.values(columns).some((value) => value !== undefined) && !(await this.repo.update(id, batch.version, columns))) {
       throw new ConflictError('Batch was modified by another operation. Please refresh and try again.');
     }
     if (newPrice && await this.repo.getLatestBatchId(batch.product_id) === id) {
       await this.passOnPrice(await this.getById(id), userId);
+    }
+    return !received || await this._changeReceived(id, received.from, received.to, 'Invoice line corrected', userId);
+  }
+
+  /**
+   * An invoice line was deleted: the goods it brought in were never delivered,
+   * so they go out of stock again. Call after the line itself is deleted. Part
+   * of the caller's transaction. False when the stock stays as it is: it was
+   * counted since.
+   */
+  async takeBack(line: PurchaseItem, reason: string, userId: number): Promise<boolean> {
+    if (line.batch_id == null || !(await this.repo.getById(line.batch_id))) return true;
+    const received = Math.round(line.quantity_received * (line.conversion_factor_snapshot || 1));
+    const changed = await this._changeReceived(line.batch_id, received, 0, reason, userId);
+    const left = await this.repo.getBatchDeleteInfo(line.batch_id);
+    if (changed && left && left.quantity_base === 0 && left.txn_count + left.adj_count === 0) await this.repo.deleteBatch(line.batch_id);
+    return changed;
+  }
+
+  /**
+   * More or fewer goods came in with a batch than was entered. What was sold or
+   * lost of it beyond that must have been other stock of the product, and comes
+   * off there. Goods that were counted since stay as they are: the count has
+   * put the stock right, and correcting it once more would make it wrong.
+   */
+  private async _changeReceived(id: number, from: number, to: number, reason: string, userId: number): Promise<boolean> {
+    const change = to - from;
+    if (change === 0) return true;
+    const batch = await this.getById(id);
+    const explain = async (units: number, note: CorrectionNote) => await this.repo.insertAdjustment({
+      product_id: batch.product_id, batch_id: id, quantity_base: units, type: 'correction', user_id: userId, ...note,
+    });
+    const count = await this.repo.getCountSince(batch.product_id, { batch: id });
+    if (count) {
+      await explain(change, { reason: `${reason}, stock stays as counted`, cycle_count_id: count, corrects_batch_id: id });
+      return false;
+    }
+
+    const quantity = batch.quantity_base + change;
+    await this._setQuantity(batch, Math.max(0, quantity));
+    if (quantity < 0) {
+      const note = { reason, corrects_batch_id: id };
+      await explain(quantity, note);
+      const missing = await this.correctStock(batch.product_id, quantity, note, userId);
+      if (missing > 0) {
+        const gone = Math.ceil((to + missing) / (batch.conversion_factor || 1));
+        throw new BusinessRuleError(
+          `${gone} of "${batch.product_name}" on this invoice are already sold or removed from stock. ` +
+          `Set the quantity to at least ${gone}, or enter the correct invoice before you delete this one.`
+        );
+      }
+    }
+    return true;
+  }
+
+  private async _setQuantity(batch: Batch, quantity: number): Promise<void> {
+    const status: BatchStatus = quantity === 0 ? 'sold_out'
+      : batch.status !== 'sold_out' ? batch.status : isExpired(batch.expiry_date) ? 'quarantine' : 'active';
+    if (!(await this.repo.updateQuantityOptimistic(batch.id, quantity, status, batch.version))) {
+      throw new ConflictError('Batch was modified concurrently. Please retry.');
+    }
+  }
+
+  /**
+   * Take units off a product's stock, those that expire first, or add found
+   * ones to the batch that lasts longest. Each change of a batch gets its
+   * adjustment, so that the Stock Ledger explains it. Returns the units that
+   * had no place: more than there are to take, or no batch to add them to.
+   * Part of the caller's transaction.
+   */
+  async correctStock(productId: number, change: number, note: CorrectionNote, userId: number): Promise<number> {
+    const batches = await this.repo.getByProduct(productId); // earliest expiry first
+    const move = async (batch: Batch, units: number) => {
+      await this._setQuantity(batch, batch.quantity_base + units);
+      await this.repo.insertAdjustment({ product_id: productId, batch_id: batch.id, quantity_base: -units, type: 'correction', user_id: userId, ...note });
+    };
+    if (change < 0) {
+      let missing = -change;
+      for (const batch of batches) {
+        const units = batch.status === 'sold_out' ? 0 : Math.min(batch.quantity_base, missing);
+        if (units > 0) await move(batch, -units);
+        missing -= units;
+      }
+      return missing;
+    }
+    const last = (status: BatchStatus) => batches.filter((b) => b.status === status).pop();
+    const batch = last('active') ?? last('quarantine') ?? last('sold_out');
+    if (!batch) return change;
+    if (change > 0) await move(batch, change);
+    return 0;
+  }
+
+  /**
+   * Take back what a stock count has booked, each batch its own units; what was
+   * sold of them since comes off other batches, as far as there is stock.
+   * Products that a later count has counted again stay as they are. Part of the
+   * caller's transaction.
+   */
+  async undoCount(countId: number, reason: string, userId: number): Promise<void> {
+    for (const booked of await this.repo.getAdjustmentsOfCount(countId)) {
+      if (await this.repo.getCountSince(booked.product_id, { adjustment: booked.id })) continue;
+      const batch = await this.getById(booked.batch_id);
+      const units = Math.max(booked.quantity_base, -batch.quantity_base);
+      await this._setQuantity(batch, batch.quantity_base + units);
+      await this.repo.insertAdjustment({
+        product_id: booked.product_id, batch_id: batch.id, quantity_base: -units, reason, type: 'correction',
+        user_id: userId, reverses_adjustment_id: booked.id, cycle_count_id: countId,
+      });
+      if (units !== booked.quantity_base) await this.correctStock(booked.product_id, booked.quantity_base - units, { reason }, userId);
     }
   }
 
@@ -402,6 +513,13 @@ export class BatchService {
         throw new BusinessRuleError('This adjustment has already been reversed');
       }
 
+      if (await this.repo.getCountSince(adj.product_id, { adjustment: id })) {
+        throw new BusinessRuleError(
+          `"${adj.product_name}" was counted after this adjustment, so its stock is right already and undoing the adjustment would change it again. ` +
+          'If the stock is wrong, count the product once more.'
+        );
+      }
+
       const batch = await this.repo.getById(adj.batch_id);
       if (!batch) throw new NotFoundError('Batch', adj.batch_id);
 
@@ -427,7 +545,9 @@ export class BatchService {
         type: 'correction',
         user_id:      userId,
         reverses_adjustment_id: adj.id,
+        cycle_count_id: adj.cycle_count_id,
       });
+      if (adj.cycle_count_id != null) await this.repo.dropCounted(adj.cycle_count_id, adj.product_id);
 
       this.bus.emit('entity:mutated', {
         action: 'REVERSE_ADJUSTMENT', table: 'batches',

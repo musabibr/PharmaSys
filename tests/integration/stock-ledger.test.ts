@@ -70,17 +70,20 @@ it('stays balanced when a return is voided although the stock was sold again', a
   expect(await variance(product.id)).toEqual(BALANCED);
 });
 
-it('stays balanced when an invoice line is deleted after some of it was sold', async () => {
-  const { product, item } = await received(1);
+it.each<[string, (bought: Awaited<ReturnType<typeof received>>) => Promise<unknown>]>([
+  ['an invoice line', ({ item }) => ctx.services.purchase.deletePurchaseItem(item.id, ADMIN)],
+  ['a whole invoice', ({ purchase }) => ctx.services.purchase.deletePurchase(purchase.id, ADMIN, true)],
+])('stays balanced when %s is deleted after some of it was sold', async (_what, remove) => {
+  const bought = await received(1);
+  const { product } = bought;
   await till.sell([cartLine(product.id, { unit_price: 100, quantity: 4, unit_type: 'child' })]);
-  await ctx.services.purchase.deletePurchaseItem(item.id, ADMIN);
+  await expect(remove(bought)).rejects.toMatchObject({ statusCode: 422 }); // where should those have come from?
   expect(await variance(product.id)).toEqual(BALANCED);
-});
-
-it('stays balanced when a whole invoice is deleted after some of it was sold', async () => {
-  const { product, purchase } = await received(1);
-  await till.sell([cartLine(product.id, { unit_price: 100, quantity: 4, unit_type: 'child' })]);
-  await ctx.services.purchase.deletePurchase(purchase.id, ADMIN, true);
+  await ctx.services.purchase.addItemsToPurchase((await received(1)).purchase.id, [
+    { product_id: product.id, quantity: 1, cost_per_parent: 600, selling_price_parent: PRICE, expiry_date: '06/40' },
+  ] as any, ADMIN);
+  await remove(bought);
+  expect((await ctx.services.batch.getByProduct(product.id)).reduce((sum, b) => sum + b.quantity_base, 0)).toBe(6);
   expect(await variance(product.id)).toEqual(BALANCED);
 });
 
@@ -146,7 +149,7 @@ it('stays balanced through any sequence of stock movements', async () => {
         const cc = await s.cycleCount.create({ name: 'x' }, ADMIN);
         const started = await s.cycleCount.start(cc.id, ADMIN, [id]);
         await s.cycleCount.recordCount(started.items![0].id, random(40), ADMIN);
-        await s.cycleCount.complete(cc.id, true, ADMIN);
+        await s.cycleCount.complete(cc.id, { adjust: true }, ADMIN);
       },
       packSize: async () => await s.product.update(id, {
         conversion_factor: pick([1, 3, 4, 10]), rescaleStock: pick(['keep_units', 'keep_packs']),

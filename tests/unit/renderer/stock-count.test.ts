@@ -6,12 +6,12 @@ import type { CountableProduct, CycleCountItem } from '@/api/types';
 
 const product = (id: number, over: Partial<CountableProduct> = {}): CountableProduct => ({
   id, name: `Product ${id}`, generic_name: null, barcode: null, category_name: 'Tablets', parent_unit: 'Box', child_unit: 'Strip',
-  conversion_factor: 10, on_hand: 5, last_counted_at: null, ...over,
+  conversion_factor: 10, on_hand: 5, last_counted_at: null, open_count_id: null, ...over,
 });
 
 const row = (id: number, over: Partial<CycleCountItem> = {}): CycleCountItem => ({
   id, cycle_count_id: 1, product_id: id, batch_id: null, expected_quantity: 20, counted_quantity: null, system_quantity: null,
-  variance: null, status: 'pending', counted_by: null, counted_at: null, unit_cost: null, product_name: `Product ${id}`,
+  variance: null, status: 'pending', counted_by: null, counted_at: null, entered_at: null, moved_between: null, confirmed_variance: null, unit_cost: null, product_name: `Product ${id}`,
   parent_unit: 'Box', child_unit: 'Strip', conversion_factor: 10, ...over,
 });
 const counted = (id: number, system: number, quantity: number, over: Partial<CycleCountItem> = {}) =>

@@ -3,7 +3,7 @@ import type { CycleCount, CycleCountItem } from '@/api/types';
 
 const row = (id: number, over: Partial<CycleCountItem> = {}): CycleCountItem => ({
   id, cycle_count_id: 1, product_id: id, batch_id: null, expected_quantity: 20, counted_quantity: null, system_quantity: null,
-  variance: null, status: 'pending', counted_by: null, counted_at: null, unit_cost: null, product_name: `Product <${id}>`,
+  variance: null, status: 'pending', counted_by: null, counted_at: null, entered_at: null, moved_between: null, confirmed_variance: null, unit_cost: null, product_name: `Product <${id}>`,
   parent_unit: 'Box', child_unit: 'Strip', conversion_factor: 10, stock_now: 20, ...over,
 });
 const short = row(2, { counted_quantity: 15, system_quantity: 20, variance: -5, status: 'counted', unit_cost: 10 });

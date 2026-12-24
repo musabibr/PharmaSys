@@ -932,12 +932,28 @@ export interface CycleCountItem {
   /** Stock when the count was started. */
   expected_quantity: number;
   counted_quantity: number | null;
-  /** Stock at the moment it was counted; the variance is measured against this. */
+  /**
+   * What was in stock when it was counted; the variance is measured against
+   * this. While the count is open it follows the records: an invoice of that
+   * time that is corrected today counts as it is now.
+   */
   system_quantity: number | null;
   variance: number | null;
+  /** 'verified': the stock was set to what was counted. */
   status: 'pending' | 'counted' | 'verified';
   counted_by: number | null;
+  /**
+   * When the shelf was counted: when it was entered, or the time on a paper
+   * list. Still 'pending' although it is set? The pack size has changed since,
+   * so the product has to be counted again.
+   */
   counted_at: string | null;
+  /** When it was typed in. Null for a product that finishing the count set to 0. */
+  entered_at: string | null;
+  /** Units that came in (or, negative, went out) between entries that were added up. */
+  moved_between: number | null;
+  /** The variance somebody looked at again and found right. */
+  confirmed_variance: number | null;
   /** What a base unit cost when it was counted; null for counts of earlier versions. */
   unit_cost: number | null;
   product_name?: string;
@@ -951,14 +967,43 @@ export interface CycleCountItem {
   /** Stock on hand now, and how much of it is expired or in quarantine. */
   stock_now?: number;
   unsellable_now?: number;
+  /** Whether there is a batch that found stock can go to. */
+  has_batch?: number;
+  /**
+   * In an open count, where there is a variance: units that came in after it was
+   * counted (a delivery, a cancelled sale), were reported as damaged, or were
+   * taken out by hand.
+   */
+  received_since?: number;
+  damaged_since?: number;
+  corrected_since?: number;
+  /** In an open count: a finished one that has counted the product later than this. This entry no longer counts. */
+  later_count?: string | null;
 }
 
-/** What an entry of a stock count does with the one that is there already. */
+/** How an entry of a stock count is meant. */
 export interface CountEntry {
-  /** Comes on top of it: the product was found in another place too. */
+  /** Comes on top of what is there already: the product was found in another place too. */
   add?: boolean;
-  /** Replaces the one the user knows of (its `counted_at`, null for none), but not a later one by someone else. */
+  /** Replaces the one the user knows of (its `entered_at`, null for none), but not a later one by someone else. */
   known?: string | null;
+  /** When the shelf was counted (YYYY-MM-DD HH:MM), for entries from a paper list. Else now. */
+  at?: string | null;
+}
+
+/** How a stock count is finished. */
+export interface FinishCount {
+  /** Set the stock to what was counted. Else the count is only kept on record. */
+  adjust: boolean;
+  /** Products nobody counted keep their stock, or are not there. Has to be said when there are any. */
+  uncounted?: 'keep' | 'zero';
+  /** Rows that keep their stock although they were counted. */
+  leave_out?: number[];
+}
+
+/** Changing or deleting what an invoice brought in: products whose stock stays, because they were counted since. */
+export interface StockKept {
+  stock_kept: string[];
 }
 
 export interface CycleCount {
@@ -1000,6 +1045,8 @@ export interface CountableProduct {
   /** Everything not sold out, also what is expired or in quarantine. */
   on_hand: number;
   last_counted_at: string | null;
+  /** The open count it is in: a product is only counted in one at a time. */
+  open_count_id: number | null;
 }
 
 export type SupplierProductSort =
@@ -1273,7 +1320,7 @@ export interface PharmaSysApi {
       alert_days_before?: number;
       total_amount?: number;
     }): Promise<Purchase>;
-    delete(id: number, force?: boolean): Promise<{ success: boolean }>;
+    delete(id: number, force?: boolean): Promise<{ success: boolean } & StockKept>;
     addItems(purchaseId: number, data: { items: CreatePurchaseItemInput[] }): Promise<Purchase>;
     unmarkPaymentPaid(paymentId: number): Promise<PurchasePayment>;
     markPaymentPaid(paymentId: number, paymentMethod: ExpensePaymentMethod, referenceNumber?: string, paidAmount?: number, adjustmentStrategy?: PaymentAdjustmentStrategy): Promise<PurchasePayment>;
@@ -1289,8 +1336,8 @@ export interface PharmaSysApi {
     updatePendingItem(pendingItemId: number, rawData: string, notes?: string | null): Promise<PurchasePendingItem>;
     updatePayment(paymentId: number, data: { amount?: number; due_date?: string; payment_method?: string; reference_number?: string | null }): Promise<PurchasePayment>;
     deletePayment(paymentId: number): Promise<{ success: boolean }>;
-    updateItem(itemId: number, data: { quantity_received?: number; cost_per_parent?: number; selling_price_parent?: number }): Promise<PurchaseItem>;
-    deleteItem(itemId: number): Promise<{ success: boolean }>;
+    updateItem(itemId: number, data: { quantity_received?: number; cost_per_parent?: number; selling_price_parent?: number }): Promise<PurchaseItem & StockKept>;
+    deleteItem(itemId: number): Promise<{ success: boolean } & StockKept>;
     merge(targetId: number, sourceIds: number[]): Promise<Purchase>;
     getAllPendingItems(filters?: { search?: string; supplier_id?: number; page?: number; limit?: number }): Promise<PaginatedResult<EnrichedPendingItem>>;
     getProductsBySupplier(supplierId: number, filters?: SupplierProductFilters): Promise<PaginatedResult<SupplierProductRecord>>;
@@ -1322,9 +1369,13 @@ export interface PharmaSysApi {
     /** Returns the rows of these products, also of those the count already had. */
     addProducts(id: number, productIds: number[]): Promise<CycleCountItem[]>;
     recordCount(itemId: number, counted_quantity: number, entry?: CountEntry): Promise<CycleCountItem>;
+    /** What was there when it was counted, looked at again: the same number, or a corrected one. */
+    confirmCount(itemId: number, counted_quantity: number, entry?: Pick<CountEntry, 'known'>): Promise<CycleCountItem>;
     clearCount(itemId: number): Promise<CycleCountItem>;
-    complete(id: number, applyAdjustments: boolean, skipUncounted?: boolean): Promise<CycleCount>;
+    complete(id: number, how: FinishCount): Promise<CycleCount>;
     cancel(id: number): Promise<CycleCount>;
+    /** Also takes back what it has changed in stock. */
+    reopen(id: number): Promise<CycleCount>;
   };
 
   pdf: {

@@ -226,7 +226,7 @@ export class ServiceContainer {
   get cycleCount(): CycleCountService {
     return (this._cycleCount ??= new CycleCountService(
       this.repos.cycleCount,
-      this.repos.batch,
+      this.batch,
       this.bus
     ));
   }
