@@ -378,6 +378,35 @@ export class MigrationRepository {
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         FOREIGN KEY (purchase_id) REFERENCES purchases(id) ON DELETE CASCADE
       )`,
+      `CREATE TABLE IF NOT EXISTS count_rounds (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        order_by TEXT NOT NULL,
+        part_size INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'finished')),
+        created_by INTEGER NOT NULL,
+        created_at TEXT DEFAULT (datetime('now', 'localtime')),
+        finished_at TEXT,
+        FOREIGN KEY (created_by) REFERENCES users(id)
+      )`,
+      `CREATE TABLE IF NOT EXISTS count_parts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        round_id INTEGER NOT NULL,
+        title TEXT,
+        FOREIGN KEY (round_id) REFERENCES count_rounds(id) ON DELETE CASCADE
+      )`,
+      `CREATE TABLE IF NOT EXISTS count_round_products (
+        round_id INTEGER NOT NULL,
+        product_id INTEGER NOT NULL,
+        part_id INTEGER NOT NULL,
+        position INTEGER NOT NULL,
+        not_found INTEGER,
+        outdated INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (round_id, product_id),
+        FOREIGN KEY (round_id) REFERENCES count_rounds(id) ON DELETE CASCADE,
+        FOREIGN KEY (product_id) REFERENCES products(id),
+        FOREIGN KEY (part_id) REFERENCES count_parts(id)
+      )`,
       `CREATE TABLE IF NOT EXISTS cycle_counts (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL,
@@ -388,6 +417,10 @@ export class MigrationRepository {
         completed_at TEXT,
         notes TEXT,
         adjusted INTEGER,
+        round_id INTEGER REFERENCES count_rounds(id),
+        part_id INTEGER REFERENCES count_parts(id),
+        kind TEXT,
+        assigned_at TEXT,
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         FOREIGN KEY (created_by) REFERENCES users(id),
         FOREIGN KEY (assigned_to) REFERENCES users(id)
@@ -411,6 +444,10 @@ export class MigrationRepository {
         last_transaction_id INTEGER,
         last_batch_id INTEGER,
         last_adjustment_id INTEGER,
+        first_quantity INTEGER,
+        corrected_by INTEGER REFERENCES users(id),
+        corrected_at TEXT,
+        outdated INTEGER NOT NULL DEFAULT 0,
         FOREIGN KEY (cycle_count_id) REFERENCES cycle_counts(id) ON DELETE CASCADE,
         FOREIGN KEY (product_id) REFERENCES products(id),
         FOREIGN KEY (batch_id) REFERENCES batches(id)
@@ -474,6 +511,8 @@ export class MigrationRepository {
       'CREATE INDEX IF NOT EXISTS idx_purchase_pending_items_purchase ON purchase_pending_items(purchase_id)',
       'CREATE INDEX IF NOT EXISTS idx_cycle_count_items_ccid ON cycle_count_items(cycle_count_id)',
       'CREATE INDEX IF NOT EXISTS idx_cycle_count_items_product ON cycle_count_items(product_id, counted_at)',
+      'CREATE INDEX IF NOT EXISTS idx_cycle_counts_round ON cycle_counts(round_id) WHERE round_id IS NOT NULL',
+      'CREATE INDEX IF NOT EXISTS idx_count_round_products_part ON count_round_products(part_id)',
       'CREATE INDEX IF NOT EXISTS idx_adjustments_count ON inventory_adjustments(cycle_count_id) WHERE cycle_count_id IS NOT NULL',
       // What was voided since a product was counted, without reading every sale.
       'CREATE INDEX IF NOT EXISTS idx_transactions_voided_at ON transactions(voided_at) WHERE is_voided = 1',
@@ -729,6 +768,17 @@ export class MigrationRepository {
     await this._migrateColumn('inventory_adjustments', 'corrects_batch_id',
       'ALTER TABLE inventory_adjustments ADD COLUMN corrects_batch_id INTEGER REFERENCES batches(id)');
     await this._migrateCountMoments();
+    // Full counts, cut into parts: which one a count belongs to, and who corrected an entry later.
+    await this._migrateColumn('cycle_counts', 'round_id',
+      'ALTER TABLE cycle_counts ADD COLUMN round_id INTEGER REFERENCES count_rounds(id)',
+      'ALTER TABLE cycle_counts ADD COLUMN part_id INTEGER REFERENCES count_parts(id)',
+      'ALTER TABLE cycle_counts ADD COLUMN kind TEXT',
+      'ALTER TABLE cycle_counts ADD COLUMN assigned_at TEXT');
+    await this._migrateColumn('cycle_count_items', 'outdated',
+      'ALTER TABLE cycle_count_items ADD COLUMN first_quantity INTEGER',
+      'ALTER TABLE cycle_count_items ADD COLUMN corrected_by INTEGER REFERENCES users(id)',
+      'ALTER TABLE cycle_count_items ADD COLUMN corrected_at TEXT',
+      'ALTER TABLE cycle_count_items ADD COLUMN outdated INTEGER NOT NULL DEFAULT 0');
 
     await this._migrateCashReceived();
 

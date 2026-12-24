@@ -535,11 +535,12 @@ export class BatchRepository implements IBatchRepository {
       `UPDATE cycle_count_items
        SET expected_quantity = ${restated('expected_quantity')},
            counted_quantity = ${restated('counted_quantity')},
+           first_quantity = ${restated('first_quantity')},
            system_quantity = ${restated('system_quantity')},
            variance = ${restated('counted_quantity')} - ${restated('COALESCE(system_quantity, expected_quantity)')},
            unit_cost = ROUND(unit_cost * ? / ?, 3)
        WHERE product_id = ?`,
-      [newCf, oldCf, newCf, oldCf, newCf, oldCf, newCf, oldCf, newCf, oldCf, oldCf, newCf, productId]
+      [newCf, oldCf, newCf, oldCf, newCf, oldCf, newCf, oldCf, newCf, oldCf, newCf, oldCf, oldCf, newCf, productId]
     );
     await this.base.runImmediate(
       `UPDATE batches SET

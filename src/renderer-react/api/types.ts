@@ -1,4 +1,8 @@
-import type { Batch, BulkCreateProductInput, CreateBatchInput, ImportedRow, UpdateBatchInput } from '../../core/types/models';
+import type {
+  Batch, BulkCreateProductInput, CorrectedCount, CountableProduct, CountEntry, CountPart, CountPartDetails, CountRound, CountRoundDetails,
+  CountRoundInput, CountRoundSummary, CreateBatchInput, CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry, FinishCount, ImportedRow,
+  MissingProduct, UpdateBatchInput,
+} from '../../core/types/models';
 export type { Batch, BulkCreateProductInput, ImportedRow };
 
 // ─── Domain types (public-facing subset from core/types/models.ts) ──────────
@@ -938,133 +942,16 @@ export type SupplierProductPreset =
   | 'worst_margin'
   | 'approaching_expiry';
 
-// ─── Cycle Counts ─────────────────────────────────────────────────────────────
+// ─── Stock counts ─────────────────────────────────────────────────────────────
 
-export interface CycleCountItem {
-  id: number;
-  cycle_count_id: number;
-  product_id: number;
-  batch_id: number | null;
-  /** Stock when the count was started. */
-  expected_quantity: number;
-  counted_quantity: number | null;
-  /**
-   * What was in stock when it was counted; the variance is measured against
-   * this. While the count is open it follows the records: an invoice of that
-   * time that is corrected today counts as it is now.
-   */
-  system_quantity: number | null;
-  variance: number | null;
-  /** 'verified': the stock was set to what was counted. */
-  status: 'pending' | 'counted' | 'verified';
-  counted_by: number | null;
-  /**
-   * When the shelf was counted: when it was entered, or the time on a paper
-   * list. Still 'pending' although it is set? The pack size has changed since,
-   * so the product has to be counted again.
-   */
-  counted_at: string | null;
-  /** When it was typed in. Null for a product that finishing the count set to 0. */
-  entered_at: string | null;
-  /** Units that came in (or, negative, went out) between the entries: those that were added up, or the last and the one it replaced. */
-  moved_between: number | null;
-  /** The variance somebody looked at again and found right. */
-  confirmed_variance: number | null;
-  /** What a base unit cost when it was counted; null for counts of earlier versions. */
-  unit_cost: number | null;
-  product_name?: string;
-  generic_name?: string | null;
-  barcode?: string | null;
-  batch_number?: string;
-  parent_unit?: string;
-  child_unit?: string;
-  conversion_factor?: number;
-  counted_by_username?: string | null;
-  /** Stock on hand now, and how much of it is expired or in quarantine. */
-  stock_now?: number;
-  unsellable_now?: number;
-  /** Whether there is a batch that found stock can go to. */
-  has_batch?: number;
-  /**
-   * In an open count, where there is a variance: units that came in after it was
-   * counted (a delivery, a cancelled sale), were reported as damaged, or were
-   * taken out by hand.
-   */
-  received_since?: number;
-  damaged_since?: number;
-  corrected_since?: number;
-  /** In an open count: a finished one that has counted the product later than this. This entry no longer counts. */
-  later_count?: string | null;
-  /** 1 in a finished count that has set the stock, when this difference was not booked. */
-  left_out?: number;
-}
-
-/** How an entry of a stock count is meant. */
-export interface CountEntry {
-  /** Comes on top of what is there already: the product was found in another place too. */
-  add?: boolean;
-  /** Replaces the one the user knows of (its `entered_at`, null for none), but not a later one by someone else. */
-  known?: string | null;
-  /** When the shelf was counted (YYYY-MM-DD HH:MM), for entries from a paper list. Else now. */
-  at?: string | null;
-}
-
-/** How a stock count is finished. */
-export interface FinishCount {
-  /** Set the stock to what was counted. Else the count is only kept on record. */
-  adjust: boolean;
-  /** Products nobody counted keep their stock, or are not there. Has to be said when there are any. */
-  uncounted?: 'keep' | 'zero';
-  /** Rows that keep their stock although they were counted. */
-  leave_out?: number[];
-}
+export type {
+  CorrectedCount, CountableProduct, CountEntry, CountPart, CountPartDetails, CountRound, CountRoundDetails, CountRoundInput, CountRoundSummary,
+  CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry, FinishCount, MissingProduct,
+};
 
 /** Changing or deleting what an invoice brought in: products whose stock stays, because they were counted since. */
 export interface StockKept {
   stock_kept: string[];
-}
-
-export interface CycleCount {
-  id: number;
-  name: string;
-  status: 'pending' | 'in_progress' | 'completed' | 'cancelled';
-  created_by: number;
-  assigned_to: number | null;
-  started_at: string | null;
-  completed_at: string | null;
-  notes: string | null;
-  /** Whether completing it booked the differences; null while open, and unknown for counts of earlier versions. */
-  adjusted: number | null;
-  created_at: string;
-  created_by_username?: string;
-  assigned_to_username?: string;
-  items?: CycleCountItem[];
-}
-
-/** A stock count in the list: how far it got and what it found, valued at cost. */
-export interface CycleCountSummary extends CycleCount {
-  products: number;
-  counted: number;
-  differences: number;
-  shortage_value: number;
-  overage_value: number;
-}
-
-/** A product as the start of a stock count needs it. */
-export interface CountableProduct {
-  id: number;
-  name: string;
-  generic_name: string | null;
-  barcode: string | null;
-  category_name: string | null;
-  parent_unit: string;
-  child_unit: string;
-  conversion_factor: number;
-  /** Everything not sold out, also what is expired or in quarantine. */
-  on_hand: number;
-  last_counted_at: string | null;
-  /** The open count it is in: a product is only counted in one at a time. */
-  open_count_id: number | null;
 }
 
 export type SupplierProductSort =
@@ -1398,6 +1285,39 @@ export interface PharmaSysApi {
     cancel(id: number): Promise<CycleCount>;
     /** Also takes back what it has changed in stock. */
     reopen(id: number): Promise<CycleCount>;
+    /** The few products of today; the same count for everybody who asks for it. */
+    startDaily(name: string): Promise<CycleCount>;
+    removeItem(itemId: number): Promise<void>;
+    /** The product was counted in another place before: put both together in that entry. */
+    addToEarlier(itemId: number): Promise<CorrectedCount>;
+    /** Administrators: put a number right, also in a finished count. The stock changes by the difference. */
+    correct(itemId: number, quantity: number): Promise<CorrectedCount>;
+    /** Administrators: who goes on with an open count; null for whoever opens it next. */
+    assign(id: number, to: number | null): Promise<CycleCount>;
+  };
+
+  /** Full counts of everything in stock, cut into parts. */
+  countRounds: {
+    getAll(): Promise<CountRoundSummary[]>;
+    getById(id: number): Promise<CountRoundDetails>;
+    getPart(partId: number): Promise<CountPartDetails>;
+    /** Everything that was entered. */
+    getItems(id: number): Promise<CycleCountItem[]>;
+    create(data: CountRoundInput): Promise<CountRoundDetails>;
+    /** Cut what nobody has begun yet in another way. */
+    change(id: number, data: CountRoundInput): Promise<CountRoundDetails>;
+    /** Count a part, or with null the next one. */
+    openPart(id: number, partId: number | null): Promise<CycleCount>;
+    /** Scan along the shelves without a list. */
+    walk(id: number): Promise<CycleCount>;
+    /** Administrators: have a part counted again, or not after all. */
+    countAgain(partId: number, again: boolean): Promise<void>;
+    /** Decide that there is nothing left of products nobody found, or take that back. */
+    setAbsent(id: number, productIds: number[], absent: boolean): Promise<CountRoundDetails>;
+    /** Put them back into their parts to look once more, or not after all. */
+    lookAgain(id: number, productIds: number[], again: boolean): Promise<CountRoundDetails>;
+    finish(id: number): Promise<CountRoundDetails>;
+    reopen(id: number): Promise<CountRoundDetails>;
   };
 
   pdf: {

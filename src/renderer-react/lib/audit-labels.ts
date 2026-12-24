@@ -4,7 +4,7 @@
  */
 import type { AuthEvent, MutationAction } from '../../core/types/events';
 import { PERMISSION_REGISTRY } from '../../core/common/permissions';
-import { ADJUSTMENT_LABELS, BATCH_STATUS_LABELS, ROLE_LABELS } from './labels';
+import { ADJUSTMENT_LABELS, BATCH_STATUS_LABELS, ROLE_LABELS, PART_ORDER_LABELS } from './labels';
 
 /** Codes that only entries of earlier versions carry. */
 type EarlierAction = 'SALE_CREATED' | 'RETURN_CREATED' | 'SHIFT_OPENED' | 'SHIFT_CLOSED' | 'CHANGE_PASSWORD';
@@ -73,6 +73,14 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   COMPLETE_CYCLE_COUNT:     'Stock Count Completed',
   CANCEL_CYCLE_COUNT:       'Stock Count Cancelled',
   REOPEN_CYCLE_COUNT:       'Stock Count Opened Again',
+  ASSIGN_CYCLE_COUNT:       'Stock Count Given to Someone Else',
+  CORRECT_CYCLE_COUNT_ITEM: 'Stock Count Entry Corrected',
+  REMOVE_CYCLE_COUNT_ITEM:  'Product Removed from Stock Count',
+  START_COUNT_ROUND:        'Full Count Started',
+  CHANGE_COUNT_ROUND:       'Full Count Changed',
+  COUNT_PART_AGAIN:         'Part of Full Count to Be Counted Again',
+  FINISH_COUNT_ROUND:       'Full Count Finished',
+  REOPEN_COUNT_ROUND:       'Full Count Opened Again',
 
   CREATE_PURCHASE:          'Purchase Created',
   UPDATE_PURCHASE:          'Purchase Updated',
@@ -123,6 +131,7 @@ export const TABLE_LABELS: Record<string, string> = {
   categories:             'Categories',
   cycle_counts:           'Stock Counts',
   cycle_count_items:      'Stock Count Items',
+  count_rounds:           'Full Counts',
   purchases:              'Purchases',
   purchase_items:         'Purchase Items',
   purchase_pending_items: 'Parked Items',
@@ -168,6 +177,7 @@ export const FIELD_LABELS: Record<string, string> = {
   amount: 'Amount', total_amount: 'Total Amount', subtotal: 'Subtotal', discount_amount: 'Discount', cash_tendered: 'Cash Tendered',
   cash_amount: 'Cash Amount', bank_amount: 'Bank Amount', bank_name: 'Bank Name', reference_number: 'Reference Number',
   payment: 'Payment Method', payment_method: 'Payment Method', item_count: 'Number of Items', differences: 'Differences', adjusted: 'Stock Adjusted', left_out: 'Left Out', counted_at: 'Counted At',
+  order_by: 'Counting Order', part_size: 'Products per Part', count_again: 'To Be Counted Again',
   opening_amount: 'Opening Amount', expected_cash: 'Expected Cash', actual_cash: 'Actual Cash', variance: 'Variance', variance_type: 'Result',
 
   // Purchases
@@ -189,10 +199,10 @@ export const FIELD_LABELS: Record<string, string> = {
 
 /** Coded values. Anything else is shown as it was recorded. */
 export const VALUE_LABELS: Record<string, string> = {
-  ...ROLE_LABELS, ...BATCH_STATUS_LABELS, ...ADJUSTMENT_LABELS,
+  ...ROLE_LABELS, ...BATCH_STATUS_LABELS, ...ADJUSTMENT_LABELS, ...PART_ORDER_LABELS,
   ...Object.fromEntries(PERMISSION_REGISTRY.flatMap(g => g.permissions.map(p => [p.key, p.label]))),
   cash: 'Cash', bank_transfer: 'Bank Transfer', mixed: 'Mixed',
-  pending: 'Pending', in_progress: 'In Progress', completed: 'Completed', open: 'Open',
+  pending: 'Pending', in_progress: 'In Progress', completed: 'Completed', open: 'Open', finished: 'Finished',
   draft: 'Draft', sent: 'Sent', closed: 'Closed', cancelled: 'Cancelled',
   paid: 'Paid', partial: 'Partial', unpaid: 'Unpaid',
   shortage: 'Shortage', overage: 'Overage', balanced: 'Balanced',

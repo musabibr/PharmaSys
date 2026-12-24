@@ -28,6 +28,7 @@ import {
 import { purchaseRoutes }           from './routes/purchase.routes';
 import { recurringExpenseRoutes }  from './routes/recurring-expense.routes';
 import { createCycleCountRoutes }   from './routes/cycle-count.routes';
+import { createCountRoundRoutes }   from './routes/count-round.routes';
 import { purchaseOrderRoutes }      from './routes/purchase-order.routes';
 
 export function createApp(services: ServiceContainer): Application {
@@ -105,6 +106,7 @@ export function createApp(services: ServiceContainer): Application {
   api.use('/purchases',             purchaseRoutes(services));
   api.use('/recurring-expenses',   recurringExpenseRoutes(services));
   api.use('/cycle-counts',         createCycleCountRoutes(services));
+  api.use('/count-rounds',         createCountRoundRoutes(services));
   api.use('/purchase-orders',      purchaseOrderRoutes(services));
   api.use('/app',          appInfoRoutes(services));
   api.use('/requests',     savedRequestRoutes(services));

@@ -167,10 +167,10 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
   },
 ];
 
-/** Flat array of all permission keys */
 /** Counting the shelves and booking what differs: either of these is enough. */
 export const STOCK_COUNT_PERMISSIONS: PermissionKey[] = ['inventory.batches.manage', 'inventory.batches.adjust'];
 
+/** Flat array of all permission keys */
 export const ALL_PERMISSION_KEYS: PermissionKey[] =
   PERMISSION_REGISTRY.flatMap(g => g.permissions.map(p => p.key));
 

@@ -1,16 +1,19 @@
 import type { CycleCountItem } from '@/api/types';
+import { formatDate } from '@/lib/utils';
+import { inTwoPlaces } from '../../../../core/common/count-parts';
 import { packName, packSize, quantityText, unitName } from './quantities';
 
 /** Smaller differences than this many packs are never too far off. */
 const FAR_PACKS = 5;
 
 /**
- * Something about an entry that only a person can answer. The first four are
- * about units that moved around the time of counting, and may be part of the
- * number or not.
+ * Something about an entry that only a person can answer. The first is about a
+ * product that the same full count has found before, in another place or on
+ * another day. The next four are about units that moved around the time of
+ * counting, and may be part of the number or not.
  */
 export interface Doubt {
-  kind: 'between' | 'received' | 'damaged' | 'corrected' | 'changed' | 'unit' | 'far' | 'no-batch' | 'pack-size';
+  kind: 'again' | 'between' | 'received' | 'damaged' | 'corrected' | 'changed' | 'unit' | 'far' | 'no-batch' | 'pack-size';
   /** Units that came in or, negative, went out. */
   moved: number;
   /** What was counted if the entry isn't meant as it stands. */
@@ -26,6 +29,9 @@ export interface Doubt {
 export function doubtOf(item: CycleCountItem): Doubt | null {
   const { counted_quantity: counted, system_quantity: system, variance, status } = item;
   if (status === 'pending') return item.counted_at ? { kind: 'pack-size', moved: 0, instead: 0 } : null;
+  if (item.before && counted !== null && item.confirmed_variance === null) {
+    return { kind: 'again', moved: item.before.received_since, instead: inTwoPlaces(item.before, counted) };
+  }
   if (status !== 'counted' || counted === null || system === null || !variance) return null;
   if (item.later_count || variance === item.confirmed_variance) return null;
   if (variance > 0 && !item.has_batch) return { kind: 'no-batch', moved: 0, instead: counted };
@@ -54,10 +60,15 @@ export function doubtOf(item: CycleCountItem): Doubt | null {
   return far ? { kind: 'far', moved: 0, instead: counted } : null;
 }
 
+/**
+ * What to click, and what that means: the quantity there was, that the entry
+ * belongs to the earlier one (`add`), or that it should not be there.
+ */
+export type Answer = { label: string } & ({ quantity: number } | { does: 'add' | 'remove' });
+
 export interface Question {
   text: string;
-  /** What to click, and the quantity that means. */
-  answers: Array<{ label: string; quantity: number }>;
+  answers: Answer[];
 }
 
 /** The question in words. `blind` keeps to itself what the system expects. */
@@ -68,6 +79,7 @@ export function questionOf({ kind, moved, instead }: Doubt, item: CycleCountItem
   const included = [{ label: t('Yes'), quantity: less }, { label: t('No'), quantity: more }];
   const right = [{ label: t('This number is right'), quantity: counted }];
   switch (kind) {
+    case 'again': return askAgain(moved, instead, item, t);
     case 'between': return {
       text: moved < 0
         ? t('Between the entries for this product, {{quantity}} went out. Are they included in this number?', { quantity })
@@ -101,4 +113,36 @@ export function questionOf({ kind, moved, instead }: Doubt, item: CycleCountItem
     };
     case 'pack-size': return { text: t('The pack size was changed after this was counted. Count it again, please.'), answers: [] };
   }
+}
+
+/** Somebody has counted this product before, so this may be more of it, or the same boxes once more. */
+function askAgain(received: number, inAll: number, item: CycleCountItem, t: (text: string, values?: Record<string, unknown>) => string): Question {
+  const { quantity, username, counted_at } = item.before!;
+  const counted = item.counted_quantity ?? 0;
+  const values = {
+    name: username, day: formatDate(counted_at.slice(0, 10)).replace(/-/g, '/'),
+    before: quantityText(quantity, item), received: quantityText(received, item), now: quantityText(counted, item),
+  };
+  const mistake: Answer = { label: t('Entered by mistake'), does: 'remove' };
+  if (counted === 0) {
+    return {
+      text: t('{{name}} counted {{before}} of this on {{day}}. Is there none in this place only, or none at all any more?', values),
+      answers: [{ label: t('None in this place'), does: 'remove' }, { label: t('None at all'), quantity: 0 }],
+    };
+  }
+  const all: Answer = { label: t('That is all there is: {{now}}', values), quantity: counted };
+  if (received > 0) {
+    return {
+      text: t('{{name}} counted this on {{day}}, and {{received}} came in since. Count all there is of it now, in every place.', values),
+      answers: [all, mistake],
+    };
+  }
+  const extra = quantityText(inAll, item);
+  return {
+    text: t('{{name}} counted {{before}} of this on {{day}}. Now you have {{now}}. What are they?', values),
+    answers: [
+      { label: inAll > quantity + counted ? t('Extra ones: {{extra}} in all, with what was sold since', { extra }) : t('Extra ones: {{extra}} in all', { extra }), does: 'add' },
+      all, mistake,
+    ],
+  };
 }

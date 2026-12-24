@@ -7,8 +7,9 @@ import { Input } from '@/components/ui/input';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { cn, formatCurrency, formatDate } from '@/lib/utils';
 import { todayLocalISO } from '../../../../core/common/dates';
+import { Correction } from './Correction';
 import { differenceValue, isCounted, systemQuantity } from './count';
-import { doubtOf, questionOf, type Doubt } from './doubts';
+import { doubtOf, questionOf, type Answer, type Doubt } from './doubts';
 import {
   addMore, asTyped, BLANK, draftQuantity, isQuantity, packName, packSize, plain, quantityText, unitName, type Draft, type Typed,
 } from './quantities';
@@ -52,20 +53,24 @@ export interface CountRowProps {
   showValue: boolean;
   /** Ask about entries that may be wrong. */
   asks: boolean;
+  /** Tell which part of the full count the product is in. */
+  showPart?: boolean;
   /** `seen`: when the entry was made that the user had before their eyes. */
   onSave: (item: CycleCountItem, quantity: number, add: boolean, seen: string | null) => Promise<Outcome>;
   onClear: (item: CycleCountItem) => void;
-  onAnswer: (item: CycleCountItem, quantity: number) => void;
+  onAnswer: (item: CycleCountItem, answer: Answer) => void;
   /** To add a batch for something the system has never had in stock; missing without the permission. */
   onAddBatch?: (item: CycleCountItem) => void;
   /** Something else than a quantity went into a field: goes to the product with that barcode. Returns what had been typed before it. */
   onScan: (text: string) => string;
   /** To the next or previous row; `done` after Enter. */
   onMove: (item: CycleCountItem, step: 1 | -1, done: boolean) => void;
+  /** Administrators can put the numbers of others right where they don't count themselves. */
+  onCorrect?: (item: CycleCountItem, quantity: number) => Promise<boolean>;
 }
 
 export const CountRow = memo(function CountRow(props: CountRowProps) {
-  const { item, open, editable, blind, showValue, asks, onSave, onClear, onScan, onMove } = props;
+  const { item, open, editable, blind, showValue, asks, showPart, onSave, onClear, onScan, onMove, onCorrect } = props;
   const { t } = useTranslation();
   const expected = systemQuantity(item, open);
   const blocked = open && !isCounted(item) ? item.unsellable_now ?? 0 : 0;
@@ -79,6 +84,9 @@ export const CountRow = memo(function CountRow(props: CountRowProps) {
           {item.batch_number && <span className="font-normal text-muted-foreground"> · {item.batch_number}</span>}
           {item.counted_by_username && item.counted_at && (
             <div className="text-xs font-normal text-muted-foreground">{item.counted_by_username} · <bdi>{countedAt(item.counted_at)}</bdi></div>
+          )}
+          {showPart && isCounted(item) && item.part_id && (
+            <div className="text-xs font-normal text-muted-foreground">{t('Ticked off in: {{part}}', { part: item.part_title ?? t('Other products') })}</div>
           )}
           {open && item.later_count && (
             <div className="text-xs font-normal text-muted-foreground">
@@ -97,6 +105,7 @@ export const CountRow = memo(function CountRow(props: CountRowProps) {
         <TableCell className="whitespace-nowrap">
           {editable
             ? <Entry item={item} onSave={onSave} onClear={onClear} onScan={onScan} onMove={onMove} />
+            : onCorrect && isCounted(item) ? <Correction item={item} onCorrect={onCorrect} />
             : isCounted(item) ? quantityText(item.counted_quantity!, item) : <span className="text-muted-foreground">{t('Not counted')}</span>}
         </TableCell>
         {!blind && (
@@ -116,11 +125,11 @@ function Ask({ doubt, item, editable, blind, onAnswer, onAddBatch }: { doubt: Do
   const { t } = useTranslation();
   const { text, answers } = questionOf(doubt, item, blind, t);
   return (
-    <div className="flex items-center gap-3 text-sm">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
       <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
       <span>{text}</span>
-      {editable && answers.map(({ label, quantity }) => (
-        <Button key={label} size="sm" variant="outline" className="h-7 shrink-0" onClick={() => onAnswer(item, quantity)}>{label}</Button>
+      {editable && answers.map((answer) => (
+        <Button key={answer.label} size="sm" variant="outline" className="h-7 shrink-0" onClick={() => onAnswer(item, answer)}>{answer.label}</Button>
       ))}
       {editable && doubt.kind === 'no-batch' && onAddBatch && (
         <Button size="sm" variant="outline" className="h-7 shrink-0" onClick={() => onAddBatch(item)}>{t('Add Batch')}</Button>

@@ -4,6 +4,7 @@
  * All quantities are INTEGER base units (smallest unit).
  */
 
+import type { PartOrder } from '../common/count-parts';
 import type { PermissionKey } from '../common/permissions';
 
 // ─── Enums ───
@@ -289,9 +290,22 @@ export interface CycleCount {
   notes: string | null;
   /** Whether completing it booked the differences; null while open, and unknown for counts of earlier versions. */
   adjusted: number | null;
+  /** The full count it belongs to, and the part of it that it is for. */
+  round_id: number | null;
+  part_id: number | null;
+  /**
+   * 'walk': no list, whatever is scanned along the shelves joins it. 'absent':
+   * what nobody found in a full count. 'daily': the few products of a day.
+   */
+  kind: 'walk' | 'absent' | 'daily' | null;
+  /** When `assigned_to` began with it or took it over. */
+  assigned_at: string | null;
   created_at: string;
   created_by_username?: string;
   assigned_to_username?: string;
+  round_name?: string | null;
+  round_status?: CountRound['status'] | null;
+  part_title?: string | null;
   items?: CycleCountItem[];
 }
 
@@ -361,6 +375,117 @@ export interface CycleCountItem {
   later_count?: string | null;
   /** 1 in a finished count that has set the stock, when this difference was not booked. */
   left_out?: number;
+  /** What was entered at first, when somebody corrected the number later, and who that was. */
+  first_quantity?: number | null;
+  corrected_at?: string | null;
+  corrected_by_username?: string | null;
+  /** 1 when a full count wants the product counted again all the same. */
+  outdated?: number;
+  /** The part of the full count that the product is in. */
+  part_id?: number | null;
+  part_title?: string | null;
+  /** In an open count: what the same full count has found of the product before, in another place or on another day. */
+  before?: EarlierEntry | null;
+}
+
+/** A corrected entry, and by how many units the stock has changed with it. */
+export interface CorrectedCount {
+  item: CycleCountItem;
+  stock_change: number;
+}
+
+/** What somebody has counted of a product before, elsewhere (see inTwoPlaces). */
+export interface EarlierEntry {
+  id: number;
+  quantity: number;
+  /** What was in the system at that time. */
+  system_quantity: number;
+  counted_at: string;
+  username: string | null;
+  /** Units that went out between that entry and the one that has this before it. */
+  sold_between: number;
+  /** Units that came in since then. */
+  received_since: number;
+}
+
+/** Everything in stock, counted in parts by several people over several days. Each part is a stock count of its own. */
+export interface CountRound {
+  id: number;
+  name: string;
+  order_by: PartOrder;
+  part_size: number;
+  status: 'open' | 'finished';
+  created_by: number;
+  created_by_username?: string;
+  created_at: string;
+  finished_at: string | null;
+}
+
+/** A full count in the list, valued at cost. */
+export interface CountRoundSummary extends CountRound {
+  counted: number;
+  differences: number;
+  shortage_value: number;
+  overage_value: number;
+}
+
+export interface CountPart {
+  id: number;
+  /** The category, when the parts follow the categories. */
+  title: string | null;
+  /** The names of its first and last product. */
+  first: string;
+  last: string;
+  products: number;
+  /** Not counted yet. A product that was sold out meanwhile needs no counting. */
+  to_count: number;
+  /** Not on the shelf, although the system has some. */
+  not_found: number;
+  /** The count that is open for it, who is at it, and when that began or something was entered last. */
+  count_id: number | null;
+  counter_id: number | null;
+  counter: string | null;
+  active_at: string | null;
+}
+
+export interface CountRoundDetails extends CountRound {
+  products: number;
+  to_count: number;
+  parts: CountPart[];
+  /** Other open counts that belong to it, such as those of people who scan along the shelves. */
+  counts: Array<Pick<CycleCount, 'id' | 'name' | 'kind'> & { counter_id: number | null; counter: string | null; counted: number }>;
+  /** Products nobody found on their shelf. */
+  missing: MissingProduct[];
+  /** Counted products that agree with the system, and those there were less or more of. */
+  right: number;
+  less: number;
+  more: number;
+}
+
+export interface MissingProduct {
+  product_id: number;
+  name: string;
+  parent_unit: string;
+  child_unit: string;
+  conversion_factor: number;
+  part_id: number;
+  /** What the system had when the shelf was searched, and what it has now: something else means that it was sold or received since. */
+  not_found: number;
+  stock_now: number;
+  /** Somebody has decided that there is none. */
+  is_absent: boolean;
+}
+
+/** One part with everything that was counted of it, by whom, and what is left. */
+export interface CountPartDetails extends CountPart {
+  round_id: number;
+  items: CycleCountItem[];
+}
+
+export interface CountRoundInput {
+  name: string;
+  order_by: PartOrder;
+  part_size: number;
 }
 
 /** How an entry of a stock count is meant. */
@@ -377,8 +502,12 @@ export interface CountEntry {
 export interface FinishCount {
   /** Set the stock to what was counted. Else the count is only kept on record. */
   adjust: boolean;
-  /** Products nobody counted keep their stock, or are not there. Has to be said when there are any. */
-  uncounted?: 'keep' | 'zero';
+  /**
+   * Products nobody counted keep their stock, or are not there. Has to be said
+   * when there are any. In a part of a full count 'missing' says that they
+   * weren't on the shelf: whether there are none is decided at the end.
+   */
+  uncounted?: 'keep' | 'zero' | 'missing';
   /** Rows that keep their stock although they were counted. */
   leave_out?: number[];
 }

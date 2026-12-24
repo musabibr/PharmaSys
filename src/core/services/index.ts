@@ -26,6 +26,7 @@ import { BackupService }      from './backup.service';
 import { PurchaseService }          from './purchase.service';
 import { RecurringExpenseService }  from './recurring-expense.service';
 import { CycleCountService }        from './cycle-count.service';
+import { CountRoundService }        from './count-round.service';
 import { PurchaseOrderService }     from './purchase-order.service';
 import { ProductPurchaseHistoryService } from './product-purchase-history.service';
 import { SavedRequestService }      from './saved-request.service';
@@ -50,6 +51,7 @@ export class ServiceContainer {
   private _purchase?:          PurchaseService;
   private _recurringExpense?:  RecurringExpenseService;
   private _cycleCount?:        CycleCountService;
+  private _countRound?:        CountRoundService;
   private _purchaseOrder?:     PurchaseOrderService;
   private _productPurchaseHistory?: ProductPurchaseHistoryService;
   private _savedRequest?:      SavedRequestService;
@@ -230,9 +232,15 @@ export class ServiceContainer {
   get cycleCount(): CycleCountService {
     return (this._cycleCount ??= new CycleCountService(
       this.repos.cycleCount,
+      this.repos.countRound,
       this.batch,
+      this.repos.settings,
       this.bus
     ));
+  }
+
+  get countRound(): CountRoundService {
+    return (this._countRound ??= new CountRoundService(this.repos.countRound, this.repos.cycleCount, this.cycleCount, this.bus));
   }
 
   get doubledSale(): DoubledSaleService {

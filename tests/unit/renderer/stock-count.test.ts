@@ -150,7 +150,7 @@ describe('an entry is questioned', () => {
   /** The kind of question, with the quantities to choose from. */
   const asked = (item: CycleCountItem) => {
     const doubt = doubtOf(item);
-    return doubt && [doubt.kind, ...questionOf(doubt, item, false, (text) => text).answers.map((a) => a.quantity)];
+    return doubt && [doubt.kind, ...questionOf(doubt, item, false, (text) => text).answers.map((a) => ('quantity' in a ? a.quantity : a.does))];
   };
 
   it('not when it agrees with the system, or somebody has confirmed it', () => {
@@ -159,6 +159,24 @@ describe('an entry is questioned', () => {
     expect(asked(entry(200, 0, { confirmed_variance: -200 }))).toBeNull();
     expect(asked(entry(190, 0, { confirmed_variance: -200 }))).toEqual(['far', 0]); // an invoice has been corrected since
     expect(asked(row(1))).toBeNull();
+  });
+
+  it('when the same full count has found some of it before, in another place or on another day', () => {
+    const before = { id: 9, quantity: 50, system_quantity: 80, counted_at: '2026-12-21 10:00:00', username: 'Sara', sold_between: 0, received_since: 0 };
+    expect(asked(entry(80, 30, { before }))).toEqual(['again', 'add', 30, 'remove']);
+    expect(asked(entry(30, 30, { before }))).toEqual(['again', 'add', 30, 'remove']); // also when the number agrees
+    expect(asked(entry(80, 0, { before }))).toEqual(['again', 'remove', 0]);
+    // What came in since may be among the boxes counted now, so they can't just be added.
+    expect(asked(entry(80, 30, { before: { ...before, received_since: 10 } }))).toEqual(['again', 30, 'remove']);
+    expect(asked(entry(30, 30, { before, confirmed_variance: 0 }))).toBeNull();
+    expect(asked(row(1, { before }))).toBeNull(); // nothing entered yet
+  });
+
+  it('and says how many there are in all, with what was sold in between', () => {
+    const before = { id: 9, quantity: 50, system_quantity: 80, counted_at: '2026-12-21 10:00:00', username: 'Sara', sold_between: 10, received_since: 0 };
+    const texts = (item: CycleCountItem) => questionOf(doubtOf(item)!, item, false, (text, values) => text.replace(/\{\{(\w+)\}\}/g, (_, key) => String(values?.[key]))).answers.map((a) => a.label);
+    expect(texts(entry(70, 20, { before }))[0]).toBe('Extra ones: 8 Box in all, with what was sold since');
+    expect(texts(entry(70, 30, { before }))[0]).toBe('Extra ones: 8 Box in all');
   });
 
   it('not for the usual small differences', () => {

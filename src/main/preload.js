@@ -670,6 +670,63 @@ contextBridge.exposeInMainWorld('api', {
 
         reopen: (id) =>
             invoke('cycleCounts:reopen', id),
+
+        startDaily: (name) =>
+            invoke('cycleCounts:startDaily', name),
+
+        removeItem: (itemId) =>
+            invoke('cycleCounts:removeItem', itemId),
+
+        addToEarlier: (itemId) =>
+            invoke('cycleCounts:addToEarlier', itemId),
+
+        correct: (itemId, quantity) =>
+            invoke('cycleCounts:correct', itemId, quantity),
+
+        assign: (id, to) =>
+            invoke('cycleCounts:assign', id, to),
+    },
+
+    // Full counts, cut into parts
+    countRounds: {
+        getAll: () =>
+            invoke('countRounds:getAll'),
+
+        getById: (id) =>
+            invoke('countRounds:getById', id),
+
+        getPart: (partId) =>
+            invoke('countRounds:getPart', partId),
+
+        getItems: (id) =>
+            invoke('countRounds:getItems', id),
+
+        create: (data) =>
+            invoke('countRounds:create', data),
+
+        change: (id, data) =>
+            invoke('countRounds:change', id, data),
+
+        openPart: (id, partId) =>
+            invoke('countRounds:openPart', id, partId),
+
+        walk: (id) =>
+            invoke('countRounds:walk', id),
+
+        countAgain: (partId, again) =>
+            invoke('countRounds:countAgain', partId, again),
+
+        setAbsent: (id, productIds, absent) =>
+            invoke('countRounds:setAbsent', id, productIds, absent),
+
+        lookAgain: (id, productIds, again) =>
+            invoke('countRounds:lookAgain', id, productIds, again),
+
+        finish: (id) =>
+            invoke('countRounds:finish', id),
+
+        reopen: (id) =>
+            invoke('countRounds:reopen', id),
     },
 
     // ════════════════════════════════════════

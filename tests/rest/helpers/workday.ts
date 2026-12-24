@@ -259,6 +259,45 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('cycleCounts.getProducts');
   await ask('cycleCounts.getAll');
 
+  // Counting everything, in parts
+  await ask('cycleCounts.startDaily', 'Today');
+  await ask('settings.set', 'daily_count_products', '1');
+  const fewToday = await ask('cycleCounts.startDaily', 'Today');
+  await ask('cycleCounts.removeItem', fewToday.items[0].id);
+  await ask('cycleCounts.cancel', fewToday.id);
+  const plan = { name: 'Full count', order_by: 'name', part_size: 50 };
+  await ask('countRounds.create', { ...plan, part_size: 0 });
+  const round = await ask('countRounds.create', plan);
+  await ask('countRounds.create', plan);
+  await ask('countRounds.change', round.id, { ...plan, order_by: 'value' });
+  const part = await ask('countRounds.openPart', round.id, null);
+  const [entry, ...rest] = part.items;
+  await ask('cycleCounts.recordCount', entry.id, 5);
+  await ask('cycleCounts.correct', entry.id, 6);
+  await ask('cycleCounts.assign', part.id, null);
+  await ask('countRounds.openPart', round.id, part.part_id);
+  const walk = await ask('countRounds.walk', round.id);
+  const [found] = await ask('cycleCounts.addProducts', walk.id, [entry.product_id]);
+  await ask('cycleCounts.recordCount', found.id, 2);
+  await ask('cycleCounts.addToEarlier', found.id);
+  await ask('cycleCounts.addToEarlier', entry.id);
+  await ask('cycleCounts.complete', part.id, { adjust: true, uncounted: 'missing' });
+  await ask('countRounds.getPart', part.part_id);
+  await ask('countRounds.countAgain', part.part_id, true);
+  await ask('countRounds.countAgain', part.part_id, false);
+  const missing = rest.map((item: any) => item.product_id);
+  await ask('countRounds.lookAgain', round.id, missing, true);
+  await ask('countRounds.lookAgain', round.id, missing, false);
+  await ask('countRounds.setAbsent', round.id, missing, true);
+  await ask('countRounds.setAbsent', round.id, missing, false);
+  await ask('countRounds.finish', round.id);
+  await ask('countRounds.reopen', round.id);
+  await ask('countRounds.reopen', round.id);
+  await ask('countRounds.finish', round.id);
+  await ask('countRounds.getById', round.id);
+  await ask('countRounds.getItems', round.id);
+  await ask('countRounds.getAll');
+
   // Reports
   await ask('dashboard.stats');
   await ask('reports.cashFlow', from, today);

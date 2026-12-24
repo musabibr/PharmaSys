@@ -603,6 +603,28 @@ contextBridge.exposeInMainWorld('api', {
     complete:    async (id, how)        => post(`/api/v1/cycle-counts/${id}/complete`, how),
     cancel:      async (id)             => post(`/api/v1/cycle-counts/${id}/cancel`),
     reopen:      async (id)             => post(`/api/v1/cycle-counts/${id}/reopen`),
+    startDaily:  async (name)           => post('/api/v1/cycle-counts/daily', { name }),
+    removeItem:  async (itemId)         => { await del(`/api/v1/cycle-counts/items/${itemId}`); },
+    addToEarlier: async (itemId)        => post(`/api/v1/cycle-counts/items/${itemId}/add-to-earlier`),
+    correct:     async (itemId, quantity) => post(`/api/v1/cycle-counts/items/${itemId}/correct`, { quantity }),
+    assign:      async (id, to)         => post(`/api/v1/cycle-counts/${id}/assign`, { to }),
+  },
+
+  // Full counts, cut into parts
+  countRounds: {
+    getAll:      async ()               => get('/api/v1/count-rounds'),
+    getById:     async (id)             => get(`/api/v1/count-rounds/${id}`),
+    getPart:     async (partId)         => get(`/api/v1/count-rounds/parts/${partId}`),
+    getItems:    async (id)             => get(`/api/v1/count-rounds/${id}/items`),
+    create:      async (data)           => post('/api/v1/count-rounds', data),
+    change:      async (id, data)       => put(`/api/v1/count-rounds/${id}`, data),
+    openPart:    async (id, partId)     => post(`/api/v1/count-rounds/${id}/open-part`, { partId }),
+    walk:        async (id)             => post(`/api/v1/count-rounds/${id}/walk`),
+    countAgain:  async (partId, again)  => { await post(`/api/v1/count-rounds/parts/${partId}/again`, { again }); },
+    setAbsent:   async (id, productIds, absent) => post(`/api/v1/count-rounds/${id}/absent`, { productIds, absent }),
+    lookAgain:   async (id, productIds, again)  => post(`/api/v1/count-rounds/${id}/look-again`, { productIds, again }),
+    finish:      async (id)             => post(`/api/v1/count-rounds/${id}/finish`),
+    reopen:      async (id)             => post(`/api/v1/count-rounds/${id}/reopen`),
   },
 
   // ════════════════════════════════════════
