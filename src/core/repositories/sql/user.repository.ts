@@ -94,9 +94,11 @@ export class UserRepository implements IUserRepository {
     }
   }
 
+  /** Also ends a lock: whoever gets a new password may use it at once. */
   async resetPassword(userId: number, hash: string): Promise<void> {
     await this.base.runImmediate(
       `UPDATE users SET password_hash = ?, must_change_password = 1,
+       locked_until = NULL, failed_login_attempts = 0,
        updated_at = datetime('now', 'localtime') WHERE id = ?`,
       [hash, userId]
     );
