@@ -17,6 +17,9 @@ interface Options {
   invoke?: (channel: string, ...args: unknown[]) => Promise<unknown>;
   fetch?: typeof fetch;
   serverUrl?: string;
+  /** Pauses between two attempts are this many times shorter. */
+  hurry?: number;
+  clock?: Pick<typeof Date, 'now'>;
 }
 
 /** Run a preload script outside Electron and return what it exposes. */
@@ -36,7 +39,9 @@ export function loadBridge(file: 'preload.js' | 'preload-rest.js', options: Opti
     require: (name: string) => (name === 'electron' ? electron : {}),
     process: { argv: options.serverUrl ? [`--server-url=${options.serverUrl}`] : [] },
     console: { log() {}, warn() {}, error() {} },
-    URLSearchParams, encodeURIComponent, setTimeout, clearTimeout, AbortSignal,
+    URLSearchParams, encodeURIComponent, clearTimeout, setInterval, clearInterval, AbortController, AbortSignal, crypto,
+    setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms / (options.hurry ?? 1)),
+    Date: options.clock ?? Date,
     fetch: options.fetch ?? fetch,
   });
   return { api };
@@ -56,12 +61,12 @@ export function openDesktop(services: ServiceContainer) {
 }
 
 /** A till on the network. */
-export async function openLanClient(services: ServiceContainer) {
+export async function openLanClient(services: ServiceContainer, options: Pick<Options, 'fetch' | 'hurry' | 'clock'> = {}) {
   const server = createApp(services).listen(0, '127.0.0.1');
   await new Promise((resolve) => { server.once('listening', resolve); });
   const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
-    ...loadBridge('preload-rest.js', { serverUrl }),
+    ...loadBridge('preload-rest.js', { serverUrl, ...options }),
     serverUrl,
     close: () => new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); }),
   };
@@ -69,7 +74,7 @@ export async function openLanClient(services: ServiceContainer) {
 
 /** Not a question to the server, or needs a person at its screen. */
 export const OUTSIDE = [
-  'app.restart', 'auth.onSessionExpired', 'backup.restoreFromFile', 'backup.saveAs', 'device.getConfig',
+  'app.restart', 'auth.onSessionExpired', 'backup.restoreFromFile', 'backup.saveAs', 'connection.onChange', 'device.getConfig',
   'device.saveConfig', 'discovery.scan', 'notifyReady', 'onStartupRecurringGenerated', 'pdf.parsePython',
 ];
 

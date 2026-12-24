@@ -258,6 +258,12 @@ export class MigrationRepository {
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         FOREIGN KEY (user_id) REFERENCES users(id)
       )`,
+      `CREATE TABLE IF NOT EXISTS saved_requests (
+        number TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        answer TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+      )`,
       `CREATE TABLE IF NOT EXISTS inventory_adjustments (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         product_id INTEGER NOT NULL,

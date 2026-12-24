@@ -9,6 +9,7 @@ import rateLimit                     from 'express-rate-limit';
 import type { ServiceContainer }     from '../../core/services/index';
 import { expressErrorHandler }       from '../middleware/error-handler';
 import { identify }                  from '../middleware/auth.middleware';
+import { onlyOnce }                  from '../middleware/only-once';
 import { Sessions }                  from './sessions';
 
 import { authRoutes }                from './routes/auth.routes';
@@ -22,7 +23,7 @@ import { cashExchangeRoutes }        from './routes/cash-exchange.routes';
 import { reportRoutes }              from './routes/report.routes';
 import {
   categoryRoutes, heldSaleRoutes,
-  auditRoutes, settingsRoutes, backupRoutes, appInfoRoutes,
+  auditRoutes, settingsRoutes, backupRoutes, appInfoRoutes, savedRequestRoutes,
 } from './routes/misc.routes';
 import { purchaseRoutes }           from './routes/purchase.routes';
 import { recurringExpenseRoutes }  from './routes/recurring-expense.routes';
@@ -49,7 +50,8 @@ export function createApp(services: ServiceContainer): Application {
           cb(null, allowed.test(origin));
         },
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-session-token'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-session-token', 'Idempotency-Key'],
+    maxAge: 2 * 60 * 60, // or else a browser asks for permission before nearly every request
   }));
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
@@ -105,8 +107,9 @@ export function createApp(services: ServiceContainer): Application {
   api.use('/cycle-counts',         createCycleCountRoutes(services));
   api.use('/purchase-orders',      purchaseOrderRoutes(services));
   api.use('/app',          appInfoRoutes(services));
+  api.use('/requests',     savedRequestRoutes(services));
 
-  app.use('/api/v1', identify(sessions), strangerLimiter, api);
+  app.use('/api/v1', identify(sessions), strangerLimiter, onlyOnce(services), api);
 
   // 404 handler
   app.use((_req, res) => {

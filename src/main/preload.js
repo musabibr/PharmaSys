@@ -698,6 +698,18 @@ contextBridge.exposeInMainWorld('api', {
     },
 
     // ════════════════════════════════════════
+    //  CONNECTION TO THE SERVER
+    // ════════════════════════════════════════
+
+    connection: {
+        /** This is the server. */
+        onChange: (callback) => {
+            callback(true);
+            return () => {};
+        },
+    },
+
+    // ════════════════════════════════════════
     //  STARTUP NOTIFICATIONS
     // ════════════════════════════════════════
 

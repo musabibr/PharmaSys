@@ -1395,6 +1395,11 @@ export interface PharmaSysApi {
     saveConfig(config: Pick<DeviceConfig, 'mode' | 'serverHost' | 'serverPort'>): Promise<{ success: true }>;
   };
 
+  connection: {
+    /** Called at once, and whenever the server stops answering or is back. Returns how to stop. */
+    onChange(callback: (connected: boolean) => void): () => void;
+  };
+
   discovery: {
     scan(): Promise<DiscoveredServer[]>;
   };

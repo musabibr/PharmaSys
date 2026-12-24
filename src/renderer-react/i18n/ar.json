@@ -1563,10 +1563,6 @@
   "Scan for Servers": "البحث عن الخوادم",
   "Discovery not available": "خدمة الاكتشاف غير متوفرة",
   "Disconnected": "غير متصل",
-  "Connection Lost": "انقطع الاتصال",
-  "Cannot connect to the server at": "لا يمكن الاتصال بالخادم على",
-  "Check that the server is running and your network connection.": "تأكد من أن الخادم يعمل واتصالك بالشبكة.",
-  "Retry Connection": "إعادة محاولة الاتصال",
   "Searching for server on the network...": "جاري البحث عن الخادم على الشبكة...",
   "Server found at a new address": "تم العثور على الخادم بعنوان جديد",
   "Reconnect": "إعادة الاتصال",
@@ -2359,5 +2355,9 @@
   "Left out": "مستبعدة",
   "Enter {{min}} or more": "أدخل {{min}} أو أكثر",
   "Enter {{max}} or less": "أدخل {{max}} أو أقل",
-  "Enter a whole number": "أدخل رقمًا صحيحًا"
+  "Enter a whole number": "أدخل رقمًا صحيحًا",
+  "The main device does not answer": "الجهاز الرئيسي لا يستجيب",
+  "Trying again until it is back…": "تتكرر المحاولة حتى يعود الاتصال…",
+  "Is the main device on, and PharmaSys open on it? Is the network cable or Wi-Fi connected?": "هل الجهاز الرئيسي يعمل وبرنامج فارماسيس مفتوح عليه؟ وهل كابل الشبكة أو الواي فاي متصل؟",
+  "Nothing is lost or saved twice. If you were just saving something, it goes on by itself.": "لن يضيع شيء ولن يُحفظ شيء مرتين. إن كنت تحفظ شيئاً الآن فسيكتمل من تلقاء نفسه."
 }

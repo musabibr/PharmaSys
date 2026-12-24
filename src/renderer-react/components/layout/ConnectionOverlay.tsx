@@ -1,22 +1,23 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
-import { Loader2, WifiOff, RefreshCw, Search, Wifi } from 'lucide-react';
+import { Loader2, WifiOff, Search, Wifi } from 'lucide-react';
 import { useConnectionStatus } from '@/hooks/useConnectionStatus';
 import { api } from '@/api';
 import type { DiscoveredServer } from '@/api/types';
 
 /**
- * Shows a full-screen overlay when the client cannot reach the server.
- * Only active in client mode — renders nothing in standalone/server mode.
+ * Covers the screens of a client while the server doesn't answer, so nobody
+ * goes on with old numbers. The bridge keeps trying, and what was being saved
+ * carries on when the server is back (see preload-rest.js).
  *
- * When disconnected, automatically scans the LAN for the server. If the server
- * moved to a new IP (e.g., WiFi change), the user can click "Reconnect" to
- * update the saved config and reload with the new address.
+ * Also scans the LAN for the server. If it moved to a new IP (e.g., WiFi
+ * change), the user can click "Reconnect" to update the saved config and reload
+ * with the new address.
  */
 export function ConnectionOverlay() {
   const { t } = useTranslation();
-  const { mode, serverUrl, connected, checking, retry } = useConnectionStatus();
+  const { mode, connected } = useConnectionStatus();
 
   const [scanning, setScanning] = useState(false);
   const [scanDone, setScanDone] = useState(false);
@@ -74,13 +75,20 @@ export function ConnectionOverlay() {
   if (mode !== 'client' || connected) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
-      <div className="flex flex-col items-center gap-4 rounded-lg border bg-card p-8 shadow-lg max-w-md w-full">
+    // Above every dialog. A hiccup of a second or two isn't worth a word.
+    <div role="alertdialog" aria-labelledby="connection-lost" className="pointer-events-auto fixed inset-0 z-[100] flex items-center justify-center bg-background/80 fill-mode-backwards delay-1000 backdrop-blur-sm animate-in fade-in">
+      <div className="flex w-full max-w-md flex-col items-center gap-4 rounded-lg border bg-card p-8 text-center shadow-lg">
         <WifiOff className="h-12 w-12 text-destructive" />
-        <h2 className="text-lg font-semibold">{t('Connection Lost')}</h2>
-        <p className="max-w-sm text-center text-sm text-muted-foreground">
-          {t('Cannot connect to the server at')} <code className="font-mono">{serverUrl}</code>.
-          {' '}{t('Check that the server is running and your network connection.')}
+        <h2 id="connection-lost" className="text-lg font-semibold">{t('The main device does not answer')}</h2>
+        <p className="flex items-center gap-2 text-sm font-medium">
+          <Loader2 className="h-4 w-4 animate-spin text-primary" />
+          {t('Trying again until it is back…')}
+        </p>
+        <p className="text-sm text-muted-foreground">
+          {t('Is the main device on, and PharmaSys open on it? Is the network cable or Wi-Fi connected?')}
+        </p>
+        <p className="rounded-md bg-muted px-3 py-2 text-sm">
+          {t('Nothing is lost or saved twice. If you were just saving something, it goes on by itself.')}
         </p>
 
         {/* Auto-discovery results */}
@@ -93,7 +101,7 @@ export function ConnectionOverlay() {
 
         {!scanning && foundServer && (
           <div className="w-full rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-4">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 text-start">
               <Wifi className="h-5 w-5 shrink-0 text-emerald-500" />
               <div className="flex-1">
                 <p className="text-sm font-medium">{t('Server found at a new address')}</p>
@@ -117,24 +125,12 @@ export function ConnectionOverlay() {
           </div>
         )}
 
-        {/* Action buttons */}
-        <div className="flex gap-2 w-full">
-          <Button variant="outline" className="flex-1" onClick={retry} disabled={checking}>
-            {checking ? (
-              <Loader2 className="me-2 h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCw className="me-2 h-4 w-4" />
-            )}
-            {t('Retry Connection')}
+        {!scanning && scanDone && !foundServer && (
+          <Button variant="outline" onClick={runScan}>
+            <Search className="me-2 h-4 w-4" />
+            {t('Find Server')}
           </Button>
-
-          {!scanning && scanDone && !foundServer && (
-            <Button variant="outline" className="flex-1" onClick={runScan}>
-              <Search className="me-2 h-4 w-4" />
-              {t('Find Server')}
-            </Button>
-          )}
-        </div>
+        )}
       </div>
     </div>
   );
