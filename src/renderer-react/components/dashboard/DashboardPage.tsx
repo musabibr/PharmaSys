@@ -33,6 +33,7 @@ import {
   ShieldCheck,
   type LucideIcon,
 } from 'lucide-react';
+import { ROLE_LABELS } from '@/lib/labels';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -200,10 +201,7 @@ export function DashboardPage() {
   const greeting = useMemo(() => getGreeting(t), [t]);
   const firstName = currentUser?.full_name?.split(' ')[0] ?? currentUser?.username ?? '';
   const dateStr = formatLongDate(i18n.language);
-  const roleLabel =
-    currentUser?.role === 'admin' ? t('Administrator') :
-    currentUser?.role === 'pharmacist' ? t('Pharmacist') :
-    currentUser?.role === 'cashier' ? t('Cashier') : '';
+  const roleLabel = currentUser ? t(ROLE_LABELS[currentUser.role]) : '';
 
   if (loading) return <DashboardSkeleton />;
 

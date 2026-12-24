@@ -540,7 +540,7 @@ export interface ProductMovements {
     unit_price: number; line_total: number;
   }>;
   adjustments: Array<{
-    created_at: string; type: string; reason: string | null;
+    created_at: string; type: AdjustmentType; reason: string | null;
     quantity_base: number; batch_id: number | null; username: string | null;
   }>;
 }

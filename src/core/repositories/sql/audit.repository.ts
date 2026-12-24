@@ -117,14 +117,9 @@ export class AuditRepository implements IAuditRepository {
   }
 
   /**
-   * Full audit trail for one product: its own field edits (table_name=
-   * 'products') plus every event against any batch that belongs to it
-   * (table_name='batches', joined through batches.product_id — a batch
-   * event's record_id is a batch id, so it can't be found by product_id
-   * alone). This is what I4's "product history" panel needs beyond what
-   * getAll()'s single-table record_id filter (I1) can express, and it only
-   * exists because I2 first made table_name reliable for product-level
-   * re-price events (PROPAGATE_SELLING_PRICE, CASCADE_CF_CHANGE, ...).
+   * Everything that was done to one product: to the product itself, to one of
+   * its batches, or to many products at once. Those last entries belong to no
+   * single record and list the products they changed.
    */
   async getProductHistory(productId: number, limit = 100): Promise<AuditLog[]> {
     const cap = Math.min(500, Math.max(1, limit));
@@ -132,12 +127,12 @@ export class AuditRepository implements IAuditRepository {
       `SELECT al.*, u.username, ${PRODUCT_NAME_SQL}, ${BATCH_NUMBER_SQL} FROM audit_logs al
        LEFT JOIN users u ON al.user_id = u.id
        WHERE (al.table_name = 'products' AND al.record_id = ?)
-          OR (al.table_name = 'batches' AND al.record_id IN (
-                SELECT id FROM batches WHERE product_id = ?
-              ))
+          OR (al.table_name = 'batches' AND al.record_id IN (SELECT id FROM batches WHERE product_id = ?))
+          OR (al.table_name = 'batches' AND al.record_id IS NULL AND CASE WHEN json_valid(al.new_values)
+                THEN EXISTS (SELECT 1 FROM json_each(al.new_values, '$.product_ids') WHERE value = ?) END)
        ORDER BY al.created_at DESC, al.id DESC
        LIMIT ?`,
-      [productId, productId, cap]
+      [productId, productId, productId, cap]
     );
   }
 

@@ -7,6 +7,7 @@ import * as path from 'path';
 import * as ts from 'typescript';
 import ar from '../../../src/renderer-react/i18n/ar.json';
 import { ACTION_LABELS, FIELD_LABELS, TABLE_LABELS, VALUE_LABELS } from '@/lib/audit-labels';
+import { ADJUSTMENT_LABELS, BATCH_STATUS_LABELS, ROLE_LABELS } from '@/lib/labels';
 import { PERMISSION_REGISTRY } from '@core/common/permissions';
 
 const RENDERER = path.resolve(__dirname, '../../../src/renderer-react');
@@ -27,25 +28,44 @@ function textsOf(node: ts.Expression): string[] {
   return [];
 }
 
-it('of the screens', () => {
-  const texts: string[] = [];
+/** Texts put together while the app runs: units as they are stored with products, and a message with a number in it. */
+const AT_RUNTIME = [
+  'Pack', 'Tablet', 'Capsule', 'Bottle', 'Vial', 'Ampoule', 'Sachet', 'Tube', 'Carton', 'Syrup', 'Injection', 'Suppository',
+  'Cream', 'Gel', 'Pill', 'Blister', 'Jar', 'Piece', 'Drop', 'Bag', 'At most 10 bands',
+];
+
+const passedToT: string[] = [];
+const allTexts = new Set<string>(AT_RUNTIME);
+beforeAll(() => {
   const visit = (node: ts.Node): void => {
+    if (ts.isStringLiteralLike(node)) allTexts.add(node.text);
     if (ts.isCallExpression(node) && node.arguments.length > 0) {
       const called = node.expression;
       const name = ts.isIdentifier(called) ? called.text : ts.isPropertyAccessExpression(called) ? called.name.text : '';
-      if (name === 't') texts.push(...textsOf(node.arguments[0]));
+      if (name === 't') passedToT.push(...textsOf(node.arguments[0]));
     }
     ts.forEachChild(node, visit);
   };
-  for (const file of sources(RENDERER)) {
+  for (const file of [...sources(RENDERER), ...sources(path.resolve(RENDERER, '../core/common'))]) {
     visit(ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.ES2020, true));
   }
-  expect(texts.length).toBeGreaterThan(2000);
-  expect(missing(texts)).toEqual([]);
 });
 
-it('of the audit log', () => {
-  expect(missing([ACTION_LABELS, TABLE_LABELS, FIELD_LABELS, VALUE_LABELS].flatMap((labels) => Object.values(labels)))).toEqual([]);
+it('of the screens', () => {
+  expect(passedToT.length).toBeGreaterThan(2000);
+  expect(missing(passedToT)).toEqual([]);
+});
+
+it('of the units', () => {
+  expect(missing(AT_RUNTIME)).toEqual([]);
+});
+
+it('and there is none for a text that is gone', () => {
+  expect(Object.keys(ar).filter((text) => !allTexts.has(text))).toEqual([]);
+});
+
+it('of coded values and the audit log', () => {
+  expect(missing([ACTION_LABELS, TABLE_LABELS, FIELD_LABELS, VALUE_LABELS, ROLE_LABELS, BATCH_STATUS_LABELS, ADJUSTMENT_LABELS].flatMap((labels) => Object.values<string>(labels)))).toEqual([]);
 });
 
 it('of the permissions', () => {

@@ -1,5 +1,5 @@
 /** How entries of the audit log are shown. */
-import { ACTION_FILTERS, actionLabel, diffFields, listsProducts, resolveEntryName, summarizeFieldNames, tableLabel } from '@/lib/audit';
+import { ACTION_FILTERS, actionLabel, diffFields, listsProducts, onlyProduct, resolveEntryName, summarizeFieldNames, tableLabel } from '@/lib/audit';
 import type { AuditEntry } from '@/api/types';
 
 const t = (text: string) => text;
@@ -73,6 +73,16 @@ describe('the fields', () => {
       ['Product Numbers', '—', 'Panadol, 8'],
       ['Options', '—', 'Mode: Raise current prices · Percent: 10'],
     ]);
+  });
+
+  it('of a change to many products can be narrowed to one', () => {
+    const list = [{ product_id: 7, selling_price_parent: 1700 }, { product_id: 8, selling_price_parent: 100 }];
+    const bulk = { record_id: null as unknown as number, old: { products: [{ product_id: 7, selling_price_parent: 1500 }] } };
+    const expected = [['Selling Price (Base Unit)', '1500', '1700']];
+    expect(shown(onlyProduct(entry({ ...bulk, new: { scope: 'bulk', products: list } }), 7))).toEqual(expected);
+    expect(shown(onlyProduct(entry({ ...bulk, new: { scope: 'bulk', items: list } }), 7))).toEqual(expected);
+    const own = entry({ new: { name: 'Panadol' } });
+    expect(onlyProduct(own, 7)).toBe(own);
   });
 
   it('are summed up for a table cell, each name once', () => {

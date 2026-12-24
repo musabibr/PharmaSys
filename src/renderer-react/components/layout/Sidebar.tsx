@@ -33,6 +33,7 @@ import {
   ArrowLeftRight,
   type LucideIcon,
 } from 'lucide-react';
+import { ROLE_LABELS } from '@/lib/labels';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -259,10 +260,7 @@ export function Sidebar() {
   const displayName = currentUser?.full_name || currentUser?.username || '';
   const visibleSections = sections.filter((s) => s.visible());
 
-  const roleLabel =
-    currentUser?.role === 'admin' ? 'Administrator' :
-    currentUser?.role === 'pharmacist' ? 'Pharmacist' :
-    currentUser?.role === 'cashier' ? 'Cashier' : '';
+  const roleLabel = currentUser ? ROLE_LABELS[currentUser.role] : '';
 
   return (
     <aside

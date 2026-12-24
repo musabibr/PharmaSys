@@ -111,6 +111,18 @@ export function diffFields(entry: AuditEntry, t: Translate, products: ReadonlyMa
   });
 }
 
+/** What a change to many products did to one of them, for the history of that product. */
+export function onlyProduct(entry: AuditEntry, productId: number): AuditEntry {
+  const part = (json: string | null): string | null => {
+    const values = parseValues(json);
+    const list = values.products ?? values.items; // `items` in entries of earlier versions
+    const own = Array.isArray(list) ? (list as Values[]).find((p) => Number(p?.product_id) === productId) : undefined;
+    return own ? JSON.stringify({ ...own, product_id: undefined }) : null;
+  };
+  const after = entry.record_id === null ? part(entry.new_values) : null;
+  return after ? { ...entry, old_values: part(entry.old_values), new_values: after } : entry;
+}
+
 /** The fields an entry touched, for a table cell; the values are in the details. */
 export function summarizeFieldNames(entry: AuditEntry, t: Translate): string {
   const names = [...new Set(diffFields(entry, t).map((f) => f.label))];

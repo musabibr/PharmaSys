@@ -55,6 +55,17 @@ it('says whose password was reset and whose account was unlocked', async () => {
   expect(entries()).toEqual(['RESET_PASSWORD', 'UNLOCK_ACCOUNT', 'PASSWORD_RESET', 'ACCOUNT_UNLOCKED'].map((action) => ({ action, user: ADMIN, record: id, values })));
 });
 
+it('shows a change to many products in the history of each', async () => {
+  const till = createTill(ctx);
+  const [a, b, c] = [await till.stock({ price: 1000 }), await till.stock({ price: 2000 }), await till.stock({ price: 3000 })].map((s) => s.product.id);
+  await ctx.services.batch.applyManualPriceUpdate([{ product_id: a, selling_price_parent: 1100 }, { product_id: b, selling_price_parent: 2200 }], ADMIN);
+  await ctx.services.batch.applyBulkPriceUpdate({ mode: 'increase_current', percent: 10, rounding: 1, exclude_product_ids: [a] }, ADMIN);
+  const bulk = async (id: number) => (await ctx.services.audit.getProductHistory(id)).map((e) => e.action).filter((action) => action.startsWith('BULK_M'));
+  expect(await bulk(a)).toEqual(['BULK_MANUAL_PRICE_UPDATE']);
+  expect(await bulk(b)).toEqual(['BULK_MARGIN_PRICE_UPDATE', 'BULK_MANUAL_PRICE_UPDATE']);
+  expect(await bulk(c)).toEqual(['BULK_MARGIN_PRICE_UPDATE']);
+});
+
 it('has an entry for logging in and out', async () => {
   const { user } = await ctx.services.auth.login('admin', 'admin123');
   ctx.services.auth.logout(user);

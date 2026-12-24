@@ -59,6 +59,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { ROLE_LABELS } from '@/lib/labels';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -73,31 +74,7 @@ function formatDate(dateStr: string): string {
   });
 }
 
-function roleBadgeVariant(role: UserRole): 'default' | 'secondary' | 'outline' {
-  switch (role) {
-    case 'admin':
-      return 'default';
-    case 'pharmacist':
-      return 'secondary';
-    case 'cashier':
-      return 'outline';
-    default:
-      return 'outline';
-  }
-}
-
-function roleLabel(role: UserRole, t: (key: string) => string): string {
-  switch (role) {
-    case 'admin':
-      return t('Admin');
-    case 'pharmacist':
-      return t('Pharmacist');
-    case 'cashier':
-      return t('Cashier');
-    default:
-      return role;
-  }
-}
+const ROLE_BADGES = { admin: 'default', pharmacist: 'secondary', cashier: 'outline' } as const;
 
 // ---------------------------------------------------------------------------
 // Form state types
@@ -656,8 +633,8 @@ export function UsersPage() {
 
                     {/* Role */}
                     <TableCell>
-                      <Badge variant={roleBadgeVariant(user.role)}>
-                        {roleLabel(user.role, t)}
+                      <Badge variant={ROLE_BADGES[user.role]}>
+                        {t(ROLE_LABELS[user.role])}
                       </Badge>
                     </TableCell>
 
@@ -841,9 +818,7 @@ export function UsersPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="admin">{t('Admin')}</SelectItem>
-                    <SelectItem value="pharmacist">{t('Pharmacist')}</SelectItem>
-                    <SelectItem value="cashier">{t('Cashier')}</SelectItem>
+                    {(Object.keys(ROLE_LABELS) as UserRole[]).map((role) => <SelectItem key={role} value={role}>{t(ROLE_LABELS[role])}</SelectItem>)}
                   </SelectContent>
                 </Select>
                 {isSelfEditing && (

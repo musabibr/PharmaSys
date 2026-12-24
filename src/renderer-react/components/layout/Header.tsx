@@ -35,6 +35,7 @@ import {
   Maximize2,
   ScanLine,
 } from 'lucide-react';
+import { ROLE_LABELS } from '@/lib/labels';
 
 // ─── Breadcrumb mapping ────────────────────────────────────────────────────
 const BREADCRUMB_MAP: Record<string, string> = {
@@ -99,7 +100,6 @@ export function Header({ onChangePassword }: HeaderProps) {
   // User display info
   const displayName = currentUser?.full_name || currentUser?.username || '';
   const userInitial = displayName.charAt(0).toUpperCase() || 'U';
-  const userRole = currentUser?.role || '';
 
   const availableTours = getAvailableTours();
 
@@ -266,9 +266,7 @@ export function Header({ onChangePassword }: HeaderProps) {
             <DropdownMenuLabel className="font-normal">
               <div className="flex flex-col gap-1">
                 <p className="text-sm font-medium leading-none">{displayName}</p>
-                <p className="text-xs leading-none text-muted-foreground capitalize">
-                  {t(userRole)}
-                </p>
+                {currentUser && <p className="text-xs leading-none text-muted-foreground">{t(ROLE_LABELS[currentUser.role])}</p>}
               </div>
             </DropdownMenuLabel>
 

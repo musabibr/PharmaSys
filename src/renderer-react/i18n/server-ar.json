@@ -325,5 +325,10 @@
   "Barcode": "الباركود",
   "Min stock level": "الحد الأدنى للمخزون",
   "Supplier name": "اسم المورد",
-  "Unit price": "سعر الوحدة"
+  "Unit price": "سعر الوحدة",
+  "Cash drops are only available when shifts are enabled.": "السحب النقدي متاح فقط عند تفعيل الورديات.",
+  "You can only view your own transactions.": "يمكنك عرض معاملاتك الخاصة فقط.",
+  "You can only return your own transactions.": "يمكنك إرجاع معاملاتك الخاصة فقط.",
+  "You can only view your own shifts.": "يمكنك عرض وردياتك الخاصة فقط.",
+  "You can only view your own shift reports.": "يمكنك عرض تقارير وردياتك الخاصة فقط."
 }

@@ -6,7 +6,8 @@ import { api, localMessage } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
 import type { Product, Batch, ProductMovements, AuditEntry } from '@/api/types';
 import { formatCurrency, formatCost, formatDate, formatQuantity, unitLabel, displayInvoiceId } from '@/lib/utils';
-import { actionLabel, actionBadgeVariant, summarizeFieldNames } from '@/lib/audit';
+import { actionLabel, actionBadgeVariant, summarizeFieldNames, onlyProduct } from '@/lib/audit';
+import { ADJUSTMENT_LABELS, BATCH_STATUS_LABELS } from '@/lib/labels';
 import { AuditDetailDialog } from '@/components/admin/AuditDetailDialog';
 import { useAnyPermission, usePermission, useIsAdmin } from '@/hooks/usePermission';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -169,7 +170,7 @@ export function ProductProfilePage() {
       api.reports.productMovements(id).then(setMovements)
         .catch(() => setMovements({ purchases: [], sales: [], adjustments: [] }))
         .finally(() => setLoadingMovements(false)),
-      isAdmin && api.audit.getProductHistory(id).then(setHistory)
+      isAdmin && api.audit.getProductHistory(id).then((entries) => setHistory(entries.map((e) => onlyProduct(e, id))))
         .catch(() => setHistory([]))
         .finally(() => setLoadingHistory(false)),
     ]);
@@ -392,7 +393,7 @@ export function ProductProfilePage() {
                     <TableCell className="text-end tabular-nums">{formatCurrency(packPrice(b))}</TableCell>
                     <TableCell>
                       <Badge variant={b.status === 'active' ? 'success' : b.status === 'quarantine' ? 'warning' : 'secondary'}>
-                        {t(b.status.charAt(0).toUpperCase() + b.status.slice(1))}
+                        {t(BATCH_STATUS_LABELS[b.status])}
                       </Badge>
                     </TableCell>
                     <TableCell className="text-end">
@@ -516,7 +517,7 @@ export function ProductProfilePage() {
                   return (
                     <TableRow key={i}>
                       <TableCell>{formatDate(a.created_at.slice(0, 10))}</TableCell>
-                      <TableCell>{a.reason?.trim() || t(a.type.charAt(0).toUpperCase() + a.type.slice(1))}</TableCell>
+                      <TableCell>{a.reason?.trim() || t(ADJUSTMENT_LABELS[a.type])}</TableCell>
                       <TableCell>{a.username ?? '—'}</TableCell>
                       <TableCell className={`text-end tabular-nums font-medium ${removed ? 'text-destructive' : 'text-emerald-600'}`}>
                         {removed ? '−' : '+'}{qtyBase(Math.abs(a.quantity_base))}

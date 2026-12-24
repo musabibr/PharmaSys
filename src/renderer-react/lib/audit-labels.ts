@@ -4,6 +4,7 @@
  */
 import type { AuthEvent, MutationAction } from '../../core/types/events';
 import { PERMISSION_REGISTRY } from '../../core/common/permissions';
+import { ADJUSTMENT_LABELS, BATCH_STATUS_LABELS, ROLE_LABELS } from './labels';
 
 /** Codes that only entries of earlier versions carry. */
 type EarlierAction = 'SALE_CREATED' | 'RETURN_CREATED' | 'SHIFT_OPENED' | 'SHIFT_CLOSED' | 'CHANGE_PASSWORD';
@@ -183,11 +184,9 @@ export const FIELD_LABELS: Record<string, string> = {
 
 /** Coded values. Anything else is shown as it was recorded. */
 export const VALUE_LABELS: Record<string, string> = {
+  ...ROLE_LABELS, ...BATCH_STATUS_LABELS, ...ADJUSTMENT_LABELS,
   ...Object.fromEntries(PERMISSION_REGISTRY.flatMap(g => g.permissions.map(p => [p.key, p.label]))),
-  admin: 'Admin', pharmacist: 'Pharmacist', cashier: 'Cashier',
   cash: 'Cash', bank_transfer: 'Bank Transfer', mixed: 'Mixed',
-  active: 'Active', quarantine: 'Quarantine', sold_out: 'Sold out',
-  damage: 'Damage', expiry: 'Expiry', correction: 'Correction',
   pending: 'Pending', in_progress: 'In Progress', completed: 'Completed', open: 'Open',
   draft: 'Draft', sent: 'Sent', closed: 'Closed', cancelled: 'Cancelled',
   paid: 'Paid', partial: 'Partial', unpaid: 'Unpaid',
