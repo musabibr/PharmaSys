@@ -189,6 +189,25 @@ export interface TransactionItem {
   product_is_active?: number;
 }
 
+/** Two sales that look like one that was saved twice. */
+export interface DoubledSale {
+  first: DoubledSaleRecord;
+  second: DoubledSaleRecord;
+  /** Between the two. */
+  seconds: number;
+  /** Hardly anything else explains it. The others can also be two customers with the same wish. */
+  likely: boolean;
+  username: string;
+  total_amount: number;
+  items: Array<{ product_name: string; quantity: number; unit: string }>;
+}
+
+export interface DoubledSaleRecord {
+  id: number;
+  transaction_number: string;
+  created_at: string;
+}
+
 // ─── Sales History ───
 
 export interface ProductSaleRecord {

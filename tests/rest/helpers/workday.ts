@@ -124,6 +124,13 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('transactions.getSalesByProduct', { product_ids: [product.id, other.id], start_date: from, end_date: today, page: 1, limit: 2 });
   await ask('transactions.getSalesByProduct', { batch_id: soon.id, user_id: 1, transaction_type: 'return' });
   await ask('transactions.getSalesByProduct');
+  for (let i = 0; i < 2; i++) await ask('transactions.create', sale());
+  const [doubled] = await ask('transactions.getDoubled');
+  const pair = [doubled.first.id, doubled.second.id];
+  await ask('transactions.setReal', [pair], true);
+  await ask('transactions.setReal', [pair], false);
+  await ask('transactions.cancelDoubled', [pair]);
+  await ask('transactions.cancelDoubled', [pair]);
   await ask('held.save', [{ product_id: product.id, quantity: 1 }], 'Mr. Ahmed');
   const held = await ask('held.getAll');
   await ask('held.delete', held[0].id);
@@ -301,7 +308,7 @@ function comparable(value: unknown): unknown {
   return JSON.parse((JSON.stringify(value) ?? 'null')
     .replace(/\d{4}-\d\d-\d\d[T ]\d\d[:-]\d\d[:-]\d\d([.-]\d+Z?)?/g, 'TIME')
     .replace(/\/tmp\/same-\w+/g, 'FOLDER')
-    .replace(/"size":\d+/g, '"size":"SIZE"'));
+    .replace(/"(size|seconds)":\d+/g, '"$1":"VARIES"'));
 }
 
 type Open = (services: ServiceContainer) => { api: PharmaSysApi; close: () => Promise<void> } | Promise<{ api: PharmaSysApi; close: () => Promise<void> }>;

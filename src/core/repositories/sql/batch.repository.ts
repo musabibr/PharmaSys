@@ -267,15 +267,24 @@ export class BatchRepository implements IBatchRepository {
 
   /**
    * The last stock count that has set the product's stock after this batch came
-   * in, or after this adjustment. The stock is right since then, whatever the
-   * record turns out to have been.
+   * in, after this adjustment, or after this sale. The stock is right since
+   * then, whatever the record turns out to have been.
    */
-  async getCountSince(productId: number, record: { batch: number } | { adjustment: number }): Promise<number | undefined> {
-    const [column, id] = 'batch' in record ? ['last_batch_id', record.batch] : ['last_adjustment_id', record.adjustment];
+  async getCountSince(productId: number, record: { batch: number } | { adjustment: number } | { sale: number }): Promise<number | undefined> {
+    const [column, id] = 'batch' in record ? ['last_batch_id', record.batch]
+      : 'sale' in record ? ['last_transaction_id', record.sale] : ['last_adjustment_id', record.adjustment];
     return (await this.base.getOne<{ id: number }>(
       `SELECT cycle_count_id AS id FROM cycle_count_items
        WHERE product_id = ? AND status = 'verified' AND ${column} >= ? ORDER BY counted_at DESC, id DESC LIMIT 1`, [productId, id]
     ))?.id;
+  }
+
+  /** Is there an entry for the product in a stock count that is still going on? */
+  async isBeingCounted(productId: number): Promise<boolean> {
+    return !!(await this.base.getOne(
+      `SELECT 1 FROM cycle_count_items i JOIN cycle_counts c ON c.id = i.cycle_count_id
+       WHERE i.product_id = ? AND i.status = 'counted' AND c.status = 'in_progress'`, [productId]
+    ));
   }
 
   /** The count no longer stands for the product's stock, because what it booked was taken back. */

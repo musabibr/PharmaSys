@@ -266,6 +266,14 @@ contextBridge.exposeInMainWorld('api', {
         // Sales history per product / batch
         getSalesByProduct: (filters) =>
             invoke('transactions:getSalesByProduct', filters ?? {}),
+
+        // Sales that look as if they had been saved twice; pairs are [first id, second id]
+        getDoubled: () =>
+            invoke('transactions:getDoubled'),
+        cancelDoubled: (pairs) =>
+            invoke('transactions:cancelDoubled', pairs),
+        setReal: (pairs, real) =>
+            invoke('transactions:setReal', { pairs, real }),
     },
 
     // ════════════════════════════════════════

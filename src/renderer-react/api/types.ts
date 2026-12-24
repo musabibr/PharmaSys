@@ -463,6 +463,22 @@ export interface ProductSaleFilters {
   limit?: number;
 }
 
+interface DoubledSaleRecord {
+  id: number;
+  transaction_number: string;
+  created_at: string;
+}
+
+export interface DoubledSale {
+  first: DoubledSaleRecord;
+  second: DoubledSaleRecord;
+  seconds: number;
+  likely: boolean;
+  username: string;
+  total_amount: number;
+  items: Array<{ product_name: string; quantity: number; unit: string }>;
+}
+
 export interface ProductSaleRecord {
   item_id: number;
   transaction_id: number;
@@ -1219,6 +1235,10 @@ export interface PharmaSysApi {
     getReturnedQty(originalTxnId: number): Promise<Record<string, number>>;
     createReturn(returnData: unknown): Promise<Transaction>;
     getSalesByProduct(filters?: ProductSaleFilters): Promise<PaginatedResult<ProductSaleRecord>>;
+    /** Sales that look as if they had been saved twice, admins only. Pairs are [first id, second id]. */
+    getDoubled(): Promise<DoubledSale[]>;
+    cancelDoubled(pairs: Array<[number, number]>): Promise<{ cancelled: number; left: string[] }>;
+    setReal(pairs: Array<[number, number]>, real: boolean): Promise<{ success: boolean }>;
   };
 
   expenses: {

@@ -29,6 +29,7 @@ import { CycleCountService }        from './cycle-count.service';
 import { PurchaseOrderService }     from './purchase-order.service';
 import { ProductPurchaseHistoryService } from './product-purchase-history.service';
 import { SavedRequestService }      from './saved-request.service';
+import { DoubledSaleService }       from './doubled-sale.service';
 
 export class ServiceContainer {
   private _auth?:        AuthService;
@@ -52,6 +53,7 @@ export class ServiceContainer {
   private _purchaseOrder?:     PurchaseOrderService;
   private _productPurchaseHistory?: ProductPurchaseHistoryService;
   private _savedRequest?:      SavedRequestService;
+  private _doubledSale?:       DoubledSaleService;
 
   constructor(
     private readonly repos: Repositories,
@@ -231,6 +233,10 @@ export class ServiceContainer {
       this.batch,
       this.bus
     ));
+  }
+
+  get doubledSale(): DoubledSaleService {
+    return (this._doubledSale ??= new DoubledSaleService(this.repos.doubledSale, this.transaction, this.repos.base));
   }
 
   get savedRequest(): SavedRequestService {

@@ -358,6 +358,10 @@ contextBridge.exposeInMainWorld('api', {
 
     getSalesByProduct: async (filters) =>
       get(`/api/v1/transactions/by-product${qs(filters)}`),
+
+    getDoubled:    async ()            => get('/api/v1/transactions/doubled'),
+    cancelDoubled: async (pairs)       => post('/api/v1/transactions/doubled/cancel', { pairs }),
+    setReal:       async (pairs, real) => post('/api/v1/transactions/doubled/real', { pairs, real }),
   },
 
   // ════════════════════════════════════════

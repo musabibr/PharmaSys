@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { api } from '@/api';
+import { api, localMessage } from '@/api';
 import type { Transaction, TransactionType, PaymentMethod } from '@/api/types';
 import { formatCurrency } from '@/lib/utils';
 import { soldQuantity } from '@/lib/receipt';
@@ -310,7 +310,7 @@ export function TransactionDetailSheet({
                       )}
                       {transaction.void_reason && (
                         <p className="mt-1 text-xs text-destructive/80">
-                          {t('Reason')}: {transaction.void_reason}
+                          {t('Reason')}: {localMessage(transaction.void_reason)}
                         </p>
                       )}
                     </div>

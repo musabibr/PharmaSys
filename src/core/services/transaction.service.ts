@@ -400,7 +400,10 @@ export class TransactionService {
     return await this.repo.getSalesByProduct(filters);
   }
 
-  async voidTransaction(id: number, reason: string, voidedBy: number, force?: boolean, voidedByRole?: string): Promise<Transaction> {
+  /** `neverHappened`: the sale was only a record, so no goods come back. Stock that was counted since stays as it is. */
+  async voidTransaction(
+    id: number, reason: string, voidedBy: number, force?: boolean, voidedByRole?: string, neverHappened = false,
+  ): Promise<Transaction> {
     Validate.id(id);
     Validate.id(voidedBy, 'User');
     const r = Validate.requiredString(reason, 'Void reason', 500);
@@ -503,6 +506,7 @@ export class TransactionService {
 
           const restoreQty = item.quantity_base - deductFromThis;
           if (restoreQty <= 0) continue; // Fully returned — nothing to restore
+          if (neverHappened && await this._isCounted(id, item, restoreQty, voidedBy)) continue;
           newQty    = batch.quantity_base + restoreQty;
           // Don't restore expired batches to active — quarantine instead
           if (isExpired(batch.expiry_date)) {
@@ -576,6 +580,24 @@ export class TransactionService {
   }
 
   // ─── Private Helpers ────────────────────────────────────────────────────────
+
+  /**
+   * Was this line's product counted after the sale? Then the count has put the
+   * stock right already, and an adjustment explains to the Stock Ledger why it
+   * doesn't go up with the void.
+   */
+  private async _isCounted(saleId: number, line: TransactionItem, units: number, userId: number): Promise<boolean> {
+    if (await this.batchRepo.isBeingCounted(line.product_id)) {
+      throw new BusinessRuleError(`"${line.product_name}" is being counted right now. Finish the stock count first.`);
+    }
+    const count = await this.batchRepo.getCountSince(line.product_id, { sale: saleId });
+    if (!count) return false;
+    await this.batchRepo.insertAdjustment({
+      product_id: line.product_id, batch_id: line.batch_id, quantity_base: units, type: 'correction', user_id: userId,
+      reason: 'Sale saved twice, stock stays as counted', cycle_count_id: count,
+    });
+    return true;
+  }
 
   /** One line of a sale with its numbers checked; an omitted price falls back to the batch's. */
   private _checkedItem(item: CreateTransactionItemInput): CreateTransactionItemInput {

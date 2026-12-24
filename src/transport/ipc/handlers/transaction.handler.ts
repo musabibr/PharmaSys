@@ -32,6 +32,19 @@ export function registerTransactionHandlers(router: IpcRouter, services: Service
     return await services.transaction.getSalesByProduct(filters);
   }, { permission: 'inventory.batches.view' });
 
+  router.handle('transactions:getDoubled', async () => {
+    return await services.doubledSale.getAll();
+  }, { adminOnly: true });
+
+  router.handle('transactions:cancelDoubled', async (user, pairs: Array<[number, number]>) => {
+    return await services.doubledSale.cancel(pairs, user!.id);
+  }, { adminOnly: true });
+
+  router.handle('transactions:setReal', async (user, payload: { pairs: Array<[number, number]>; real: boolean }) => {
+    await services.doubledSale.setReal(payload.pairs, payload.real, user!.id);
+    return { success: true };
+  }, { adminOnly: true });
+
   // Frontend uses this to get returned quantities map for a given original transaction
   router.handle('transactions:getReturnedQty', async (user, originalTxnId: number) => {
     return await own.getReturnedQuantities(services, user!, originalTxnId);

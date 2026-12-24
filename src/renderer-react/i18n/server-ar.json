@@ -352,5 +352,10 @@
   "Invoice line deleted, stock stays as counted": "حذف صنف من فاتورة، والمخزون يبقى كما جُرد",
   "Purchase item deleted — stock removed": "حذف صنف من فاتورة",
   "Purchase {{1}} deleted": "حذف الفاتورة {{1}}",
-  "Purchase {{1}} deleted, stock stays as counted": "حذف الفاتورة {{1}}، والمخزون يبقى كما جُرد"
+  "Purchase {{1}} deleted, stock stays as counted": "حذف الفاتورة {{1}}، والمخزون يبقى كما جُرد",
+  "These two sales are not on the list any more. Please open it again.": "لم تعد هاتان العمليتان في القائمة. افتحها مرة أخرى.",
+  "Pairs of sales are required": "يجب تحديد أزواج من عمليات البيع",
+  "\"{{1}}\" is being counted right now. Finish the stock count first.": "يجري جرد \"{{1}}\" الآن. أنهِ الجرد أولاً.",
+  "Sale saved twice, stock stays as counted": "عملية بيع حُفظت مرتين، والمخزون يبقى كما في الجرد",
+  "Saved twice, the same as {{1}}": "حُفظت مرتين، وهي نفسها {{1}}"
 }

@@ -258,6 +258,14 @@ export class MigrationRepository {
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         FOREIGN KEY (user_id) REFERENCES users(id)
       )`,
+      // Two records that may be the same: sales saved twice, products entered twice. user_id: who has decided.
+      `CREATE TABLE IF NOT EXISTS look_alikes (
+        kind TEXT NOT NULL,
+        first_id INTEGER NOT NULL,
+        second_id INTEGER NOT NULL,
+        user_id INTEGER,
+        PRIMARY KEY (kind, first_id, second_id)
+      )`,
       `CREATE TABLE IF NOT EXISTS saved_requests (
         number TEXT PRIMARY KEY,
         user_id INTEGER NOT NULL,

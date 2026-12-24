@@ -49,6 +49,7 @@ import { DataPagination } from '@/components/ui/data-pagination';
 import { TransactionDetailSheet } from './TransactionDetailSheet';
 import { ReturnDialog } from './ReturnDialog';
 import { VoidDialog } from './VoidDialog';
+import { DoubledSales } from './DoubledSales';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -515,6 +516,8 @@ export function TransactionsPage() {
           </div>
         </CardContent>
       </Card>
+
+      {isAdmin && <DoubledSales onChange={fetchTransactions} />}
 
       {/* ---- Summary Cards ---- */}
       {canViewTotals && (
