@@ -939,6 +939,11 @@ table.sticky-col td:first-child::after {
   }
 }
 
+/* ── Messages ────────────────────────────────────────────────────────── */
+/* An open dialog switches off clicks on everything behind it. A message   */
+/* is in front of it, with an "Undo" that must work.                       */
+[data-sonner-toaster] { pointer-events: auto; }
+
 /* ── Dialog max-height safety in compact ──────────────────────────────── */
 /* !important needed to override Tailwind's max-h-[90vh]/max-h-[85vh].    */
 /* Popovers (data-side) have the same role, but set their own height.     */
