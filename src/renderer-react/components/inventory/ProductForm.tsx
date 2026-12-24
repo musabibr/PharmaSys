@@ -1,3 +1,4 @@
+import { changesOf } from '../../../core/common/edits';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -220,10 +221,8 @@ export function ProductForm({ open, onOpenChange, product, onSaved, onUse }: Pro
       let savedProduct: Product;
 
       if (isEdit && product) {
-        savedProduct = await api.products.update(product.id, {
-          ...productPayload,
-          ...(rescaleStock ? { rescaleStock } : {}),
-        });
+        const changes = changesOf(product, productPayload);
+        savedProduct = changes ? await api.products.update(product.id, { ...changes, ...(rescaleStock ? { rescaleStock } : {}) }) : product;
         toast.success(t('Product updated'));
       } else {
         savedProduct = await api.products.create(productPayload);

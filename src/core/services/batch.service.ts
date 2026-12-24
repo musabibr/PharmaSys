@@ -1,3 +1,4 @@
+import { checkUnchanged, type Edited } from '../common/edits';
 import type { BatchRepository }   from '../repositories/sql/batch.repository';
 import type { ProductRepository } from '../repositories/sql/product.repository';
 import type { SettingsRepository } from '../repositories/sql/settings.repository';
@@ -302,10 +303,11 @@ export class BatchService {
     return usualPrices({ pack: product?.selling_price, unit: product?.selling_price_child }, cost, markup);
   }
 
-  async update(id: number, data: Partial<UpdateBatchInput>, userId: number): Promise<Undoable<Batch>> {
+  async update(id: number, { before, ...data }: Partial<UpdateBatchInput> & Edited, userId: number): Promise<Undoable<Batch>> {
     Validate.id(id);
     return await this.repo.inTransaction(async () => {
       const existing = await this.getById(id);
+      checkUnchanged(existing, before, data);
       const { result, undo_id } = await this.undoing.record([existing.product_id], userId, () => this._update(existing, data, userId));
       return { ...result, undo_id };
     });

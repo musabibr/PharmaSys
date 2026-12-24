@@ -1,3 +1,4 @@
+import { changesOf } from '../../../core/common/edits';
 import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -255,7 +256,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
       // Save metadata first: the backend validates payment schedules against the
       // STORED purchase total, so an edited total must be persisted before the
       // schedule update or the schedule would be rejected against the old total.
-      await api.purchases.update(purchase.id, {
+      const changes = changesOf(purchase, {
         supplier_id: supplierId === 'none' ? null : parseInt(supplierId, 10),
         invoice_reference: invoiceRef.trim() || null,
         purchase_date: purchaseDate,
@@ -263,6 +264,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
         alert_days_before: alertDays,
         total_amount: totalAmount,
       });
+      if (changes) await api.purchases.update(purchase.id, changes);
 
       if (hasScheduleChanges) {
         if (hasStructuralChanges || totalAmount !== purchase.total_amount) {

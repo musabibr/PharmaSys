@@ -1,3 +1,4 @@
+import { changesOf } from '../../../core/common/edits';
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -59,12 +60,13 @@ function SupplierFormDialog({ open, onClose, supplier, onSaved }: SupplierFormDi
     setSaving(true);
     try {
       if (supplier) {
-        await api.suppliers.update(supplier.id, {
+        const changes = changesOf(supplier, {
           name: trimmedName,
           phone: phone.trim() || null,
           address: address.trim() || null,
           notes: notes.trim() || null,
-        } as Partial<Supplier>);
+        });
+        if (changes) await api.suppliers.update(supplier.id, changes as Partial<Supplier>);
         toast.success(t('Supplier updated successfully'));
       } else {
         await api.suppliers.create({

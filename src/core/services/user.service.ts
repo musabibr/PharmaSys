@@ -1,10 +1,11 @@
+import { checkUnchanged, type Edited } from '../common/edits';
 import type { UserRepository } from '../repositories/sql/user.repository';
 import type { EventBus }       from '../events/event-bus';
 import type { UserPublic, CreateUserInput, UpdateUserInput } from '../types/models';
 import { Validate }            from '../common/validation';
 import { hashPassword }        from '../common/passwords';
 import { BusinessRuleError, NotFoundError, ValidationError } from '../types/errors';
-import { ALL_PERMISSION_KEYS, deriveLegacyPermissions } from '../common/permissions';
+import { ALL_PERMISSION_KEYS, deriveLegacyPermissions, resolvePermissions } from '../common/permissions';
 import type { PermissionKey } from '../common/permissions';
 import { diffValues } from '../common/audit-diff';
 import { translateSqlError } from '../common/sql-errors';
@@ -64,10 +65,12 @@ export class UserService {
     return await this.getById(result.lastInsertRowid);
   }
 
-  async update(id: number, data: UpdateUserInput & { password?: string }, updatedBy: number): Promise<UserPublic> {
+  async update(id: number, { before, ...data }: UpdateUserInput & Edited & { password?: string }, updatedBy: number): Promise<UserPublic> {
     Validate.id(id);
     const existing = await this.repo.getById(id);
     if (!existing) throw new NotFoundError('User', id);
+
+    if (before) checkUnchanged({ ...existing, permissions: [...resolvePermissions(existing)] }, before, data);
 
     // Only what is given changes; the Users screen sends just is_active to
     // switch someone off or on.

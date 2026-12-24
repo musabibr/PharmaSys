@@ -1,3 +1,4 @@
+import { checkUnchanged, type Edited } from '../common/edits';
 import type { ProductRepository }  from '../repositories/sql/product.repository';
 import type { CategoryRepository } from '../repositories/sql/category.repository';
 import type { BatchRepository }    from '../repositories/sql/batch.repository';
@@ -96,7 +97,7 @@ export class ProductService {
     return await this.getById(newId);
   }
 
-  async update(id: number, data: UpdateProductInput, userId: number): Promise<Product> {
+  async update(id: number, { before, ...data }: UpdateProductInput & Edited, userId: number): Promise<Product> {
     Validate.id(id);
     const existing = await this.repo.getById(id);
     if (!existing) throw new NotFoundError('Product', id);
@@ -104,6 +105,7 @@ export class ProductService {
       throw new BusinessRuleError(`"${existing.name}" was merged into "${(await this.getById(existing.merged_into)).name}". Change that one.`);
     }
     data = withKeptUnits(data, existing);
+    checkUnchanged(existing, before, data);
 
     // Only validate category if it's being changed to a new value
     if (data.category_id !== undefined && data.category_id !== null && data.category_id !== existing.category_id) {

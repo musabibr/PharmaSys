@@ -78,7 +78,7 @@ export function ProductBatches({ product, batches, search, showCosts, onShowCost
 
   async function putOnSale(batch: Batch) {
     try {
-      const { undo_id } = await api.batches.update(batch.id, { version: batch.version, status: 'active' });
+      const { undo_id } = await api.batches.update(batch.id, { status: 'active', before: { status: batch.status } });
       onSaved(t('The batch is on sale again'), undo_id);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : String(err));

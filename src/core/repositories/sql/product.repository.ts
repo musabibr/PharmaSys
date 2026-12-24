@@ -191,13 +191,17 @@ export class ProductRepository implements IProductRepository {
   }
 
   async update(id: number, data: UpdateProductInput): Promise<void> {
+    // These can be emptied: null clears them, only undefined leaves them alone.
+    type Clearable = 'generic_name' | 'usage_instructions' | 'barcode';
+    const given = (column: Clearable) => (data[column] !== undefined ? '?' : column);
+    const value = (column: Clearable) => (data[column] !== undefined ? [data[column] || null] : []);
     await this.base.runImmediate(
       `UPDATE products SET
          name = COALESCE(?, name),
-         generic_name = COALESCE(?, generic_name),
-         usage_instructions = COALESCE(?, usage_instructions),
+         generic_name = ${given('generic_name')},
+         usage_instructions = ${given('usage_instructions')},
          category_id = ${'category_id' in data ? '?' : 'category_id'},
-         barcode = COALESCE(?, barcode),
+         barcode = ${given('barcode')},
          parent_unit = COALESCE(?, parent_unit),
          child_unit = COALESCE(?, child_unit),
          conversion_factor = COALESCE(?, conversion_factor),
@@ -208,10 +212,10 @@ export class ProductRepository implements IProductRepository {
        WHERE id = ?`,
       [
         data.name ?? null,
-        data.generic_name ?? null,
-        data.usage_instructions ?? null,
+        ...value('generic_name'),
+        ...value('usage_instructions'),
         ...('category_id' in data ? [data.category_id ?? null] : []),
-        data.barcode ?? null,
+        ...value('barcode'),
         data.parent_unit ?? null,
         data.child_unit ?? null,
         data.conversion_factor ?? null,

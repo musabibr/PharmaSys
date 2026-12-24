@@ -1,3 +1,4 @@
+import { changesOf } from '../../../../core/common/edits';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Info, Loader2 } from 'lucide-react';
@@ -42,8 +43,9 @@ export function BatchEditor(props: BatchEditorProps) {
   return batches ? <Editor {...props} siblings={batches} /> : <Loader2 className="mx-auto my-8 h-6 w-6 animate-spin text-muted-foreground" />;
 }
 
-function Editor({ product, batch, foundQuantity, siblings, onClose, onSaved }: BatchEditorProps & { siblings: Batch[] }) {
+function Editor({ product, batch: opened, foundQuantity, siblings, onClose, onSaved }: BatchEditorProps & { siblings: Batch[] }) {
   const { t } = useTranslation();
+  const [batch] = useState(opened); // a sale at another till must not look like a change made here
   const markup = useNumberSetting('default_markup_percent');
   const canViewCosts = usePermission('inventory.view_costs');
   const packSize = product.conversion_factor > 1 ? product.conversion_factor : 1;
@@ -112,7 +114,7 @@ function Editor({ product, batch, foundQuantity, siblings, onClose, onSaved }: B
           ...(typed !== before && { ...selling, ...(withCost && { cost_per_parent, cost_per_child }), only_this_batch: true }),
         };
         if (Object.keys(change).length === 0) { onClose(); return; }
-        const saved = await api.batches.update(batch.id, { version: batch.version, ...change });
+        const saved = await api.batches.update(batch.id, { ...change, before: changesOf(batch, change)?.before });
         onSaved(t('Batch changed. The old values stay in the log.'), saved.undo_id);
       } else {
         const saved = await api.batches.create({

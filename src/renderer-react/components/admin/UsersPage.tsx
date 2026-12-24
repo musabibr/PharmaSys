@@ -1,3 +1,4 @@
+import { changesOf } from '../../../core/common/edits';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -422,7 +423,11 @@ export function UsersPage() {
           updateData.role = form.role;
         }
 
-        const updatedUser = await api.users.update(editingUser!.id, updateData as Partial<User>);
+        const opened = { ...editingUser!, permissions: [...resolvePermissions(editingUser!)] };
+        const changes = changesOf(opened, updateData);
+        // Another role comes with the permissions that are ticked, also if they were not touched.
+        if (changes?.role) changes.permissions = permissionsArray;
+        const updatedUser = changes ? await api.users.update(opened.id, changes as Partial<User>) : editingUser;
         // If we just edited the current user, refresh the auth store so
         // permission changes take effect immediately in the frontend
         if (isSelf && updatedUser) {
