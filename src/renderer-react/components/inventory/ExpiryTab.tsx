@@ -34,8 +34,10 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePermission } from '@/hooks/usePermission';
-import { printHtml } from '@/lib/print';
+import { html, printHtml } from '@/lib/print';
 import { DataPagination } from '@/components/ui/data-pagination';
+import { stockCost } from '../../../core/common/batch-prices';
+import { daysBetweenISO, todayLocalISO } from '../../../core/common/dates';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -47,15 +49,12 @@ type UrgencyBucket = 'expired' | '1-30' | '31-60' | '61-90';
 
 /** Calculate days until expiry (negative = expired). */
 function daysUntilExpiry(expiryDate: string): number {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const expiry = new Date(expiryDate + 'T00:00:00');
-  return Math.floor((expiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  return daysBetweenISO(todayLocalISO(), expiryDate);
 }
 
 /** Classify a batch into an urgency bucket (or null if > 90 days). */
 function getUrgencyBucket(daysLeft: number): UrgencyBucket | null {
-  if (daysLeft <= 0) return 'expired';
+  if (daysLeft < 0) return 'expired';
   if (daysLeft <= 30) return '1-30';
   if (daysLeft <= 60) return '31-60';
   if (daysLeft <= 90) return '61-90';
@@ -265,11 +264,7 @@ export function ExpiryTab() {
           badgeClass = 'badge badge-green';
         }
 
-        const cf = batch.conversion_factor ?? 1;
-        const costPerBase = cf > 1
-          ? (batch.cost_per_child_override || batch.cost_per_child || Math.floor(batch.cost_per_parent / cf))
-          : batch.cost_per_parent;
-        const costValue = batch.quantity_base * costPerBase;
+        const costValue = stockCost(batch, batch.conversion_factor ?? 1);
 
         const stock = formatQuantity(
           batch.quantity_base,
@@ -278,24 +273,19 @@ export function ExpiryTab() {
           batch.conversion_factor ?? 1
         );
 
-        return `<tr>
+        return html`<tr>
           <td>${batch.product_name ?? '#' + batch.product_id}</td>
           <td>${batch.batch_number ?? '\u2014'}</td>
           <td class="num">${formatExpiry(batch.expiry_date)}</td>
           <td><span class="${badgeClass}">${statusLabel}</span></td>
           <td class="num">${stock}</td>
-          ${canViewCosts ? `<td class="num">${formatCurrency(costValue)}</td>` : ''}
+          ${canViewCosts ? html`<td class="num">${formatCurrency(costValue)}</td>` : ''}
         </tr>`;
-      })
-      .join('');
+      });
 
-    const totalCostValue = filteredBatches.reduce((sum, batch) => {
-      const costPerChild =
-        batch.cost_per_child_override || batch.cost_per_child || 0;
-      return sum + batch.quantity_base * costPerChild;
-    }, 0);
+    const totalCostValue = filteredBatches.reduce((sum, batch) => sum + stockCost(batch, batch.conversion_factor ?? 1), 0);
 
-    const html = `
+    const printout = html`
       <div class="header">
         <div>
           <h2>${t('Expiry Report')}</h2>
@@ -307,7 +297,7 @@ export function ExpiryTab() {
       </div>
       <div class="summary">
         <p><strong>${t('Expired')}:</strong> ${bucketCounts.expired} | <strong>${t('1-30 Days')}:</strong> ${bucketCounts['1-30']} | <strong>${t('31-60 Days')}:</strong> ${bucketCounts['31-60']} | <strong>${t('61-90 Days')}:</strong> ${bucketCounts['61-90']}</p>
-        ${canViewCosts ? `<p><strong>${t('Total Cost Value')}:</strong> ${formatCurrency(totalCostValue)}</p>` : ''}
+        ${canViewCosts ? html`<p><strong>${t('Total Cost Value')}:</strong> ${formatCurrency(totalCostValue)}</p>` : ''}
       </div>
       <table>
         <thead>
@@ -317,14 +307,14 @@ export function ExpiryTab() {
             <th>${t('Expiry Date')}</th>
             <th>${t('Status')}</th>
             <th>${t('Stock')}</th>
-            ${canViewCosts ? `<th>${t('Cost Value')}</th>` : ''}
+            ${canViewCosts ? html`<th>${t('Cost Value')}</th>` : ''}
           </tr>
         </thead>
         <tbody>${rows}</tbody>
       </table>
     `;
 
-    printHtml(html);
+    printHtml(printout);
   }
 
   // ── Loading state ──────────────────────────────────────────────────────
@@ -512,12 +502,7 @@ export function ExpiryTab() {
                   statusLabel = t('OK') + ` (${days}d)`;
                 }
 
-                // Cost value = quantity_base * cost per base unit
-                const cf = batch.conversion_factor ?? 1;
-                const costPerBase = cf > 1
-                  ? (batch.cost_per_child_override || batch.cost_per_child || Math.floor(batch.cost_per_parent / cf))
-                  : batch.cost_per_parent;
-                const costValue = batch.quantity_base * costPerBase;
+                const costValue = stockCost(batch, batch.conversion_factor ?? 1);
 
                 return (
                   <TableRow key={batch.id}>

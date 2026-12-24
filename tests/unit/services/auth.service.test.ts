@@ -1,8 +1,9 @@
-import { AuthService, LoginResult } from '@core/services/auth.service';
+import { AuthService } from '@core/services/auth.service';
 import { ValidationError, NotFoundError, AuthenticationError } from '@core/types/errors';
 import {
   createMockAuthRepo,
   createMockUserRepo,
+  createMockSettingsRepo,
   createMockBus,
   adminUser,
   lockedUser,
@@ -12,7 +13,6 @@ import {
   newPass123Hash,
 } from '../../helpers/mocks';
 import type { EventBus } from '@core/events/event-bus';
-import type { User } from '@core/types/models';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -23,8 +23,9 @@ function makeService() {
   const authRepo = createMockAuthRepo();
   const userRepo = createMockUserRepo();
   const bus = createMockBus();
-  const service = new AuthService(authRepo as any, userRepo as any, bus);
-  return { service, authRepo, userRepo, bus };
+  const settings = createMockSettingsRepo();
+  const service = new AuthService(authRepo as any, userRepo as any, bus, settings as any);
+  return { service, authRepo, userRepo, bus, settings };
 }
 
 // ─── Tests ───────────────────────────────────────────────────────────────────
@@ -395,8 +396,8 @@ describe('AuthService', () => {
       expect(bus.emit).toHaveBeenCalledWith('auth:event', {
         action: 'password_reset',
         userId: 99,
-        username: '',
-        extra: { targetUserId: 1 },
+        username: 'admin',
+        targetUserId: 1,
       });
     });
 
@@ -445,11 +446,9 @@ describe('AuthService', () => {
   describe('getSecurityQuestion', () => {
     let service: AuthService;
     let authRepo: MockAuthRepo;
-    let userRepo: MockUserRepo;
-    let bus: EventBus;
 
     beforeEach(() => {
-      ({ service, authRepo, userRepo, bus } = makeService());
+      ({ service, authRepo } = makeService());
     });
 
     it('returns question when user has one set', async () => {
@@ -496,11 +495,10 @@ describe('AuthService', () => {
   describe('resetPasswordWithSecurityAnswer', () => {
     let service: AuthService;
     let authRepo: MockAuthRepo;
-    let userRepo: MockUserRepo;
     let bus: EventBus;
 
     beforeEach(() => {
-      ({ service, authRepo, userRepo, bus } = makeService());
+      ({ service, authRepo, bus } = makeService());
     });
 
     it('resets password on correct answer', async () => {
@@ -775,7 +773,7 @@ describe('AuthService', () => {
       expect(bus.emit).toHaveBeenCalledWith('auth:event', {
         action: 'security_question_set',
         userId: 1,
-        username: '',
+        username: 'admin',
       });
     });
 
@@ -854,8 +852,8 @@ describe('AuthService', () => {
       expect(bus.emit).toHaveBeenCalledWith('auth:event', {
         action: 'account_unlocked',
         userId: 1,
-        username: '',
-        extra: { targetUserId: 2 },
+        username: 'admin',
+        targetUserId: 2,
       });
     });
 
@@ -886,7 +884,7 @@ describe('AuthService', () => {
         expect.objectContaining({
           action: 'account_unlocked',
           userId: 42,
-          extra: { targetUserId: 5 },
+          targetUserId: 5,
         }),
       );
     });
@@ -898,11 +896,9 @@ describe('AuthService', () => {
   describe('isFirstLaunch', () => {
     let service: AuthService;
     let authRepo: MockAuthRepo;
-    let userRepo: MockUserRepo;
-    let bus: EventBus;
 
     beforeEach(() => {
-      ({ service, authRepo, userRepo, bus } = makeService());
+      ({ service, authRepo } = makeService());
     });
 
     it('returns true when admin has default password (admin123)', async () => {

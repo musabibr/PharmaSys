@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import * as XLSX from 'xlsx';
 import { Search, Download, PlusCircle, ExternalLink, AlertTriangle, Bookmark } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, Tooltip as ChartTooltip, ResponsiveContainer, CartesianGrid,
@@ -12,6 +11,7 @@ import { loadProducts } from '@/stores/products.store';
 import { useDebounce } from '@/hooks/useDebounce';
 import { usePermission } from '@/hooks/usePermission';
 import { formatCurrency, formatCost, formatDate, formatQuantity, cn } from '@/lib/utils';
+import { saveSheet } from '@/lib/spreadsheet';
 import { Input } from '@/components/ui/input';
 import { DateField } from '@/components/ui/date-field';
 import { Button } from '@/components/ui/button';
@@ -155,10 +155,10 @@ export function ProductPurchasesTab({ initialProductId, onOpenInvoice, onReorder
     setResultsOpen(false);
   };
 
-  const exportExcel = () => {
+  const exportExcel = async () => {
     if (!history) return;
     const p = history.product;
-    const header = [
+    const headings = [
       t('Date'), t('Invoice'), t('Supplier'), t('Qty'), t('Bonus'), t('Cost / pack'), t('Disc %'),
       t('Effective cost / pack'), t('Change %'), t('Price set'), t('Line total'), t('Batch #'),
       t('Expiry Date'), t('Shelf life (days)'), t('Remaining'), t('Payment'), t('Entered by'),
@@ -169,11 +169,10 @@ export function ProductPurchasesTab({ initialProductId, onOpenInvoice, onReorder
       l.line_total, l.batch_number ?? '', l.expiry_date ?? '', l.shelf_life_days ?? '',
       l.batch_remaining_base ?? '', t(l.payment_status), l.entered_by ?? '',
     ]);
-    const ws = XLSX.utils.aoa_to_sheet([[p.name], [], header, ...rows]);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Purchases');
     const safeName = p.name.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 60).trim() || 'product';
-    XLSX.writeFile(wb, `PharmaSys-Purchases-${safeName}.xlsx`);
+    await saveSheet({
+      file: `PharmaSys-Purchases-${safeName}.xlsx`, sheet: 'Purchases', above: [[p.name], []], headings, rows,
+    });
   };
 
   const reorderFromLast = () => {

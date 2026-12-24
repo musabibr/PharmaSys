@@ -1,17 +1,14 @@
 import { CategoryService } from '@core/services/category.service';
 import { ValidationError, NotFoundError } from '@core/types/errors';
-import {
-  createMockCategoryRepo, createMockAuditRepo, createMockBus, runResult,
-} from '../../helpers/mocks';
+import { createMockCategoryRepo, createMockBus, runResult } from '../../helpers/mocks';
 
 const sampleCategory = { id: 1, name: 'Painkillers', created_at: '2026-01-01' };
 
 function createService() {
   const categoryRepo = createMockCategoryRepo();
-  const auditRepo    = createMockAuditRepo();
   const bus          = createMockBus();
-  const svc          = new CategoryService(categoryRepo as any, auditRepo as any, bus);
-  return { svc, categoryRepo, auditRepo, bus };
+  const svc          = new CategoryService(categoryRepo as any, bus);
+  return { svc, categoryRepo, bus };
 }
 
 describe('CategoryService', () => {

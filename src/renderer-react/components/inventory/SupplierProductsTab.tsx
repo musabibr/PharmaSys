@@ -10,7 +10,6 @@ import type {
   ProductSupplierRecord,
 } from '@/api/types';
 import { Card, CardContent } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -21,8 +20,8 @@ import {
 } from '@/components/ui/table';
 import { DataPagination } from '@/components/ui/data-pagination';
 import { usePermission } from '@/hooks/usePermission';
-import { formatCurrency, formatDate } from '@/lib/utils';
-import { printHtml } from '@/lib/print';
+import { formatCurrency, formatDate, unitLabel } from '@/lib/utils';
+import { html, printHtml } from '@/lib/print';
 
 const PAGE_SIZE = 20;
 
@@ -30,6 +29,7 @@ export function SupplierProductsTab() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const canCreatePurchase = usePermission('purchases.manage');
+  const canViewCosts = usePermission('inventory.view_costs');
 
   const [products, setProducts] = useState<Product[]>([]);
   const [productId, setProductId] = useState<number | null>(null);
@@ -105,31 +105,30 @@ export function SupplierProductsTab() {
       toast.error(t('Choose a product to see its suppliers'));
       return;
     }
-    const tableRows = rows.map(r => `
+    const tableRows = rows.map(r => html`
       <tr>
-        <td>${escapeHtml(r.supplier_name)}</td>
-        <td>${escapeHtml(r.supplier_phone ?? '')}</td>
-        <td>${formatCurrency(r.last_cost)}</td>
-        <td>${formatCurrency(r.avg_cost)}</td>
+        <td>${r.supplier_name}</td>
+        <td>${r.supplier_phone ?? ''}</td>
+        ${canViewCosts ? html`<td>${formatCurrency(r.last_cost)}</td><td>${formatCurrency(r.avg_cost)}</td>` : ''}
         <td>${formatDate(r.first_purchase_date)}</td>
         <td>${formatDate(r.last_purchase_date)}</td>
         <td>${r.total_qty_bought}</td>
-        <td>${formatCurrency(r.total_spent)}</td>
+        ${canViewCosts ? html`<td>${formatCurrency(r.total_spent)}</td>` : ''}
         <td>${r.purchase_count}</td>
-      </tr>`).join('');
-    const html = `
-      <h2>${t('Suppliers for: {{name}}', { name: escapeHtml(selectedProduct.name) })}</h2>
+      </tr>`);
+    const printout = html`
+      <h2>${t('Suppliers for: {{name}}', { name: selectedProduct.name })}</h2>
       <table>
         <thead><tr>
           <th>${t('Supplier Name')}</th><th>${t('Phone')}</th>
-          <th>${t('Last cost')}</th><th>${t('Avg cost')}</th>
+          ${canViewCosts ? html`<th>${t('Last cost')}</th><th>${t('Avg cost')}</th>` : ''}
           <th>${t('First Purchased')}</th><th>${t('Last Purchased')}</th>
-          <th>${t('Total qty')}</th><th>${t('Total spent')}</th>
+          <th>${t('Total qty')}</th>${canViewCosts ? html`<th>${t('Total spent')}</th>` : ''}
           <th>${t('Purchase count')}</th>
         </tr></thead>
         <tbody>${tableRows}</tbody>
       </table>`;
-    printHtml(html);
+    printHtml(printout);
   };
 
   // ── Render ─────────────────────────────────────────────────────────────────
@@ -180,8 +179,8 @@ export function SupplierProductsTab() {
                 <Badge variant="outline" className="tabular-nums">{selectedProduct.barcode}</Badge>
               )}
               <Badge variant="secondary">
-                {selectedProduct.parent_unit}
-                {selectedProduct.child_unit && ` / ${selectedProduct.child_unit}`}
+                {unitLabel(selectedProduct.parent_unit)}
+                {selectedProduct.child_unit && ` / ${unitLabel(selectedProduct.child_unit)}`}
               </Badge>
             </div>
           </CardContent>
@@ -219,11 +218,11 @@ export function SupplierProductsTab() {
                   <TableRow>
                     <TableHead>{t('Supplier Name')}</TableHead>
                     <TableHead>{t('Phone')}</TableHead>
-                    <TableHead>{t('Last cost')}</TableHead>
-                    <TableHead>{t('Avg cost')}</TableHead>
+                    {canViewCosts && <TableHead>{t('Last cost')}</TableHead>}
+                    {canViewCosts && <TableHead>{t('Avg cost')}</TableHead>}
                     <TableHead>{t('Last Purchased')}</TableHead>
                     <TableHead>{t('Total qty')}</TableHead>
-                    <TableHead>{t('Total spent')}</TableHead>
+                    {canViewCosts && <TableHead>{t('Total spent')}</TableHead>}
                     <TableHead>{t('Purchase count')}</TableHead>
                     <TableHead></TableHead>
                   </TableRow>
@@ -246,20 +245,22 @@ export function SupplierProductsTab() {
                             <span className="text-xs text-muted-foreground">—</span>
                           )}
                         </TableCell>
-                        <TableCell className="tabular-nums">
-                          <div className="flex items-center gap-1">
-                            {formatCurrency(r.last_cost)}
-                            {trend === 'up'   && <TrendingUp   className="h-3.5 w-3.5 text-destructive" />}
-                            {trend === 'down' && <TrendingDown className="h-3.5 w-3.5 text-success" />}
-                          </div>
-                          {r.previous_cost != null && r.previous_cost !== r.last_cost && (
-                            <div className="text-xs text-muted-foreground line-through">{formatCurrency(r.previous_cost)}</div>
-                          )}
-                        </TableCell>
-                        <TableCell className="tabular-nums">{formatCurrency(r.avg_cost)}</TableCell>
+                        {canViewCosts && (
+                          <TableCell className="tabular-nums">
+                            <div className="flex items-center gap-1">
+                              {formatCurrency(r.last_cost)}
+                              {trend === 'up'   && <TrendingUp   className="h-3.5 w-3.5 text-destructive" />}
+                              {trend === 'down' && <TrendingDown className="h-3.5 w-3.5 text-success" />}
+                            </div>
+                            {r.previous_cost != null && r.previous_cost !== r.last_cost && (
+                              <div className="text-xs text-muted-foreground line-through">{formatCurrency(r.previous_cost)}</div>
+                            )}
+                          </TableCell>
+                        )}
+                        {canViewCosts && <TableCell className="tabular-nums">{formatCurrency(r.avg_cost)}</TableCell>}
                         <TableCell>{formatDate(r.last_purchase_date)}</TableCell>
                         <TableCell className="tabular-nums">{r.total_qty_bought}</TableCell>
-                        <TableCell className="tabular-nums">{formatCurrency(r.total_spent)}</TableCell>
+                        {canViewCosts && <TableCell className="tabular-nums">{formatCurrency(r.total_spent)}</TableCell>}
                         <TableCell className="tabular-nums">{r.purchase_count}</TableCell>
                         <TableCell>
                           <Button
@@ -303,13 +304,4 @@ function priceTrend(r: ProductSupplierRecord): 'up' | 'down' | 'flat' {
   if (r.last_cost > r.previous_cost) return 'up';
   if (r.last_cost < r.previous_cost) return 'down';
   return 'flat';
-}
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
 }

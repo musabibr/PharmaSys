@@ -7,7 +7,7 @@ export function registerSettingsHandlers(router: IpcRouter, services: ServiceCon
   });
 
   router.handle('settings:get', async (_user, key: string) => {
-    return { key, value: await services.settings.get(key) };
+    return await services.settings.get(key);
   });
 
   router.handle('settings:set', async (user, payload: { key: string; value: string }) => {

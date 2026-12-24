@@ -1,5 +1,8 @@
 import { type ClassValue, clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import i18n from '@/i18n';
+import { Money } from '../../core/common/money';
+import { keptUnit, unitKey } from '../../core/common/purchase-match';
 
 /** Merge Tailwind class names (Shadcn/ui convention) */
 export function cn(...inputs: ClassValue[]) {
@@ -20,8 +23,7 @@ export function formatCurrency(amount: number | null | undefined, symbol = 'SDG'
  */
 export function parseCost(value: string | number | null | undefined): number {
   const n = parseFloat(String(value ?? ''));
-  if (!Number.isFinite(n)) return 0;
-  return Math.round(n * 1000) / 1000;
+  return Number.isFinite(n) ? Money.roundCost(n) : 0;
 }
 
 /**
@@ -29,47 +31,12 @@ export function parseCost(value: string | number | null | undefined): number {
  * Trailing zeros are trimmed (12.5 → "12.5 SDG", 12 → "12 SDG").
  */
 export function formatCost(amount: number | null | undefined, symbol = 'SDG'): string {
-  const n = Math.round((Number(amount) || 0) * 1000) / 1000;
-  const value = n.toLocaleString(undefined, { maximumFractionDigits: 3 });
+  const value = Money.roundCost(amount ?? 0).toLocaleString(undefined, { maximumFractionDigits: 3 });
   return `${value} ${symbol}`;
 }
 
-// ── Expiry (entered/shown as MM/YY, stored as end-of-month ISO) ──────────────
-/** Far-future sentinel meaning "never expires". Mirrors core/common/expiry.ts. */
-export const NO_EXPIRY_SENTINEL = '2099-12-31';
-
-/** True when an expiry ISO date means "no expiry" (blank or far future). */
-export function isNoExpiry(iso: string | null | undefined): boolean {
-  if (!iso) return true;
-  return iso >= '2099-01-01';
-}
-
-/** Format a stored ISO expiry as MM/YY for display ('' when no expiry). */
-export function formatExpiryMMYY(iso: string | null | undefined): string {
-  if (isNoExpiry(iso)) return '';
-  const m = String(iso).match(/^(\d{4})-(\d{2})/);
-  if (!m) return String(iso ?? '');
-  return `${m[2]}/${m[1].slice(2)}`;
-}
-
-/**
- * Parse a user-entered expiry (MM/YY, MM/YYYY, YYYY-MM, YYYY-MM-DD) to an
- * end-of-month ISO date. Returns '' when blank or not yet a complete value.
- */
-export function parseExpiryToISO(input: string | null | undefined): string {
-  if (!input) return '';
-  const s = String(input).trim();
-  if (!s) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const eom = (y: number, mo: number) => `${y}-${pad(mo)}-${pad(new Date(y, mo, 0).getDate())}`;
-  let m = s.match(/^(\d{1,2})[/.\-](\d{2}|\d{4})$/);        // MM/YY or MM/YYYY
-  if (m) { const mo = +m[1]; let y = +m[2]; if (y < 100) y += 2000; return mo >= 1 && mo <= 12 ? eom(y, mo) : ''; }
-  m = s.match(/^(\d{4})[-/](\d{1,2})$/);                    // YYYY-MM
-  if (m) { const mo = +m[2]; return mo >= 1 && mo <= 12 ? eom(+m[1], mo) : ''; }
-  m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);              // YYYY-MM-DD → snap EOM
-  if (m) { const mo = +m[2]; return mo >= 1 && mo <= 12 ? eom(+m[1], mo) : ''; }
-  return '';
-}
+// Expiry is entered and shown as MM/YY and stored as an end-of-month ISO date.
+export { formatExpiryMMYY, isNoExpiry, normalizeExpiry, typedExpiry, NO_EXPIRY_SENTINEL } from '../../core/common/expiry';
 
 /** Format ISO date string (YYYY-MM-DD) as DD-MM-YYYY for display */
 export function formatDate(isoString: string | null | undefined): string {
@@ -85,36 +52,60 @@ export function displayInvoiceId(purchase: { invoice_reference?: string | null; 
 }
 
 /**
- * Translate a stored unit name (e.g. "Box", "strip") for display.
- * Units are free-text user data, so this only maps the common names that have
- * translations (case-insensitively); unknown units pass through unchanged.
+ * The name of a unit in the user's language. Units are typed freely and stored
+ * as typed ("Box", "strips", "Bottl."); one without a translation stays as it is.
  */
-export function unitLabel(
-  unit: string | null | undefined,
-  t: (key: string) => string,
-  fallback = '',
-): string {
-  const u = (unit ?? '').trim();
-  if (!u) return fallback;
-  const norm = u.charAt(0).toUpperCase() + u.slice(1).toLowerCase();
-  const translated = t(norm);
-  return translated === norm ? u : translated;
+export function unitLabel(unit: string | null | undefined, fallback = ''): string {
+  const name = keptUnit((unit ?? '').trim()) || fallback;
+  if (!name) return '';
+  const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
+  const key = unitKey(name);
+  for (const text of [name.toLowerCase(), capital(name), key, capital(key)]) {
+    const translated = i18n.getResource(i18n.language, 'translation', text);
+    if (translated) return translated;
+  }
+  return name;
 }
 
-/** Format base quantity into parent + child units */
+/** The usual units, offered where one is typed. */
+export const UNIT_NAMES = [
+  'Box', 'Carton', 'Pack', 'Strip', 'Tablet', 'Capsule', 'Pill', 'Bottle', 'Syrup', 'Vial', 'Ampoule', 'Injection',
+  'Sachet', 'Tube', 'Cream', 'Gel', 'Suppository', 'Drop', 'Jar', 'Bag', 'Dozen', 'Piece', 'Unit',
+];
+
+/** What is stored for a unit typed in the user's language: the English name of the usual ones, or else the text itself. */
+export function storedUnit(typed: string): string {
+  const text = typed.trim().toLowerCase();
+  return UNIT_NAMES.find((unit) => unitLabel(unit).toLowerCase() === text) ?? typed;
+}
+
+/** A quantity in base units as packs and small units, such as "2 Box + 3 Strip". */
 export function formatQuantity(
   quantityBase: number,
-  parentUnit: string,
-  childUnit: string,
-  conversionFactor: number
+  packUnit: string | null | undefined,
+  smallUnit: string | null | undefined,
+  conversionFactor: number | null | undefined
 ): string {
   const cf = conversionFactor || 1;
+  const parentUnit = unitLabel(packUnit, 'unit');
+  const childUnit = unitLabel(smallUnit, 'unit');
   if (cf <= 1) return `${quantityBase} ${parentUnit}`;
 
-  const parents = Math.floor(quantityBase / cf);
-  const children = quantityBase % cf;
+  const base = Math.abs(quantityBase);
+  const parents = Math.floor(base / cf);
+  const children = base % cf;
   const parts: string[] = [];
   if (parents > 0) parts.push(`${parents} ${parentUnit}`);
   if (children > 0) parts.push(`${children} ${childUnit}`);
-  return parts.length > 0 ? parts.join(' + ') : '0';
+  if (parts.length === 0) return '0';
+  if (quantityBase > 0) return parts.join(' + ');
+  return parts.length > 1 ? `-(${parts.join(' + ')})` : `-${parts[0]}`;
+}
+
+/** A list shown in pages of `size` rows. A page past the end, such as after removing rows, is the last one. */
+export function pageOf<T>(list: T[], page: number, size: number) {
+  const pages = Math.max(1, Math.ceil(list.length / size));
+  const current = Math.min(Math.max(1, page), pages);
+  const first = (current - 1) * size;
+  return { rows: list.slice(first, first + size), first, page: current, pages };
 }

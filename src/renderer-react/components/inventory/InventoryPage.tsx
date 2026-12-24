@@ -9,7 +9,6 @@ import {
   Skull,
   History,
   Search,
-  Check,
   Scale,
 } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -21,7 +20,7 @@ import { DeadCapitalTab } from './DeadCapitalTab';
 import { SalesHistoryTab } from './SalesHistoryTab';
 import { SupplierProductsTab } from './SupplierProductsTab';
 import { AdjustmentsTab } from './AdjustmentsTab';
-import { CycleCountsTab } from './CycleCountsTab';
+import { StockCountTab } from './stock-count/StockCountTab';
 import { useAnyPermission, usePermission } from '@/hooks/usePermission';
 
 // ---------------------------------------------------------------------------
@@ -158,7 +157,7 @@ export function InventoryPage() {
         )}
         {canViewBatches && (
           <TabsContent value="cycle-counts" className="flex-1 overflow-hidden">
-            <CycleCountsTab />
+            <StockCountTab />
           </TabsContent>
         )}
         {canViewBySupplier && (

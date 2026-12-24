@@ -21,6 +21,9 @@ const SERVER_URL = serverUrlArg
 
 let _token = null;
 
+/** Told when the server no longer accepts the login on this device. */
+const sessionListeners = new Set();
+
 function authHeaders() {
   const h = { 'Content-Type': 'application/json' };
   if (_token) h['x-session-token'] = _token;
@@ -38,18 +41,13 @@ function apiError(message, code, statusCode) {
 }
 
 /**
- * THROWS on failure, exactly like preload.js's invoke().
- *
- * This used to RETURN `{ success: false, error }` while preload.js threw.
- * Renderer code is shared between both modes, so every call site that didn't
- * remember to wrap its result in throwIfError() silently treated a failed
- * request as a successful one in LAN/client mode — showing "saved"/"deleted"
- * toasts for operations the server had rejected. Having exactly one error
- * boundary, which behaves the same in both modes, is the fix (audit H7);
- * throwIfError() then degrades to a harmless no-op wherever it's still used.
+ * Throws on failure, exactly like invoke() in preload.js: the screens are the
+ * same for both, so an answer that is only marked as failed would count as a
+ * success here.
  */
 async function request(method, path, body) {
   const opts = { method, headers: authHeaders() };
+  const token = _token;
   if (body !== undefined) opts.body = JSON.stringify(body);
 
   let res;
@@ -71,6 +69,11 @@ async function request(method, path, body) {
   }
 
   if (!res.ok) {
+    // Not if this is a late answer from before a logout.
+    if (json.code === 'SESSION_EXPIRED' && token && token === _token) {
+      _token = null;
+      sessionListeners.forEach((listener) => listener());
+    }
     throw apiError(json.error || 'Request failed', json.code || 'UNKNOWN', res.status);
   }
   return json.data;
@@ -79,7 +82,13 @@ async function request(method, path, body) {
 function get(path)        { return request('GET',    path); }
 function post(path, body) { return request('POST',   path, body); }
 function put(path, body)  { return request('PUT',    path, body); }
+function patch(path, body) { return request('PATCH', path, body); }
 function del(path, body)  { return request('DELETE', path, body); }
+
+/** For what needs the disk or a program of the server itself. */
+function onServerOnly(message) {
+  return async () => { throw apiError(message, 'NOT_AVAILABLE'); };
+}
 
 /** Build query string from an object, filtering out null/undefined/empty values */
 function qs(params) {
@@ -90,8 +99,6 @@ function qs(params) {
 }
 
 // ─── Expose API ──────────────────────────────────────────────────────────────
-
-const noop = () => () => {};  // for event listeners not supported over REST
 
 contextBridge.exposeInMainWorld('api', {
 
@@ -110,9 +117,9 @@ contextBridge.exposeInMainWorld('api', {
     },
 
     logout: async () => {
-      await post('/api/v1/auth/logout', {});
-      _token = null;
-      return { success: true };
+      const answer = post('/api/v1/auth/logout', {});
+      _token = null; // logged out here even if the server can't be reached
+      return answer;
     },
 
     // Deliberately does NOT propagate a failure: "not logged in" is the
@@ -127,37 +134,23 @@ contextBridge.exposeInMainWorld('api', {
       }
     },
 
-    changePassword: async (currentPassword, newPassword) => {
-      await post('/api/v1/auth/change-password', { currentPassword, newPassword });
-      return { success: true };
+    changePassword: async (currentPassword, newPassword) =>
+      post('/api/v1/auth/change-password', { currentPassword, newPassword }),
+
+    getSecurityQuestion: async (username) =>
+      get(`/api/v1/auth/security-question?username=${encodeURIComponent(username)}`),
+
+    resetPasswordWithSecurityAnswer: async (username, answer, newPassword) =>
+      post('/api/v1/auth/reset-password', { username, answer, newPassword }),
+
+    setSecurityQuestion: async (question, answer) =>
+      post('/api/v1/auth/security-question/set', { question, answer }),
+
+    /** Returns a function that stops listening. */
+    onSessionExpired: (callback) => {
+      sessionListeners.add(callback);
+      return () => sessionListeners.delete(callback);
     },
-
-    getSecurityQuestion: async (username) => {
-      return await get(`/api/v1/auth/security-question?username=${encodeURIComponent(username)}`);
-    },
-
-    resetPasswordWithSecurityAnswer: async (username, answer, newPassword) => {
-      await post('/api/v1/auth/reset-password', { username, answer, newPassword });
-      return { success: true };
-    },
-
-    setSecurityQuestion: async (question, answer) => {
-      await post('/api/v1/auth/security-question/set', { question, answer });
-      return { success: true };
-    },
-
-    onSessionExpired: noop,
-  },
-
-  // ════════════════════════════════════════
-  //  SESSION MANAGEMENT
-  // ════════════════════════════════════════
-
-  session: {
-    trackActivity: async () => { /* no-op — REST sessions managed server-side */ },
-    extend:        async () => { /* no-op */ },
-    onWarning:     noop,
-    onExpired:     noop,
   },
 
   // ════════════════════════════════════════
@@ -170,15 +163,10 @@ contextBridge.exposeInMainWorld('api', {
     create:   async (userData)  => post('/api/v1/users', userData),
     update:   async (id, data)  => put(`/api/v1/users/${id}`, data),
 
-    resetPassword: async (userId, newPassword) => {
-      await post(`/api/v1/users/${userId}/reset-password`, { newPassword });
-      return { success: true };
-    },
+    resetPassword: async (userId, newPassword) =>
+      post(`/api/v1/users/${userId}/reset-password`, { newPassword }),
 
-    unlockAccount: async (userId) => {
-      await post(`/api/v1/users/${userId}/unlock`, {});
-      return { success: true };
-    },
+    unlockAccount: async (userId) => post(`/api/v1/users/${userId}/unlock`, {}),
   },
 
   // ════════════════════════════════════════
@@ -221,7 +209,6 @@ contextBridge.exposeInMainWorld('api', {
     update:                        async (id, data)  => put(`/api/v1/batches/${id}`, data),
     getExpiring:                   async (days)      => get(`/api/v1/batches/expiring?days=${days}`),
     getExpired:                    async ()          => get('/api/v1/batches/expired'),
-    getActiveBatchesForPriceUpdate: async (productId) => get(`/api/v1/batches/active/${productId}`),
     updatePricesByProduct:         async (data)      => post('/api/v1/batches/update-prices', data),
     previewBulkPriceUpdate:        async (opts)      => post('/api/v1/batches/price-update/preview', opts),
     applyBulkPriceUpdate:          async (opts)      => post('/api/v1/batches/price-update/apply', opts),
@@ -272,13 +259,10 @@ contextBridge.exposeInMainWorld('api', {
       post('/api/v1/cash-exchanges', exchangeData),
 
     getValidationSettings: async () =>
-      get('/api/v1/cash-exchanges/validation-settings'),
-
-    updateValidationSettings: async (settings) =>
-      put('/api/v1/cash-exchanges/validation-settings', settings),
+      get('/api/v1/cash-exchanges/settings/validation'),
 
     validateCashAvailability: async (data) =>
-      post('/api/v1/cash-exchanges/validate-availability', data),
+      post('/api/v1/cash-exchanges/validate/cash-availability', data),
   },
 
   // ════════════════════════════════════════
@@ -298,6 +282,9 @@ contextBridge.exposeInMainWorld('api', {
 
     createReturn: async (returnData) =>
       post('/api/v1/transactions/return', returnData),
+
+    getSalesByProduct: async (filters) =>
+      get(`/api/v1/transactions/by-product${qs(filters)}`),
   },
 
   // ════════════════════════════════════════
@@ -329,16 +316,16 @@ contextBridge.exposeInMainWorld('api', {
     getExpectedCash: async (shiftId) =>
       get(`/api/v1/shifts/${shiftId}/expected-cash`),
 
-    close: async (shiftId, actualCash, notes) => {
-      const result = await post(`/api/v1/shifts/${shiftId}/close`, { actualCash, notes });
-      return { success: true, ...result };
-    },
+    close: async (shiftId, actualCash, notes) =>
+      post(`/api/v1/shifts/${shiftId}/close`, { actualCash, notes }),
 
-    getCurrent: async () => {
-      const result = await get('/api/v1/shifts/current');
-      // REST returns null when no current shift, which is { data: null }
-      return result;
-    },
+    forceClose: async (shiftId, actualCash, notes) =>
+      post(`/api/v1/shifts/${shiftId}/force-close`, { actualCash, notes }),
+
+    updateOpeningAmount: async (shiftId, openingAmount, reason) =>
+      patch(`/api/v1/shifts/${shiftId}/opening-amount`, { openingAmount, reason }),
+
+    getCurrent: async () => get('/api/v1/shifts/current'),
 
     getReport: async (shiftId) =>
       get(`/api/v1/shifts/${shiftId}/report`),
@@ -352,18 +339,13 @@ contextBridge.exposeInMainWorld('api', {
   // ════════════════════════════════════════
 
   held: {
-    save: async (items, customerNote) => {
-      await post('/api/v1/held-sales', { items, customerNote });
-      return { success: true };
-    },
+    save: async (items, customerNote) =>
+      post('/api/v1/held-sales', { items, customerNote }),
 
     getAll: async () =>
       get('/api/v1/held-sales'),
 
-    delete: async (id) => {
-      await del(`/api/v1/held-sales/${id}`);
-      return { success: true };
-    },
+    delete: async (id) => del(`/api/v1/held-sales/${id}`),
   },
 
   // ════════════════════════════════════════
@@ -385,6 +367,14 @@ contextBridge.exposeInMainWorld('api', {
 
     inventoryValuation: async (filters) =>
       get(`/api/v1/reports/inventory-valuation${qs(filters)}`),
+
+    purchaseReport: async (startDate, endDate, supplierId, paymentStatus) =>
+      get(`/api/v1/reports/purchase-report${qs({
+        start_date: startDate, end_date: endDate, supplier_id: supplierId, payment_status: paymentStatus,
+      })}`),
+
+    inventoryReconciliation: async () =>
+      get('/api/v1/reports/inventory-reconciliation'),
 
     productStockLedger: async (opts) =>
       get(`/api/v1/reports/product-stock-ledger${qs(opts)}`),
@@ -426,10 +416,7 @@ contextBridge.exposeInMainWorld('api', {
     getAll: async () =>
       get('/api/v1/settings'),
 
-    set: async (key, value) => {
-      await put(`/api/v1/settings/${encodeURIComponent(key)}`, { value });
-      return { success: true };
-    },
+    set: async (key, value) => put(`/api/v1/settings/${encodeURIComponent(key)}`, { value }),
   },
 
   // ════════════════════════════════════════
@@ -440,6 +427,8 @@ contextBridge.exposeInMainWorld('api', {
     create:  async ()         => post('/api/v1/backups', {}),
     list:    async ()         => get('/api/v1/backups'),
     restore: async (filename) => post('/api/v1/backups/restore', { filename }),
+    saveAs:          onServerOnly('Backup files can only be saved elsewhere on the server device'),
+    restoreFromFile: onServerOnly('A backup file can only be opened on the server device'),
   },
 
   // ════════════════════════════════════════
@@ -487,6 +476,7 @@ contextBridge.exposeInMainWorld('api', {
     merge:                  async (targetId, sourceIds)    => post(`/api/v1/purchases/${targetId}/merge`, { sourceIds }),
     getAllPendingItems:     async (filters)                => get(`/api/v1/purchases/pending-items${qs(filters)}`),
     getProductsBySupplier:  async (supplierId, filters)    => get(`/api/v1/purchases/suppliers/${supplierId}/products${qs(filters)}`),
+    getSuppliersByProduct:  async (productId, page, limit) => get(`/api/v1/purchases/products/${productId}/suppliers${qs({ page, limit })}`),
     getProductHistory:      async (productId, filters)     => get(`/api/v1/purchases/products/${productId}/history${qs(filters)}`),
     matchContext:           async (productIds)             => post('/api/v1/purchases/match-context', { product_ids: productIds }),
   },
@@ -501,7 +491,6 @@ contextBridge.exposeInMainWorld('api', {
     create:         async (input)       => post('/api/v1/purchase-orders', input),
     update:         async (id, input)   => put(`/api/v1/purchase-orders/${id}`, input),
     send:           async (id)          => post(`/api/v1/purchase-orders/${id}/send`, {}),
-    shareText:      async (id)          => get(`/api/v1/purchase-orders/${id}/share-text`),
     close:          async (id, reason)  => post(`/api/v1/purchase-orders/${id}/close`, { reason }),
     receivePrefill: async (id)          => get(`/api/v1/purchase-orders/${id}/receive-prefill`),
   },
@@ -515,10 +504,9 @@ contextBridge.exposeInMainWorld('api', {
     create:       async (data)     => post('/api/v1/recurring-expenses', data),
     update:       async (id, data) => put(`/api/v1/recurring-expenses/${id}`, data),
     delete:       async (id)       => del(`/api/v1/recurring-expenses/${id}`),
-    toggleActive: async (id)       => post(`/api/v1/recurring-expenses/${id}/toggle`, {}),
+    toggleActive: async (id)       => patch(`/api/v1/recurring-expenses/${id}/toggle`, {}),
     preview:      async ()         => get('/api/v1/recurring-expenses/preview'),
     generate:     async (itemIds)  => post('/api/v1/recurring-expenses/generate', { itemIds }),
-    restartTimer: async ()         => { /* no-op in client mode — timer runs on server */ },
   },
 
   // ════════════════════════════════════════
@@ -527,11 +515,17 @@ contextBridge.exposeInMainWorld('api', {
 
   cycleCounts: {
     getAll:      async ()               => get('/api/v1/cycle-counts'),
+    getProducts: async ()               => get('/api/v1/cycle-counts/products'),
     getById:     async (id)             => get(`/api/v1/cycle-counts/${id}`),
     create:      async (data)           => post('/api/v1/cycle-counts', data),
     start:       async (id, productIds) => post(`/api/v1/cycle-counts/${id}/start`, { productIds }),
-    recordCount: async (itemId, counted_quantity) => post(`/api/v1/cycle-counts/items/${itemId}`, { counted_quantity }),
-    complete:    async (id, applyAdjustments) => post(`/api/v1/cycle-counts/${id}/complete`, { applyAdjustments }),
+    addProducts: async (id, productIds) => post(`/api/v1/cycle-counts/${id}/products`, { productIds }),
+    recordCount: async (itemId, counted_quantity, entry) => post(`/api/v1/cycle-counts/items/${itemId}`, { ...entry, counted_quantity }),
+    confirmCount: async (itemId, counted_quantity, entry) => post(`/api/v1/cycle-counts/items/${itemId}/confirm`, { ...entry, counted_quantity }),
+    clearCount:  async (itemId)         => post(`/api/v1/cycle-counts/items/${itemId}/clear`),
+    complete:    async (id, how)        => post(`/api/v1/cycle-counts/${id}/complete`, how),
+    cancel:      async (id)             => post(`/api/v1/cycle-counts/${id}/cancel`),
+    reopen:      async (id)             => post(`/api/v1/cycle-counts/${id}/reopen`),
   },
 
   // ════════════════════════════════════════
@@ -561,7 +555,9 @@ contextBridge.exposeInMainWorld('api', {
 
     saveConfig: async (config) => {
       const { ipcRenderer } = require('electron');
-      return ipcRenderer.invoke('device:saveConfig', config);
+      const result = await ipcRenderer.invoke('device:saveConfig', config);
+      if (!result.success) throw new Error(result.error);
+      return result;
     },
   },
 
@@ -581,7 +577,7 @@ contextBridge.exposeInMainWorld('api', {
   // ════════════════════════════════════════
 
   pdf: {
-    parsePython: async () => ({ error: 'PDF parsing is only available on the server device', code: 'NOT_AVAILABLE' }),
+    parsePython: onServerOnly('PDF parsing is only available on the server device'),
   },
 
   // ════════════════════════════════════════
@@ -589,7 +585,6 @@ contextBridge.exposeInMainWorld('api', {
   // ════════════════════════════════════════
 
   notifyReady: () => {},
-  onStartupRecurringGenerated: noop,
+  // Shown on the server itself.
+  onStartupRecurringGenerated: () => () => {},
 });
-
-console.log(`[Preload-REST] PharmaSys client mode → ${SERVER_URL}`);

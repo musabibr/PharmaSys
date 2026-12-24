@@ -1,0 +1,135 @@
+/** Message boxes about the shop's data, in the language of the app. */
+import * as path from 'path';
+import type { CorrectionRecord } from '../../core/repositories/sql/migrations/past-records-correction';
+import type { Recovery } from '../../core/repositories/sql/database-file';
+import { backupTime } from '../../core/repositories/sql/backup.repository';
+
+export interface Message {
+  type: 'info' | 'warning' | 'error';
+  title: string;
+  message: string;
+  detail: string;
+  buttons: string[];
+}
+
+type Say = (english: string, arabic: string) => string;
+const speak = (language: string | null | undefined): Say => (english, arabic) => (language === 'ar' ? arabic : english);
+const ok = (say: Say) => say('OK', 'موافق');
+
+/** What the correction of past records did; null if there was nothing to do. */
+export function correctionMessage(record: CorrectionRecord, language?: string | null): Message | null {
+  const say = speak(language);
+  const money = (amount: number) => `${amount.toLocaleString('en-US')} SDG`;
+  const lines = [
+    record.sales > 0 && say(
+      `Sales with a line discount: ${record.sales} corrected, ${money(record.sales_difference)} more in total.`,
+      `مبيعات بخصم على الصنف: تم تصحيح ${record.sales} بزيادة إجمالية ${money(record.sales_difference)}.`),
+    record.returns > 0 && say(
+      `Returns of these sales: ${record.returns} corrected, ${money(record.returns_difference)} more in total.`,
+      `مرتجعات هذه المبيعات: تم تصحيح ${record.returns} بزيادة إجمالية ${money(record.returns_difference)}.`),
+    record.expenses > 0 && say(
+      `Recurring expenses: ${record.expenses} moved to the day they were due.`,
+      `المصروفات المتكررة: نُقل ${record.expenses} إلى يوم استحقاقها.`),
+    record.prices > 0 && say(
+      `Prices with decimals: ${record.prices} rounded down to whole SDG.`,
+      `أسعار بكسور: تم تقريب ${record.prices} إلى جنيه صحيح.`),
+    record.to_check > 0 && say(
+      `Please check: ${record.to_check} records are on the list but were not changed.`,
+      `للمراجعة: ${record.to_check} سجلات مدرجة في القائمة ولم يتم تغييرها.`),
+  ].filter(Boolean);
+  if (lines.length === 0) return null;
+
+  // A backup is made whenever something is changed.
+  if (record.backup) {
+    lines.push('', say('Closed shifts keep the difference they were closed with.', 'تبقى الورديات المغلقة بالفرق الذي أُغلقت به.'));
+    lines.push(`${say('Backup from before', 'نسخة احتياطية قبل التصحيح')}: ${record.backup}`);
+  }
+  if (record.report) lines.push(`${say('List', 'القائمة')}: ${record.report}`);
+  return {
+    type: 'info',
+    title: say('Correction of past records', 'تصحيح السجلات السابقة'),
+    message: record.backup
+      ? say('Records that earlier versions saved wrongly have been corrected.', 'تم تصحيح سجلات حفظتها إصدارات سابقة بشكل خاطئ.')
+      : say('Some past records need a look.', 'بعض السجلات السابقة تحتاج إلى مراجعة.'),
+    detail: lines.join('\n'),
+    buttons: record.report ? [ok(say), say('Open the list', 'فتح القائمة')] : [ok(say)],
+  };
+}
+
+export function correctionFailedMessage(error: string, language?: string | null): Message {
+  const say = speak(language);
+  return {
+    type: 'warning',
+    title: say('Correction of past records', 'تصحيح السجلات السابقة'),
+    message: say('Past records could not be corrected. Nothing was changed.', 'تعذّر تصحيح السجلات السابقة. لم يتم تغيير أي شيء.'),
+    detail: say(
+      'The app will try again the next time it starts. Until then, recurring expenses are not booked.',
+      'سيحاول التطبيق مرة أخرى عند التشغيل التالي. حتى ذلك الحين لن تُسجَّل المصروفات المتكررة.') + `\n\n${error}`,
+    buttons: [ok(say)],
+  };
+}
+
+/** The database was damaged when the app started. */
+export function recoveryMessage({ damaged, backup }: Recovery, language?: string | null): Message {
+  const say = speak(language);
+  const time = backup ? backupTime(backup) : null;
+  const when = time ? time.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : backup;
+  const file = `${say('The damaged file was kept', 'تم الاحتفاظ بالملف التالف')}: ${path.basename(damaged)}`;
+  return {
+    type: 'warning',
+    title: say('Database damaged', 'قاعدة البيانات تالفة'),
+    message: backup
+      ? say(`The database was damaged. The backup of ${when} is in use now.`, `كانت قاعدة البيانات تالفة. النسخة الاحتياطية بتاريخ ${when} مستخدمة الآن.`)
+      : say('The database was damaged and there is no usable backup.', 'كانت قاعدة البيانات تالفة ولا توجد نسخة احتياطية صالحة.'),
+    detail: (backup
+      ? say('Everything entered after that time is missing. Please check the last sales, purchases and expenses before you go on.',
+        'كل ما أُدخل بعد هذا الوقت مفقود. يرجى مراجعة آخر المبيعات والمشتريات والمصروفات قبل المتابعة.')
+      : say('The app has started empty. If you have a backup elsewhere, restore it in Settings before you enter anything.',
+        'بدأ التطبيق فارغًا. إذا كانت لديك نسخة احتياطية في مكان آخر فاستعدها من الإعدادات قبل إدخال أي شيء.'))
+      + `\n\n${file}`,
+    buttons: [say('I understand', 'فهمت')],
+  };
+}
+
+export function backupFailedMessage(error: string, language?: string | null): Message {
+  const say = speak(language);
+  return {
+    type: 'warning',
+    title: say('Automatic backup failed', 'فشل النسخ الاحتياطي التلقائي'),
+    message: say('The automatic backup could not be made.', 'تعذّر إنشاء النسخة الاحتياطية التلقائية.'),
+    detail: `${error}\n\n${say(
+      'Your work is not affected, but there is no new backup of it. Check that the disk is not full. If this appears again, ask for help before relying on this computer.',
+      'لم يتأثر عملك، لكن لا توجد نسخة احتياطية جديدة منه. تأكد من أن القرص غير ممتلئ. إذا ظهرت هذه الرسالة مرة أخرى فاطلب المساعدة قبل الاعتماد على هذا الجهاز.')}`,
+    buttons: [ok(say)],
+  };
+}
+
+/** This is the main device, but its server could not start. */
+export function notConnectedMessage(error: unknown, port: number, language?: string | null): Message {
+  const say = speak(language);
+  const reason = (error as NodeJS.ErrnoException | null)?.code === 'EADDRINUSE'
+    ? say(`Another program on this computer is using port ${port}.`, `يستخدم برنامج آخر على هذا الجهاز المنفذ ${port}.`)
+    : error instanceof Error ? error.message : String(error);
+  return {
+    type: 'warning',
+    title: say('Network', 'الشبكة'),
+    message: say('The other devices can\'t connect to this one.', 'لا يمكن للأجهزة الأخرى الاتصال بهذا الجهاز.'),
+    detail: `${reason}\n\n${say(
+      'You can work normally on this device. Restart the computer so that the others can connect again. If that does not help, close the other program first.',
+      'يمكنك العمل على هذا الجهاز بشكل طبيعي. أعد تشغيل الكمبيوتر حتى تتمكن الأجهزة الأخرى من الاتصال مرة أخرى. إذا لم يساعد ذلك فأغلق البرنامج الآخر أولًا.')}`,
+    buttons: [ok(say)],
+  };
+}
+
+export function startFailedMessage(error: unknown, language?: string | null): Message {
+  const say = speak(language);
+  return {
+    type: 'error',
+    title: 'PharmaSys',
+    message: say('PharmaSys could not start.', 'تعذّر تشغيل PharmaSys.'),
+    detail: `${error instanceof Error ? error.message : String(error)}\n\n${say(
+      'Your data is still there. Restart the computer and try again, and check that the disk is not full. If this message appears again, ask for help and do not reinstall the app.',
+      'بياناتك ما زالت موجودة. أعد تشغيل الكمبيوتر وحاول مرة أخرى، وتأكد من أن القرص غير ممتلئ. إذا ظهرت هذه الرسالة مرة أخرى فاطلب المساعدة ولا تعد تثبيت التطبيق.')}`,
+    buttons: [say('Close', 'إغلاق')],
+  };
+}

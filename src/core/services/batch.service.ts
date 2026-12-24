@@ -1,24 +1,48 @@
 import type { BatchRepository }   from '../repositories/sql/batch.repository';
 import type { ProductRepository } from '../repositories/sql/product.repository';
+import type { SettingsRepository } from '../repositories/sql/settings.repository';
 import type { EventBus }          from '../events/event-bus';
 import type {
-  Batch, CreateBatchInput, UpdateBatchInput,
+  Batch, CreateBatchInput, UpdateBatchInput, Product,
   InventoryAdjustment, AdjustmentFilters, AdjustmentType, BatchFilters,
   LatestBatchPricing, BulkPriceUpdateOptions, BulkPriceUpdatePreviewRow, BulkPriceUpdateResult,
-  ManualPriceUpdateItem, PaginatedResult,
+  ManualPriceUpdateItem, PaginatedResult, BatchStatus, PurchaseItem,
 } from '../types/models';
 import { Validate }               from '../common/validation';
 import { diffValues }             from '../common/audit-diff';
 import { NotFoundError, ValidationError, ConflictError, BusinessRuleError } from '../types/errors';
 import { translateSqlError }     from '../common/sql-errors';
 import { Money }                  from '../common/money';
-import { normalizeExpiry, NO_EXPIRY_SENTINEL, todayLocalISO } from '../common/expiry';
+import { editedPrices, packPrice, priceColumns, unitPrice } from '../common/batch-prices';
+import { usualPrices }            from '../common/purchase-match';
+import { nowLocal }               from '../common/dates';
+import { numberSetting }          from '../common/number-settings';
+import { batchExpiry, isExpired } from '../common/expiry';
+
+/** What comes in, in the product's units. A price or cost left out is worked out. */
+export interface ReceivedGoods {
+  batch_number?: string | null;
+  expiry_date: string;
+  quantity_base: number;
+  cost_per_parent: number;
+  cost_per_child?: number | null;
+  selling_price_parent?: number | null;
+  selling_price_child?: number | null;
+}
+
+/** What a correction of the stock says about itself. */
+interface CorrectionNote {
+  reason: string;
+  cycle_count_id?: number;
+  corrects_batch_id?: number;
+}
 
 export class BatchService {
   constructor(
     private readonly repo:        BatchRepository,
     private readonly productRepo: ProductRepository,
-    private readonly bus:         EventBus
+    private readonly bus:         EventBus,
+    private readonly settingsRepo?: SettingsRepository
   ) {}
 
   async getByProduct(productId: number): Promise<Batch[]> {
@@ -46,95 +70,26 @@ export class BatchService {
   }
 
   async create(data: CreateBatchInput, userId: number): Promise<Batch> {
+    return await this.repo.inTransaction(() => this._create(data, userId));
+  }
+
+  private async _create(data: CreateBatchInput, userId: number): Promise<Batch> {
     Validate.id(data.product_id, 'Product');
     const product = await this.productRepo.getById(data.product_id);
     if (!product) throw new NotFoundError('Product', data.product_id);
 
-    // Expiry is optional (a product can be flagged as non-expiring). When
-    // provided, normalize to end-of-month ISO; when blank, use the no-expiry
-    // sentinel so the NOT NULL column and date comparisons keep working.
-    let expiryDate = NO_EXPIRY_SENTINEL;
-    if (data.expiry_date && data.expiry_date.trim()) {
-      expiryDate = normalizeExpiry(data.expiry_date);
-      if (!expiryDate) throw new ValidationError('Invalid expiry date', 'expiry_date');
-    }
-    Validate.positiveInteger(data.quantity_base, 'Quantity');
-
-    // Cost may be fractional (up to 3 dp); selling prices stay whole SDG.
-    const costParent = Money.roundCost(Validate.positiveNumber(data.cost_per_parent, 'Cost per base unit'));
-    const sellParent = data.selling_price_parent
-      ? Money.round(Validate.positiveNumber(data.selling_price_parent, 'Selling price'))
-      : 0;
-
-    const cf       = product.conversion_factor ?? 1;
-    const costChild  = data.cost_per_child_override    ?? Money.costPerChild(costParent, cf);
-    const sellChild  = data.selling_price_child_override ?? (sellParent ? Money.divideToChild(sellParent, cf) : 0);
-
-    // B7: a batch entered with an already-expired date (recording short-dated
-    // stock you already own) must start in quarantine, never active/sellable
-    // — the repo's INSERT used to hardcode status='active' unconditionally.
-    const status = expiryDate <= todayLocalISO() ? 'quarantine' : 'active';
-
-    let result;
-    try {
-      result = await this.repo.create({
-        ...data,
-        batch_number: Validate.optionalString(data.batch_number, 'Batch number', 60) ?? undefined,
-        expiry_date: expiryDate,
-        cost_per_parent: costParent,
-        cost_per_child: Money.costPerChild(costParent, cf),
-        selling_price_parent: sellParent,
-        selling_price_child: sellParent ? Money.divideToChild(sellParent, cf) : 0,
-        selling_price_parent_override: sellParent,
-        cost_per_child_override: costChild,
-        selling_price_child_override: sellChild,
-        status,
-      });
-    } catch (err: any) {
-      // Keep the batch-number case's more specific copy (it can name the
-      // offending value); everything else goes through the shared mapper
-      // so it surfaces as a field error instead of a generic 500 (H7).
-      if (err?.message?.includes('UNIQUE constraint failed') && err?.message?.includes('idx_batches_product_batch')) {
-        throw new ValidationError(`Batch number "${data.batch_number}" already exists for this product.`, 'batch_number');
-      }
-      throw translateSqlError(err);
-    }
-
-
-    const newId = result.lastInsertRowid as number;
-
-    // Auto-propagate: new batch's selling prices → all older batches of the same product
-    if (sellParent > 0) {
-      const sellChildBase = sellParent ? Money.divideToChild(sellParent, cf) : 0;
-      // D2/D4: capture what each affected batch's price WAS before this
-      // cascade overwrites it — this previously had no audit event at all
-      // (just a console.log), so a mistaken price cascade had nothing to
-      // roll back to and no trace in the audit log.
-      const affected = await this.repo.getBatchesForPriceCascade(data.product_id, newId);
-      const propagated = await this.repo.propagateSellingPrices(
-        data.product_id, newId,
-        sellParent, sellChildBase, sellParent, sellChild
-      );
-      if (propagated > 0) {
-        this.bus.emit('entity:mutated', {
-          action: 'PROPAGATE_SELLING_PRICE', table: 'products',
-          recordId: data.product_id, userId,
-          oldValues: {
-            batches: affected.map(b => ({ batch_id: b.id, selling_price_parent: b.selling_price_parent, selling_price_child: b.selling_price_child })),
-          },
-          newValues: {
-            selling_price_parent: sellParent,
-            selling_price_child: sellChildBase,
-            source_batch_id: newId,
-            batches_updated: propagated,
-          },
-        });
-      }
+    const batch = await this.receive(product, {
+      ...data,
+      cost_per_child: data.cost_per_child_override ?? data.cost_per_child,
+      selling_price_child: data.selling_price_child_override ?? data.selling_price_child,
+    }, userId);
+    if (data.replace_own_prices) {
+      await this.updateSellingPricesByProduct(product.id, packPrice(batch), unitPrice(batch), userId);
     }
 
     this.bus.emit('entity:mutated', {
       action: 'CREATE_BATCH', table: 'batches',
-      recordId: newId, userId,
+      recordId: batch.id, userId,
       newValues: {
         product_id: data.product_id,
         quantity: data.quantity_base,
@@ -142,10 +97,196 @@ export class BatchService {
       },
     });
 
-    return await this.getById(newId);
+    return batch;
+  }
+
+  /**
+   * Goods coming in, however they were entered: batch form, invoice, quick
+   * entry or file. Makes the batch and gives the rest of the product's stock
+   * its price. Goods without one sell for as much as the product does now, or
+   * for the cost plus the usual markup when that is more (usualPrices). Part of
+   * the caller's transaction.
+   */
+  async receive(
+    product: Pick<Product, 'id' | 'name' | 'conversion_factor'>,
+    goods: ReceivedGoods,
+    userId: number,
+    { keepOtherPrices = false }: { keepOtherPrices?: boolean } = {},
+  ): Promise<Batch> {
+    const number = Validate.optionalString(goods.batch_number, 'Batch number', 60);
+    const expiryDate = batchExpiry(goods.expiry_date, product.name);
+    const quantity = Validate.positiveInteger(goods.quantity_base, 'Quantity');
+    // Cost may be fractional (up to 3 dp); selling prices stay whole SDG.
+    const cost = Validate.positiveNumber(goods.cost_per_parent, 'Cost per base unit');
+    const price = Money.round(Validate.nonNegativeNumber(goods.selling_price_parent ?? 0, 'Selling price'));
+    const usual = price ? { pack: price, unit: null } : await this._usualPrices(product.id, cost);
+    const prices = priceColumns({
+      cost, costPerUnit: goods.cost_per_child,
+      price: usual.pack, pricePerUnit: goods.selling_price_child || usual.unit,
+    }, product.conversion_factor || 1);
+
+    let id: number;
+    try {
+      id = (await this.repo.create({
+        product_id: product.id,
+        batch_number: number || undefined,
+        expiry_date: expiryDate,
+        quantity_base: quantity,
+        ...prices,
+        // B7: goods that have expired already are recorded, but never on sale.
+        status: isExpired(expiryDate) ? 'quarantine' : 'active',
+      })).lastInsertRowid;
+    } catch (err) {
+      throw this._saveError(err, number, product.name);
+    }
+
+    const batch = await this.getById(id);
+    if (!keepOtherPrices) await this.passOnPrice(batch, userId);
+    return batch;
+  }
+
+  /**
+   * An invoice line was corrected, and with it the batch it brought in. A new
+   * price also goes to the rest of the stock while this is the latest delivery,
+   * as if it had been entered like that. Part of the caller's transaction.
+   * False when the stock stays as it is: it was counted since.
+   */
+  async correctReceived(
+    id: number,
+    change: { received?: { from: number; to: number }; cost_per_parent?: number; selling_price_parent?: number },
+    userId: number,
+  ): Promise<boolean> {
+    const batch = await this.getById(id);
+    const { received, ...prices } = change;
+    const { columns, newPrice } = editedPrices(batch, prices, batch.conversion_factor || 1);
+    if (Object.values(columns).some((value) => value !== undefined) && !(await this.repo.update(id, batch.version, columns))) {
+      throw new ConflictError('Batch was modified by another operation. Please refresh and try again.');
+    }
+    if (newPrice && await this.repo.getLatestBatchId(batch.product_id) === id) {
+      await this.passOnPrice(await this.getById(id), userId);
+    }
+    return !received || await this._changeReceived(id, received.from, received.to, 'Invoice line corrected', userId);
+  }
+
+  /**
+   * An invoice line was deleted: the goods it brought in were never delivered,
+   * so they go out of stock again. Call after the line itself is deleted. Part
+   * of the caller's transaction. False when the stock stays as it is: it was
+   * counted since.
+   */
+  async takeBack(line: PurchaseItem, reason: string, userId: number): Promise<boolean> {
+    if (line.batch_id == null || !(await this.repo.getById(line.batch_id))) return true;
+    const received = Math.round(line.quantity_received * (line.conversion_factor_snapshot || 1));
+    const changed = await this._changeReceived(line.batch_id, received, 0, reason, userId);
+    const left = await this.repo.getBatchDeleteInfo(line.batch_id);
+    if (changed && left && left.quantity_base === 0 && left.txn_count + left.adj_count === 0) await this.repo.deleteBatch(line.batch_id);
+    return changed;
+  }
+
+  /**
+   * More or fewer goods came in with a batch than was entered. What was sold or
+   * lost of it beyond that must have been other stock of the product, and comes
+   * off there. Goods that were counted since stay as they are: the count has
+   * put the stock right, and correcting it once more would make it wrong.
+   */
+  private async _changeReceived(id: number, from: number, to: number, reason: string, userId: number): Promise<boolean> {
+    const change = to - from;
+    if (change === 0) return true;
+    const batch = await this.getById(id);
+    const explain = async (units: number, note: CorrectionNote) => await this.repo.insertAdjustment({
+      product_id: batch.product_id, batch_id: id, quantity_base: units, type: 'correction', user_id: userId, ...note,
+    });
+    const count = await this.repo.getCountSince(batch.product_id, { batch: id });
+    if (count) {
+      await explain(change, { reason: `${reason}, stock stays as counted`, cycle_count_id: count, corrects_batch_id: id });
+      return false;
+    }
+
+    const quantity = batch.quantity_base + change;
+    await this._setQuantity(batch, Math.max(0, quantity));
+    if (quantity < 0) {
+      const note = { reason, corrects_batch_id: id };
+      await explain(quantity, note);
+      const missing = await this.correctStock(batch.product_id, quantity, note, userId);
+      if (missing > 0) {
+        const gone = Math.ceil((to + missing) / (batch.conversion_factor || 1));
+        throw new BusinessRuleError(
+          `${gone} of "${batch.product_name}" on this invoice are already sold or removed from stock. ` +
+          `Set the quantity to at least ${gone}, or enter the correct invoice before you delete this one.`
+        );
+      }
+    }
+    return true;
+  }
+
+  private async _setQuantity(batch: Batch, quantity: number): Promise<void> {
+    const status: BatchStatus = quantity === 0 ? 'sold_out'
+      : batch.status !== 'sold_out' ? batch.status : isExpired(batch.expiry_date) ? 'quarantine' : 'active';
+    if (!(await this.repo.updateQuantityOptimistic(batch.id, quantity, status, batch.version))) {
+      throw new ConflictError('Batch was modified concurrently. Please retry.');
+    }
+  }
+
+  /**
+   * Take units off a product's stock, those that expire first, or add found
+   * ones to the batch that lasts longest. Each change of a batch gets its
+   * adjustment, so that the Stock Ledger explains it. Returns the units that
+   * had no place: more than there are to take, or no batch to add them to.
+   * Part of the caller's transaction.
+   */
+  async correctStock(productId: number, change: number, note: CorrectionNote, userId: number): Promise<number> {
+    const batches = await this.repo.getByProduct(productId); // earliest expiry first
+    const move = async (batch: Batch, units: number) => {
+      await this._setQuantity(batch, batch.quantity_base + units);
+      await this.repo.insertAdjustment({ product_id: productId, batch_id: batch.id, quantity_base: -units, type: 'correction', user_id: userId, ...note });
+    };
+    if (change < 0) {
+      let missing = -change;
+      for (const batch of batches) {
+        const units = batch.status === 'sold_out' ? 0 : Math.min(batch.quantity_base, missing);
+        if (units > 0) await move(batch, -units);
+        missing -= units;
+      }
+      return missing;
+    }
+    const last = (status: BatchStatus) => batches.filter((b) => b.status === status).pop();
+    const batch = last('active') ?? last('quarantine') ?? last('sold_out');
+    if (!batch) return change;
+    if (change > 0) await move(batch, change);
+    return 0;
+  }
+
+  /**
+   * Take back what a stock count has booked, each batch its own units; what was
+   * sold of them since comes off other batches, as far as there is stock.
+   * Products that a later count has counted again stay as they are. Part of the
+   * caller's transaction.
+   */
+  async undoCount(countId: number, reason: string, userId: number): Promise<void> {
+    for (const booked of await this.repo.getAdjustmentsOfCount(countId)) {
+      if (await this.repo.getCountSince(booked.product_id, { adjustment: booked.id })) continue;
+      const batch = await this.getById(booked.batch_id);
+      const units = Math.max(booked.quantity_base, -batch.quantity_base);
+      await this._setQuantity(batch, batch.quantity_base + units);
+      await this.repo.insertAdjustment({
+        product_id: booked.product_id, batch_id: batch.id, quantity_base: -units, reason, type: 'correction',
+        user_id: userId, reverses_adjustment_id: booked.id, cycle_count_id: countId,
+      });
+      if (units !== booked.quantity_base) await this.correctStock(booked.product_id, booked.quantity_base - units, { reason }, userId);
+    }
+  }
+
+  private async _usualPrices(productId: number, cost: number) {
+    const markup = numberSetting('default_markup_percent', await this.settingsRepo?.get('default_markup_percent'));
+    const product = await this.productRepo.getById(productId);
+    return usualPrices({ pack: product?.selling_price, unit: product?.selling_price_child }, cost, markup);
   }
 
   async update(id: number, data: Partial<UpdateBatchInput>, userId: number): Promise<Batch> {
+    return await this.repo.inTransaction(() => this._update(id, data, userId));
+  }
+
+  private async _update(id: number, data: Partial<UpdateBatchInput>, userId: number): Promise<Batch> {
     Validate.id(id);
     const existing = await this.repo.getById(id);
     if (!existing) throw new NotFoundError('Batch', id);
@@ -161,10 +302,6 @@ export class BatchService {
       if (data.status === 'sold_out' && (data.quantity_base ?? existing.quantity_base) > 0) {
         throw new ValidationError('Cannot mark a batch sold out when it still has quantity.', 'status');
       }
-    }
-
-    if (data.expiry_date !== undefined) {
-      Validate.dateString(data.expiry_date, 'Expiry date');
     }
 
     // Validate quantity_base is non-negative if provided
@@ -195,78 +332,30 @@ export class BatchService {
     }
 
     // Validate selling prices are non-negative
-    if (data.selling_price_parent !== undefined && data.selling_price_parent < 0) {
+    if ((data.selling_price_parent_override ?? data.selling_price_parent ?? 0) < 0) {
       throw new ValidationError('Selling price cannot be negative', 'selling_price_parent');
     }
     if (data.cost_per_parent !== undefined && data.cost_per_parent < 0) {
       throw new ValidationError('Cost price cannot be negative', 'cost_per_parent');
     }
 
-    // Normalize expiry on edit: end-of-month ISO when provided, no-expiry sentinel when blank.
-    if (data.expiry_date !== undefined) {
-      if (data.expiry_date && data.expiry_date.trim()) {
-        const norm = normalizeExpiry(data.expiry_date);
-        if (!norm) throw new ValidationError('Invalid expiry date', 'expiry_date');
-        data.expiry_date = norm;
-      } else {
-        data.expiry_date = NO_EXPIRY_SENTINEL;
-      }
-    }
+    if (data.expiry_date !== undefined) data.expiry_date = batchExpiry(data.expiry_date);
 
     // NOTE: cost edits are allowed even after sales. Past sales snapshot their own
     // cost_price into transaction_items, so editing the batch cost only affects future
     // COGS/margin — it does not rewrite already-recorded sales.
+    const { columns, newPrice } = editedPrices(existing, data, existing.conversion_factor ?? 1);
+    const change: Partial<UpdateBatchInput> = { ...data, ...columns };
 
-    // Auto-recalculate base child prices when parent prices change.
-    // Cost may be fractional (3 dp); selling prices stay whole SDG.
-    const cf = existing.conversion_factor ?? 1;
-    if (data.cost_per_parent !== undefined) {
-      data.cost_per_parent = Money.roundCost(data.cost_per_parent);
-      if (cf > 1) {
-        data.cost_per_child = Money.costPerChild(data.cost_per_parent, cf);
-      }
-    }
-    if ((data.selling_price_parent !== undefined || data.selling_price_parent_override !== undefined) && cf > 1) {
-      const newSellParent = data.selling_price_parent_override
-        ?? data.selling_price_parent
-        ?? existing.selling_price_parent_override
-        ?? existing.selling_price_parent
-        ?? 0;
-      data.selling_price_child = Money.divideToChild(newSellParent, cf);
-    }
-
-    // D2: a genuine selling-price edit through this form opts the batch out
-    // of future automatic price-cascade propagation (purchase receiving,
-    // new-batch creation) until the flag is cleared by a cascade-eligible
-    // write — otherwise a deliberate manual price is silently overwritten
-    // by whatever price the next invoice line happens to carry.
-    const priceChanged =
-      (data.selling_price_parent !== undefined && data.selling_price_parent !== existing.selling_price_parent) ||
-      (data.selling_price_parent_override !== undefined && data.selling_price_parent_override !== existing.selling_price_parent_override) ||
-      (data.selling_price_child !== undefined && data.selling_price_child !== existing.selling_price_child) ||
-      (data.selling_price_child_override !== undefined && data.selling_price_child_override !== existing.selling_price_child_override);
-    if (priceChanged) {
-      // Local-time string to match every other timestamp in the schema
-      // (datetime('now','localtime')) — this column is a NULL/NOT-NULL
-      // marker for the cascade check, not a value compared against SQL
-      // dates, but stays consistent for anyone reading the raw column.
-      const n = new Date();
-      const pad = (v: number) => String(v).padStart(2, '0');
-      data.price_manually_set_at =
-        `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())} ${pad(n.getHours())}:${pad(n.getMinutes())}:${pad(n.getSeconds())}`;
-    }
+    // D2: a selling price set through this form is deliberate, so later
+    // deliveries leave it alone until the whole product gets a new price.
+    if (newPrice) change.price_manually_set_at = nowLocal();
 
     let success = false;
     try {
-      success = await this.repo.update(id, existing.version, data);
-    } catch (err: any) {
-      // Keep the batch-number case's more specific copy (it can name the
-      // offending value); everything else goes through the shared mapper
-      // so it surfaces as a field error instead of a generic 500 (H7).
-      if (err?.message?.includes('UNIQUE constraint failed') && err?.message?.includes('idx_batches_product_batch')) {
-        throw new ValidationError(`Batch number "${data.batch_number}" already exists for this product.`, 'batch_number');
-      }
-      throw translateSqlError(err);
+      success = await this.repo.update(id, existing.version, change);
+    } catch (err) {
+      throw this._saveError(err, change.batch_number ?? existing.batch_number, existing.product_name);
     }
 
     if (!success) {
@@ -288,52 +377,16 @@ export class BatchService {
       });
     }
 
-    // Auto-propagate: if selling prices changed AND this is the latest batch,
-    // push the new selling prices to all older batches of the same product.
-    const sellingPriceChanged = (
-      data.selling_price_parent !== undefined ||
-      data.selling_price_parent_override !== undefined ||
-      data.selling_price_child !== undefined ||
-      data.selling_price_child_override !== undefined
-    );
-    if (sellingPriceChanged) {
-      const latestId = await this.repo.getLatestBatchId(existing.product_id!);
-      if (latestId === id) {
-        // Re-read the updated batch to get the final prices
-        const updated = await this.repo.getById(id);
-        if (updated) {
-          const affected = await this.repo.getBatchesForPriceCascade(existing.product_id!, id);
-          const propagated = await this.repo.propagateSellingPrices(
-            existing.product_id!, id,
-            updated.selling_price_parent ?? 0,
-            updated.selling_price_child ?? 0,
-            updated.selling_price_parent_override ?? updated.selling_price_parent ?? 0,
-            updated.selling_price_child_override ?? updated.selling_price_child ?? 0
-          );
-          if (propagated > 0) {
-            this.bus.emit('entity:mutated', {
-              action: 'PROPAGATE_SELLING_PRICE', table: 'products',
-              recordId: existing.product_id!, userId,
-              oldValues: {
-                batches: affected.map(b => ({ batch_id: b.id, selling_price_parent: b.selling_price_parent, selling_price_child: b.selling_price_child })),
-              },
-              newValues: {
-                selling_price_parent: updated.selling_price_parent ?? 0,
-                selling_price_child: updated.selling_price_child ?? 0,
-                source_batch_id: id,
-                batches_updated: propagated,
-              },
-            });
-          }
-        }
-      }
+    const updated = await this.getById(id);
+    if (newPrice && await this.repo.getLatestBatchId(existing.product_id) === id) {
+      await this.passOnPrice(updated, userId);
     }
 
     // Record the PREVIOUS value of every field the patch actually changed — the
     // audit trail otherwise only shows what a batch became, never what it was.
     const { oldValues, newValues } = diffValues(
       existing as unknown as Record<string, unknown>,
-      data as Record<string, unknown>,
+      change as Record<string, unknown>,
     );
 
     this.bus.emit('entity:mutated', {
@@ -341,7 +394,44 @@ export class BatchService {
       recordId: id, userId, oldValues, newValues,
     });
 
-    return await this.getById(id);
+    return updated;
+  }
+
+  /**
+   * Give the product's other batches the price of this one, except those with
+   * a price set by hand. The till sells the oldest stock first, so a new price
+   * would otherwise only count once that is gone. Costs stay: every batch keeps
+   * its own.
+   */
+  async passOnPrice(source: Batch, userId: number): Promise<void> {
+    const price = packPrice(source);
+    if (price <= 0) return;
+    const before = await this.repo.passOnPrices(source.product_id, source.id, priceColumns(
+      { cost: source.cost_per_parent, price, pricePerUnit: unitPrice(source) }, source.conversion_factor ?? 1,
+    ));
+    if (before.length === 0) return;
+    // About a product, not one batch: with table 'batches' it would show up in
+    // the history of whichever batch has the product's number (I1/I2).
+    this.bus.emit('entity:mutated', {
+      action: 'PROPAGATE_SELLING_PRICE', table: 'products',
+      recordId: source.product_id, userId,
+      oldValues: { batches: before },
+      newValues: {
+        selling_price_parent: price,
+        selling_price_child: unitPrice(source),
+        source_batch_id: source.id,
+        batches_updated: before.length,
+      },
+    });
+  }
+
+  /** A failed save as the user should see it. */
+  private _saveError(err: unknown, batchNumber: string | null | undefined, productName: string | undefined): unknown {
+    const known = translateSqlError(err);
+    if (known instanceof ValidationError && known.field === 'batch_number') {
+      return new ValidationError(`Batch number "${batchNumber}" already exists for "${productName}". Use another number.`, 'batch_number');
+    }
+    return known;
   }
 
   async reportDamage(
@@ -423,11 +513,26 @@ export class BatchService {
         throw new BusinessRuleError('This adjustment has already been reversed');
       }
 
+      if (await this.repo.getCountSince(adj.product_id, { adjustment: id })) {
+        throw new BusinessRuleError(
+          `"${adj.product_name}" was counted after this adjustment, so its stock is right already and undoing the adjustment would change it again. ` +
+          'If the stock is wrong, count the product once more.'
+        );
+      }
+
       const batch = await this.repo.getById(adj.batch_id);
       if (!batch) throw new NotFoundError('Batch', adj.batch_id);
 
       const newQty = batch.quantity_base + adj.quantity_base;
-      const newStatus = newQty > 0 && batch.status === 'sold_out' ? 'active' : batch.status;
+      if (newQty < 0) {
+        throw new BusinessRuleError(
+          `This adjustment added ${-adj.quantity_base} units, but only ${batch.quantity_base} are left in the batch. ` +
+          'The others were already sold or removed, so it cannot be reversed.'
+        );
+      }
+      const newStatus = newQty > 0 && batch.status === 'sold_out' ? 'active'
+        : newQty === 0 && batch.status === 'active' ? 'sold_out'
+        : batch.status;
 
       const success = await this.repo.updateQuantityOptimistic(batch.id, newQty, newStatus, batch.version);
       if (!success) throw new ConflictError('Batch was modified concurrently. Please retry.');
@@ -440,7 +545,9 @@ export class BatchService {
         type: 'correction',
         user_id:      userId,
         reverses_adjustment_id: adj.id,
+        cycle_count_id: adj.cycle_count_id,
       });
+      if (adj.cycle_count_id != null) await this.repo.dropCounted(adj.cycle_count_id, adj.product_id);
 
       this.bus.emit('entity:mutated', {
         action: 'REVERSE_ADJUSTMENT', table: 'batches',
@@ -475,11 +582,7 @@ export class BatchService {
     return await this.repo.getBatchDeleteInfo(id);
   }
 
-  async getActiveBatchesForPriceUpdate(productId: number): Promise<Array<{ id: number; batch_number: string | null; quantity_base: number; expiry_date: string }>> {
-    Validate.id(productId, 'Product');
-    return await this.repo.getActiveBatchesForPriceUpdate(productId);
-  }
-
+  /** One price for all of a product's stock on sale, set by hand. Returns how many batches changed. */
   async updateSellingPricesByProduct(
     productId: number,
     sellingPriceParent: number,
@@ -487,16 +590,11 @@ export class BatchService {
     userId: number
   ): Promise<number> {
     Validate.id(productId, 'Product');
+    const { pack, unit } = BatchService._typedPrices(sellingPriceParent, sellingPriceChild);
     const product = await this.productRepo.getById(productId);
-    const cf = product?.conversion_factor ?? 1;
-    const baseChildPrice = cf > 1 ? Money.divideToChild(sellingPriceParent, cf) : sellingPriceParent;
-    // preserveOverrides=false: the effective sale price in FIFO/checkout is
-    // override-first (batch.selling_price_*_override || selling_price_*), and
-    // every batch is created with a non-zero override. Preserving overrides
-    // here meant this call updated the `batches` table and reported success
-    // while the POS kept charging the old price. Clear the overrides so the
-    // newly-typed price actually reaches the till.
-    const count = await this.repo.bulkUpdateSellingPrices(productId, sellingPriceParent, baseChildPrice, sellingPriceChild, false);
+    if (!product) throw new NotFoundError('Product', productId);
+    const fromPack = Money.divideToChild(pack, product.conversion_factor || 1);
+    const count = await this.repo.bulkUpdateSellingPrices(productId, pack, fromPack, unit);
     if (count > 0) {
       // table/recordId identify a PRODUCT (this re-prices every active batch
       // of that product), not a single batch row — recording table:'batches'
@@ -506,10 +604,19 @@ export class BatchService {
       this.bus.emit('entity:mutated', {
         action: 'BULK_UPDATE_BATCH_PRICES', table: 'products',
         recordId: productId, userId,
-        newValues: { selling_price_parent: sellingPriceParent, updated_count: count },
+        oldValues: { selling_price_parent: product.selling_price ?? null, selling_price_child: product.selling_price_child ?? null },
+        newValues: { selling_price_parent: pack, selling_price_child: unit ?? fromPack, updated_count: count },
       });
     }
     return count;
+  }
+
+  /** Prices typed for a product: whole SDG, the pack's above 0. `unit` is null when it follows from the pack's. */
+  private static _typedPrices(packPrice: number, unitPrice: number | null | undefined): { pack: number; unit: number | null } {
+    const pack = Validate.positiveNumber(Money.round(packPrice), 'Selling price');
+    const unit = Money.round(unitPrice ?? 0);
+    if (!(unit >= 0)) throw new ValidationError('Small-unit price cannot be negative', 'selling_price_child');
+    return { pack, unit: unit || null };
   }
 
   // ─── Bulk margin price update ───────────────────────────────────────────────
@@ -574,7 +681,7 @@ export class BatchService {
       let updatedBatches = 0;
       for (const r of rows) {
         updatedBatches += await this.repo.bulkUpdateSellingPrices(
-          r.product_id, r.new_sell_parent, r.new_sell_child, r.new_sell_child, false
+          r.product_id, r.new_sell_parent, r.new_sell_child, r.new_sell_child
         );
       }
       // No single record_id applies to a catalogue-wide re-price — mark it
@@ -613,10 +720,7 @@ export class BatchService {
     }
     for (const item of items) {
       Validate.id(item.product_id, 'Product');
-      Validate.positiveNumber(item.selling_price_parent, 'Selling price');
-      if (item.selling_price_child != null && item.selling_price_child < 0) {
-        throw new ValidationError('Small-unit price cannot be negative', 'selling_price_child');
-      }
+      BatchService._typedPrices(item.selling_price_parent, item.selling_price_child);
     }
 
     return await this.repo.inTransaction(async () => {
@@ -630,13 +734,8 @@ export class BatchService {
       for (const item of items) {
         const product = await this.productRepo.getById(item.product_id);
         if (!product) throw new NotFoundError('Product', item.product_id);
-        const cf = product.conversion_factor && product.conversion_factor > 1 ? product.conversion_factor : 1;
-
-        const sellParent = Money.round(item.selling_price_parent);
-        const derivedChild = cf > 1 ? Money.divideToChild(sellParent, cf) : sellParent;
-        const sellChild = item.selling_price_child != null && item.selling_price_child > 0
-          ? Money.round(item.selling_price_child)
-          : derivedChild;
+        const { pack, unit } = BatchService._typedPrices(item.selling_price_parent, item.selling_price_child);
+        const fromPack = Money.divideToChild(pack, product.conversion_factor || 1);
 
         const before = priceById.get(item.product_id);
         oldPrices.push({
@@ -645,7 +744,7 @@ export class BatchService {
         });
 
         updatedBatches += await this.repo.bulkUpdateSellingPrices(
-          item.product_id, sellParent, derivedChild, sellChild, false
+          item.product_id, pack, fromPack, unit ?? fromPack
         );
       }
       this.bus.emit('entity:mutated', {
@@ -655,7 +754,7 @@ export class BatchService {
         newValues: {
           scope: 'bulk', updatedProducts: items.length, updatedBatches,
           product_ids: items.map((i) => i.product_id),
-          items: items.map((i) => ({ product_id: i.product_id, selling_price_parent: i.selling_price_parent, selling_price_child: i.selling_price_child ?? null })),
+          products: items.map((i) => ({ product_id: i.product_id, selling_price_parent: i.selling_price_parent, selling_price_child: i.selling_price_child ?? null })),
         },
       });
       return { updatedProducts: items.length, updatedBatches };

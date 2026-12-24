@@ -26,10 +26,6 @@ export function registerPurchaseOrderHandlers(router: IpcRouter, services: Servi
     return await services.purchaseOrder.send(id, user!.id);
   }, canManage);
 
-  router.handle('purchaseOrders:shareText', async (_user, id: number) => {
-    return await services.purchaseOrder.shareText(id);
-  }, canView);
-
   router.handle('purchaseOrders:close', async (user, id: number, reason: string) => {
     return await services.purchaseOrder.close(id, reason, user!.id);
   }, canManage);

@@ -16,13 +16,14 @@
     "build:licensed": "node scripts/build-licensed.js",
     "build:unlicensed": "node scripts/build-unlicensed.js",
     "postinstall": "electron-builder install-app-deps",
-    "tsc": "tsc --noEmit",
+    "tsc": "npm run typecheck",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.renderer.json && tsc --noEmit -p tests/tsconfig.json",
     "tsc:build": "tsc",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
+    "preview:corrections": "npm run compile && cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/preview-corrections.js",
     "start:server": "tsx src/platform/server/index.ts",
-    "start:server:pg": "cross-env DB_TYPE=postgres tsx src/platform/server/index.ts",
     "license-bot": "node tools/license-bot.js"
   },
   "keywords": [
@@ -67,6 +68,7 @@
     "jest": "^30.2.0",
     "lucide-react": "^0.575.0",
     "node-telegram-bot-api": "^0.67.0",
+    "pg": "^8.13.0",
     "postcss": "^8.5.6",
     "promptfoo": "^0.121.2",
     "react": "^18.3.1",
@@ -74,7 +76,9 @@
     "react-i18next": "^16.5.4",
     "react-router-dom": "^6.30.3",
     "recharts": "^3.7.0",
+    "shepherd.js": "^15.2.1",
     "sonner": "^2.0.7",
+    "sql.js": "^1.10.0",
     "supertest": "^7.2.2",
     "tailwind-merge": "^3.5.0",
     "tailwindcss": "^3.4.19",
@@ -83,6 +87,7 @@
     "tsx": "^4.21.0",
     "typescript": "^5.9.3",
     "vite": "^5.4.21",
+    "xlsx": "^0.18.5",
     "zustand": "^5.0.11"
   },
   "dependencies": {
@@ -90,14 +95,7 @@
     "bytenode": "^1.5.7",
     "cors": "^2.8.6",
     "express": "^5.2.1",
-    "express-rate-limit": "^8.3.1",
-    "pdfjs-dist": "^5.5.207",
-    "shepherd.js": "^15.2.1",
-    "sql.js": "^1.10.0",
-    "xlsx": "^0.18.5"
-  },
-  "optionalDependencies": {
-    "pg": "^8.13.0"
+    "express-rate-limit": "^8.3.1"
   },
   "build": {
     "appId": "com.pharmasys.app",

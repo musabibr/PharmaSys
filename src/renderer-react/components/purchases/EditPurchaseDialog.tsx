@@ -3,29 +3,16 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Loader2, Plus, Trash2, SplitSquareHorizontal, Bookmark, ChevronDown, ChevronRight, Pencil, Download, CheckCircle2, Undo2 } from 'lucide-react';
-import * as XLSX from 'xlsx';
-import { api, throwIfError } from '@/api';
-import type { Purchase, PurchasePendingItem, CreatePurchaseItemInput } from '@/api/types';
+import { api } from '@/api';
+import { invalidateProducts } from '@/stores/products.store';
+import type { Purchase, PurchasePendingItem } from '@/api/types';
 import { useApiCall } from '@/api/hooks';
-import { formatCurrency, formatCost, formatDate } from '@/lib/utils';
-import { PendingItemEditDialog, parseDraft, draftToRaw } from './PendingItemEditDialog';
-import type { PendingItemDraft } from './PendingItemEditDialog';
-
-function isoToDisplay(iso: string): string {
-  if (!iso) return '';
-  const [y, m, d] = iso.split('-');
-  if (!y || !m || !d) return iso;
-  return `${d}/${m}/${y.slice(-2)}`;
-}
-
-function displayToIso(display: string): string {
-  const match = display.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
-  if (!match) return '';
-  const [, d, m, y] = match;
-  const fullYear = y.length === 2 ? `20${y}` : y;
-  return `${fullYear}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
-}
+import { formatCurrency, formatCost, formatDate, formatQuantity, unitLabel } from '@/lib/utils';
+import { saveSheet } from '@/lib/spreadsheet';
+import { editedParkedLine, parkedLineToRaw, readParkedLine, toPurchaseItem, type ParkedLine } from './lines';
+import { LineDialog } from './LineDialog';
 import { Button } from '@/components/ui/button';
+import { DateField } from '@/components/ui/date-field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
@@ -80,7 +67,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
   const [supplierId, setSupplierId] = useState<string>('none');
   const [invoiceRef, setInvoiceRef] = useState('');
   const [purchaseDate, setPurchaseDate] = useState('');
-  const [dateDisplay, setDateDisplay] = useState('');
+  const [dateValid, setDateValid] = useState(true);
   const [notes, setNotes] = useState('');
   const [alertDays, setAlertDays] = useState(7);
   const [totalAmount, setTotalAmount] = useState(0);
@@ -91,11 +78,8 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
   const [pendingExpanded, setPendingExpanded] = useState(false);
   const [deletingPendingId, setDeletingPendingId] = useState<number | null>(null);
   const [completingPendingId, setCompletingPendingId] = useState<number | null>(null);
-  const [savingPendingId, setSavingPendingId] = useState<number | null>(null);
-  // Edit dialog for parked items
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [editingPendingItem, setEditingPendingItem] = useState<PurchasePendingItem | null>(null);
-  const [editingPendingDraft, setEditingPendingDraft] = useState<PendingItemDraft | null>(null);
+  /** The parked item in the edit dialog. */
+  const [editingParked, setEditingParked] = useState<PurchasePendingItem | null>(null);
   // Inline paid payment editing
   const [editingPaidId, setEditingPaidId] = useState<number | null>(null);
   const [editPaidAmount, setEditPaidAmount] = useState(0);
@@ -106,7 +90,6 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
       setSupplierId(purchase.supplier_id ? String(purchase.supplier_id) : 'none');
       setInvoiceRef(purchase.invoice_reference ?? '');
       setPurchaseDate(purchase.purchase_date);
-      setDateDisplay(isoToDisplay(purchase.purchase_date));
       setNotes(purchase.notes ?? '');
       setAlertDays(purchase.alert_days_before ?? 7);
       setTotalAmount(purchase.total_amount);
@@ -126,9 +109,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
       setRemovedIds(new Set());
       setPendingItems([]);
       setPendingExpanded(false);
-      setEditDialogOpen(false);
-      setEditingPendingItem(null);
-      setEditingPendingDraft(null);
+      setEditingParked(null);
 
       // Load pending items asynchronously
       api.purchases.getPendingItems(purchase.id).then(items => {
@@ -248,6 +229,21 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
     }));
   };
 
+  const saveParkedLine = async (line: ParkedLine) => {
+    if (!editingParked) return;
+    try {
+      const before = readParkedLine(editingParked.raw_data, editingParked.notes);
+      const updated = await api.purchases.updatePendingItem(
+        editingParked.id, parkedLineToRaw(editedParkedLine(before, line)), line.notes || null
+      );
+      setPendingItems(prev => prev.map(p => p.id === updated.id ? updated : p));
+      setEditingParked(null);
+      toast.success(t('Parked item updated'));
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : t('Failed to update parked item'));
+    }
+  };
+
   const handleSave = async () => {
     if (hasScheduleChanges && !isScheduleValid) {
       toast.error(t('Installment amounts must equal purchase total'));
@@ -269,13 +265,15 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
       });
 
       if (hasScheduleChanges) {
-        if (hasStructuralChanges) {
-          // Structure changed (adds/removals) — replace all unpaid with new schedule
+        if (hasStructuralChanges || totalAmount !== purchase.total_amount) {
+          // Structure changed (adds/removals) — replace all unpaid with new schedule.
+          // A new total does the same: the server has just fitted the stored
+          // instalments to it and may have removed some of them.
           const allUnpaid = [
             ...unpaidPayments.map(p => ({ amount: p.amount, due_date: p.due_date })),
             ...newInstallments.map(i => ({ amount: i.amount, due_date: i.due_date })),
           ];
-          await api.purchases.replaceUnpaidSchedule(purchase.id, allUnpaid);
+          if (allUnpaid.length > 0) await api.purchases.replaceUnpaidSchedule(purchase.id, allUnpaid);
         } else {
           // Only amounts/dates changed — use existing update
           const payments = unpaidPayments.map(p => ({ id: p.id, amount: p.amount, due_date: p.due_date }));
@@ -293,51 +291,19 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
     }
   };
 
-  const exportAllParked = () => {
-    if (pendingItems.length === 0) return;
-    const rows = pendingItems.map(pi => {
-      const d = parseDraft(pi.raw_data, pi.notes);
-      return {
-        [t('Name')]: d.name,
-        [t('Quantity')]: d.quantity,
-        [t('Cost/Parent')]: d.costPerParent,
-        [t('Sell Price')]: d.sellPrice,
-        [t('Sell Price Child')]: d.sellPriceChild,
-        [t('Expiry Date')]: d.expiryDate,
-        [t('Batch Number')]: d.batchNumber,
-        [t('Parent Unit')]: d.parentUnit,
-        [t('Child Unit')]: d.childUnit,
-        [t('Conv. Factor')]: d.convFactor,
-        [t('Notes')]: d.notes,
-        [t('Created')]: pi.created_at.slice(0, 10),
-      };
+  const exportParked = async (items: PurchasePendingItem[], sheet: string, file: string) => {
+    const headings = [
+      t('Name'), t('Quantity'), t('Cost/Parent'), t('Sell Price'), t('Sell Price Child'), t('Expiry Date'),
+      t('Batch Number'), t('Parent Unit'), t('Child Unit'), t('Conv. Factor'), t('Notes'), t('Created'),
+    ];
+    const rows = items.map((item) => {
+      const d = readParkedLine(item.raw_data, item.notes);
+      return [
+        d.name, d.quantity, d.costPerParent, d.sellPrice, d.sellPriceChild, d.expiryDate,
+        d.batchNumber, d.parentUnit, d.childUnit, d.convFactor, d.notes, item.created_at.slice(0, 10),
+      ];
     });
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, t('Parked Items'));
-    XLSX.writeFile(wb, `parked-items-${purchase.purchase_number}.xlsx`);
-  };
-
-  const exportSingleParked = (pi: PurchasePendingItem) => {
-    const d = parseDraft(pi.raw_data, pi.notes);
-    const rows = [{
-      [t('Name')]: d.name,
-      [t('Quantity')]: d.quantity,
-      [t('Cost/Parent')]: d.costPerParent,
-      [t('Sell Price')]: d.sellPrice,
-      [t('Sell Price Child')]: d.sellPriceChild,
-      [t('Expiry Date')]: d.expiryDate,
-      [t('Batch Number')]: d.batchNumber,
-      [t('Parent Unit')]: d.parentUnit,
-      [t('Child Unit')]: d.childUnit,
-      [t('Conv. Factor')]: d.convFactor,
-      [t('Notes')]: d.notes,
-      [t('Created')]: pi.created_at.slice(0, 10),
-    }];
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, t('Parked Item'));
-    XLSX.writeFile(wb, `parked-item-${pi.id}.xlsx`);
+    await saveSheet({ file, sheet, headings, rows });
   };
 
   return (
@@ -352,19 +318,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className="text-sm font-medium">{t('Purchase Date')}</label>
-              <Input
-                type="text"
-                value={dateDisplay}
-                onChange={e => setDateDisplay(e.target.value)}
-                onBlur={() => {
-                  const iso = displayToIso(dateDisplay);
-                  if (iso) {
-                    setPurchaseDate(iso);
-                    setDateDisplay(isoToDisplay(iso));
-                  }
-                }}
-                placeholder="dd/mm/yy"
-              />
+              <DateField value={purchaseDate} onChange={setPurchaseDate} onValidityChange={setDateValid} aria-label={t('Purchase Date')} />
             </div>
             <div className="space-y-1.5">
               <label className="text-sm font-medium">{t('Invoice Number')}</label>
@@ -650,7 +604,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                   variant="outline"
                   size="sm"
                   className="gap-1.5 h-7 text-xs border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/30"
-                  onClick={exportAllParked}
+                  onClick={() => exportParked(pendingItems, t('Parked Items'), `parked-items-${purchase.purchase_number}.xlsx`)}
                   title={t('Export all parked items to Excel')}
                 >
                   <Download className="h-3.5 w-3.5" />
@@ -661,7 +615,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
               {pendingExpanded && (
                 <div className="space-y-2 pt-1">
                   {pendingItems.map(pi => {
-                    const parsed = parseDraft(pi.raw_data, pi.notes);
+                    const parsed = readParkedLine(pi.raw_data, pi.notes);
                     const isCompleting = completingPendingId === pi.id;
                     const isDeleting   = deletingPendingId   === pi.id;
                     const isBusy       = isCompleting || isDeleting;
@@ -672,12 +626,13 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                           <div className="flex-1 min-w-0">
                             <p className="font-medium text-sm truncate">{parsed.name || t('Unknown item')}</p>
                             <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5 text-xs text-muted-foreground">
-                              {parsed.quantity > 0 && <span>{t('Qty')}: {parsed.quantity} {parsed.parentUnit}</span>}
+                              {parsed.matchedProductId && <span className="flex items-center gap-1 text-foreground"><Badge variant="default" className="text-[10px]">{t('Existing')}</Badge><bdi>{parsed.matchedProductName}</bdi></span>}
+                              {parsed.quantity > 0 && <span>{t('Qty')}: {formatQuantity(Math.round(parsed.quantity * parsed.convFactor), parsed.parentUnit, parsed.childUnit, parsed.convFactor)}</span>}
                               {parsed.costPerParent > 0 && <span>{t('Cost')}: {formatCost(parsed.costPerParent)}</span>}
                               {parsed.sellPrice > 0 && <span>{t('Sell')}: {formatCurrency(parsed.sellPrice)}</span>}
                               {parsed.expiryDate && <span>{t('Exp')}: {parsed.expiryDate}</span>}
                               {parsed.batchNumber && <span>{t('Batch')}: {parsed.batchNumber}</span>}
-                              {parsed.childUnit && <span>{parsed.parentUnit} → {parsed.convFactor}× {parsed.childUnit}</span>}
+                              {parsed.childUnit && <span>1 {unitLabel(parsed.parentUnit)} = {parsed.convFactor} {unitLabel(parsed.childUnit)}</span>}
                             </div>
                             {parsed.notes && (
                               <p className="text-xs text-muted-foreground mt-0.5 italic">{parsed.notes}</p>
@@ -688,11 +643,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                               variant="ghost" size="icon"
                               className="h-7 w-7 text-muted-foreground hover:text-primary"
                               title={t('Edit')} disabled={isBusy}
-                              onClick={() => {
-                                setEditingPendingItem(pi);
-                                setEditingPendingDraft(parseDraft(pi.raw_data, pi.notes));
-                                setEditDialogOpen(true);
-                              }}
+                              onClick={() => setEditingParked(pi)}
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </Button>
@@ -705,21 +656,8 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                                 if (!(await confirm({ description: t('Complete this parked item and add it to inventory?') }))) return;
                                 setCompletingPendingId(pi.id);
                                 try {
-                                  const itemData: CreatePurchaseItemInput = {
-                                    quantity: parsed.quantity || 1,
-                                    cost_per_parent: parsed.costPerParent,
-                                    selling_price_parent: parsed.sellPrice,
-                                    selling_price_child: parsed.sellPriceChild || undefined,
-                                    expiry_date: parsed.expiryDate || new Date().toISOString().slice(0, 10),
-                                    batch_number: parsed.batchNumber || undefined,
-                                    new_product: {
-                                      name: parsed.name,
-                                      parent_unit: parsed.parentUnit || 'Unit',
-                                      child_unit: parsed.childUnit || undefined,
-                                      conversion_factor: parsed.convFactor || 1,
-                                    },
-                                  };
-                                  throwIfError(await api.purchases.completePendingItem(pi.id, itemData));
+                                  await api.purchases.completePendingItem(pi.id, toPurchaseItem(parsed));
+                                  invalidateProducts();
                                   setPendingItems(prev => prev.filter(p => p.id !== pi.id));
                                   toast.success(t('Item completed and added to purchase'));
                                   onSaved();
@@ -736,7 +674,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                               variant="ghost" size="icon"
                               className="h-7 w-7 text-muted-foreground hover:text-primary"
                               title={t('Export this item')} disabled={isBusy}
-                              onClick={() => exportSingleParked(pi)}
+                              onClick={() => exportParked([pi], t('Parked Item'), `parked-item-${pi.id}.xlsx`)}
                             >
                               <Download className="h-3.5 w-3.5" />
                             </Button>
@@ -748,7 +686,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                                 if (!(await confirm({ description: t('Remove this parked item permanently?'), destructive: true }))) return;
                                 setDeletingPendingId(pi.id);
                                 try {
-                                  throwIfError(await api.purchases.deletePendingItem(pi.id));
+                                  await api.purchases.deletePendingItem(pi.id);
                                   setPendingItems(prev => prev.filter(p => p.id !== pi.id));
                                 } catch {
                                   toast.error(t('Failed to delete parked item'));
@@ -785,7 +723,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
             {t('Cancel')}
           </Button>
-          <Button onClick={handleSave} disabled={saving || (hasScheduleChanges && !isScheduleValid)}>
+          <Button onClick={handleSave} disabled={saving || !dateValid || (hasScheduleChanges && !isScheduleValid)}>
             {saving && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
             {t('Save Changes')}
           </Button>
@@ -793,31 +731,11 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
       </DialogContent>
 
       {/* Edit parked item dialog */}
-      <PendingItemEditDialog
-        item={editingPendingDraft}
-        open={editDialogOpen}
-        onOpenChange={open => {
-          setEditDialogOpen(open);
-          if (!open) { setEditingPendingItem(null); setEditingPendingDraft(null); }
-        }}
-        onSave={async (draft) => {
-          if (!editingPendingItem) return;
-          setSavingPendingId(editingPendingItem.id);
-          try {
-            const updated = throwIfError(await api.purchases.updatePendingItem(
-              editingPendingItem.id, draftToRaw(draft), draft.notes || null
-            ));
-            setPendingItems(prev => prev.map(p => p.id === editingPendingItem.id ? updated : p));
-            setEditDialogOpen(false);
-            setEditingPendingItem(null);
-            setEditingPendingDraft(null);
-            toast.success(t('Parked item updated'));
-          } catch (err: unknown) {
-            toast.error(err instanceof Error ? err.message : t('Failed to update parked item'));
-          } finally {
-            setSavingPendingId(null);
-          }
-        }}
+      <LineDialog
+        line={editingParked && readParkedLine(editingParked.raw_data, editingParked.notes)}
+        title={t('Edit Parked Item')}
+        onClose={() => setEditingParked(null)}
+        onSave={saveParkedLine}
       />
     </Dialog>
   );

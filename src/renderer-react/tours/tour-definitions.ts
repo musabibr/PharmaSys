@@ -175,7 +175,7 @@ export const TOURS: TourDefinition[] = [
         id: 'inv-bulk-import',
         target: '[data-tour="inv-bulk-import"]',
         title: 'Bulk Import',
-        text: 'Import many products at once from a CSV file. Great for initial setup or large stock updates.',
+        text: 'Import many products at once from an Excel or CSV file. Great for initial setup or large stock updates.',
         position: 'bottom',
         requiredPermission: 'inventory.products.bulk_import',
       },

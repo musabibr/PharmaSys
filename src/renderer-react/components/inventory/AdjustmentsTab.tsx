@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { api } from '@/api';
+import { api, localMessage } from '@/api';
 import type { InventoryAdjustment, AdjustmentType, Product, Batch } from '@/api/types';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -20,7 +20,7 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Undo2, Plus, Pencil, Search, RotateCcw } from 'lucide-react';
-import { usePermission } from '@/hooks/usePermission';
+import { useAnyPermission } from '@/hooks/usePermission';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useDebounce } from '@/hooks/useDebounce';
 import { DataPagination } from '@/components/ui/data-pagination';
@@ -62,7 +62,7 @@ export function AdjustmentsTab() {
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const canManage = usePermission('inventory.batches.damage');
+  const canManage = useAnyPermission(['inventory.batches.damage', 'inventory.batches.adjust']);
   const confirm = useConfirm();
 
   const fetchAdjustments = useCallback(async () => {
@@ -305,7 +305,7 @@ export function AdjustmentsTab() {
                       <TableCell className="text-end font-mono">
                         {adj.quantity_base > 0 ? `-${adj.quantity_base}` : `+${Math.abs(adj.quantity_base)}`}
                       </TableCell>
-                      <TableCell className="max-w-[200px] truncate" title={adj.reason || ''}>{adj.reason || '-'}</TableCell>
+                      <TableCell className="max-w-[200px] truncate" title={localMessage(adj.reason ?? '')}>{localMessage(adj.reason ?? '') || '-'}</TableCell>
                       <TableCell>{adj.username}</TableCell>
                       {canManage && (
                         <TableCell className="text-end">
@@ -427,7 +427,7 @@ export function AdjustmentsTab() {
               <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t('Optional note')} />
             </div>
           </div>
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)} disabled={submitting}>{t('Cancel')}</Button>
             <Button onClick={submitAdjustment} disabled={submitting || !batchId || !quantity}>
               {editingId !== null ? t('Save changes') : t('Create')}

@@ -4,12 +4,20 @@
     "baseUrl": "../src",
     "rootDir": "..",
     "noEmit": true,
-    "types": ["jest", "node"]
+    "lib": ["ES2020", "DOM"],
+    "types": ["jest", "node"],
+    "paths": {
+      "@core/*": ["core/*"],
+      "@transport/*": ["transport/*"],
+      "@platform/*": ["platform/*"],
+      "@/*": ["renderer-react/*"]
+    }
   },
   "include": [
     "../src/core/**/*.ts",
     "../src/transport/**/*.ts",
     "../src/platform/**/*.ts",
     "./**/*.ts"
-  ]
+  ],
+  "exclude": ["../node_modules"]
 }

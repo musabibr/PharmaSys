@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { api } from '@/api';
 import type { Transaction, TransactionType, PaymentMethod, User } from '@/api/types';
 import { useAuthStore } from '@/stores/auth.store';
-import { usePermission, useAnyPermission } from '@/hooks/usePermission';
+import { usePermission } from '@/hooks/usePermission';
 import { useDebounce } from '@/hooks/useDebounce';
 import { formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -44,7 +44,7 @@ import {
   FileText,
   Printer,
 } from 'lucide-react';
-import { printHtml } from '@/lib/print';
+import { allPages, html, printHtml } from '@/lib/print';
 import { DataPagination } from '@/components/ui/data-pagination';
 import { TransactionDetailSheet } from './TransactionDetailSheet';
 import { ReturnDialog } from './ReturnDialog';
@@ -126,8 +126,8 @@ export function TransactionsPage() {
   const [users, setUsers] = useState<User[]>([]);
 
   useEffect(() => {
-    api.users.getAll().then((res) => setUsers(Array.isArray(res) ? res : [])).catch(() => {});
-  }, []);
+    if (isAdmin) api.users.getAll().then(setUsers).catch(() => {});
+  }, [isAdmin]);
 
   // ---- Data state ----
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -149,27 +149,21 @@ export function TransactionsPage() {
   const [returnTargetId, setReturnTargetId] = useState<number | null>(null);
 
   // ---- Fetch transactions ----
+  const apiFilters = useMemo(() => {
+    const f: Record<string, unknown> = { start_date: filters.startDate, end_date: filters.endDate };
+    if (filters.type !== 'all') f.transaction_type = filters.type;
+    if (filters.paymentMethod !== 'all') f.payment_method = filters.paymentMethod;
+    if (debouncedSearch.trim()) f.search = debouncedSearch.trim();
+    if (filters.showVoided) f.is_voided = true;
+    // The server limits people without "View All Transactions" to their own.
+    if (filters.cashierId) f.user_id = Number(filters.cashierId);
+    return f;
+  }, [filters, debouncedSearch]);
+
   const fetchTransactions = useCallback(async () => {
     setLoading(true);
     try {
-      const apiFilters: Record<string, unknown> = {
-        start_date: filters.startDate,
-        end_date: filters.endDate,
-        page,
-        limit: PAGE_SIZE,
-      };
-      if (filters.type !== 'all') apiFilters.transaction_type = filters.type;
-      if (filters.paymentMethod !== 'all') apiFilters.payment_method = filters.paymentMethod;
-      if (debouncedSearch.trim()) apiFilters.search = debouncedSearch.trim();
-      if (filters.showVoided) apiFilters.is_voided = true;
-      if (isAdmin) {
-        if (filters.cashierId) apiFilters.user_id = Number(filters.cashierId);
-      } else {
-        // Non-admin: only see own transactions (voided or not)
-        apiFilters.user_id = currentUser!.id;
-      }
-
-      const result = await api.transactions.getAll(apiFilters);
+      const result = await api.transactions.getAll({ ...apiFilters, page, limit: PAGE_SIZE });
       setTransactions(Array.isArray(result.data) ? result.data : []);
       setTotalPages(result.totalPages ?? 1);
       setTotal(result.total ?? 0);
@@ -181,7 +175,7 @@ export function TransactionsPage() {
     } finally {
       setLoading(false);
     }
-  }, [filters, debouncedSearch, page, t, isAdmin, currentUser]);
+  }, [apiFilters, page, t]);
 
   useEffect(() => {
     fetchTransactions();
@@ -252,10 +246,18 @@ export function TransactionsPage() {
   }
 
   // ---- Print handler ----
-  function handlePrint() {
+  async function handlePrint() {
     if (transactions.length === 0) return;
 
-    const rows = transactions
+    let all: Transaction[];
+    try {
+      all = await allPages((p) => api.transactions.getAll({ ...apiFilters, ...p }));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('Failed to load transactions'));
+      return;
+    }
+
+    const rows = all
       .map((txn) => {
         let typeLabel: string = txn.transaction_type;
         let typeBadge = 'badge badge-green';
@@ -281,7 +283,7 @@ export function TransactionsPage() {
         const cashAmt = txn.cash_tendered || 0;
         const bankAmt = (txn.total_amount || 0) - cashAmt;
 
-        return `<tr>
+        return html`<tr>
           <td>${txn.transaction_number || '\u2014'}</td>
           <td style="white-space:nowrap">${formatDateTime(txn.created_at)}</td>
           <td>${txn.username || '\u2014'}</td>
@@ -294,10 +296,9 @@ export function TransactionsPage() {
           <td class="num">${formatCurrency(txn.total_amount)}</td>
           <td><span class="${statusBadge}">${statusLabel}</span></td>
         </tr>`;
-      })
-      .join('');
+      });
 
-    const html = `
+    const printout = html`
       <div class="header">
         <div>
           <h2>${t('Transactions Report')}</h2>
@@ -305,10 +306,11 @@ export function TransactionsPage() {
         </div>
       </div>
       <div class="summary">
-        <p><strong>${t('Total Transactions')}:</strong> ${transactions.length}</p>
+        <p><strong>${t('Total Transactions')}:</strong> ${all.length}</p>
+        ${canViewTotals && html`
         <p><strong>${t('Total Sales')}:</strong> ${formatCurrency(summary.totalSales)}</p>
         <p><strong>${t('Total Returns')}:</strong> ${formatCurrency(summary.totalReturns)}</p>
-        <p><strong>${t('Net Sales')}:</strong> ${formatCurrency(summary.netSales)}</p>
+        <p><strong>${t('Net Sales')}:</strong> ${formatCurrency(summary.netSales)}</p>`}
       </div>
       <table>
         <thead>
@@ -330,7 +332,7 @@ export function TransactionsPage() {
       </table>
     `;
 
-    printHtml(html);
+    printHtml(printout);
   }
 
   // ---- Type badge variant mapping ----

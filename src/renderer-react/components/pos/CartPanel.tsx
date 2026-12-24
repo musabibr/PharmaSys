@@ -7,7 +7,8 @@ import { usePermission } from '@/hooks/usePermission';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
-import { formatCurrency } from '@/lib/utils';
+import { formatCurrency, unitLabel } from '@/lib/utils';
+import { lineAmounts } from '../../../core/common/sale-math';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -89,10 +90,8 @@ export function CartPanel({ onCheckout, onHold, onRetrieveHeld, shiftOpen }: Car
         ) : (
           <div className="divide-y">
             {items.map((item, index) => {
-              const unitLabel = item.unit_type === 'parent' ? item.parent_unit : item.child_unit;
-              const lineGross = item.unit_price * item.quantity;
-              const lineDiscount = Math.floor(lineGross * (item.discount_percent / 100));
-              const lineTotal = lineGross - lineDiscount;
+              const unit = unitLabel(item.unit_type === 'parent' ? item.parent_unit : item.child_unit);
+              const lineTotal = lineAmounts(item.unit_price, item.quantity, item.discount_percent).net;
 
               return (
                 <div key={`${item.product_id}-${item.unit_type}-${index}`} className="px-4 py-3">
@@ -103,7 +102,7 @@ export function CartPanel({ onCheckout, onHold, onRetrieveHeld, shiftOpen }: Car
                         {item.product_name}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        {item.quantity} &times; {formatCurrency(item.unit_price)}/{unitLabel}
+                        {item.quantity} &times; {formatCurrency(item.unit_price)}/{unit}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
@@ -203,7 +202,7 @@ export function CartPanel({ onCheckout, onHold, onRetrieveHeld, shiftOpen }: Car
               <Button
                 data-tour="pos-hold"
                 variant="outline"
-                className="flex-1"
+                className="flex-1 px-2"
                 disabled={isEmpty || !shiftOpen}
                 onClick={onHold}
               >
@@ -211,7 +210,7 @@ export function CartPanel({ onCheckout, onHold, onRetrieveHeld, shiftOpen }: Car
               </Button>
               <Button
                 variant="outline"
-                className="flex-1"
+                className="flex-1 px-2"
                 onClick={onRetrieveHeld}
               >
                 {t('Retrieve Held')}

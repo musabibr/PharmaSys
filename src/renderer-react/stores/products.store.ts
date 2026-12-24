@@ -102,3 +102,11 @@ export function invalidateProducts(): void {
 export function loadProducts(opts?: { force?: boolean }): Promise<Product[]> {
   return useProductsStore.getState().ensureLoaded(opts);
 }
+
+/** The list as it is now, for decisions that would be wrong with an old or empty one, such as "no such product yet". Fails when it can't be loaded. */
+export async function requireProducts(): Promise<Product[]> {
+  const products = await loadProducts({ force: true });
+  const { error } = useProductsStore.getState();
+  if (error) throw new Error(error);
+  return products;
+}

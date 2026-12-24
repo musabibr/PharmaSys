@@ -2,10 +2,11 @@ import { useState, useMemo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { api } from '@/api';
-import { useCartStore } from '@/stores/cart.store';
+import { cartTotals, useCartStore } from '@/stores/cart.store';
 import { useSettingsStore } from '@/stores/settings.store';
 import { useShiftStore } from '@/stores/shift.store';
 import { useAuthStore } from '@/stores/auth.store';
+import { buildSale } from '@/lib/checkout';
 import { formatCurrency } from '@/lib/utils';
 import { usePermission } from '@/hooks/usePermission';
 import { Button } from '@/components/ui/button';
@@ -28,7 +29,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { ShoppingCart, CreditCard, Banknote, ArrowLeftRight, AlertTriangle, Wallet } from 'lucide-react';
-import type { PaymentMethod, Transaction, CashExchangeValidationSettings, CashAvailabilityValidation } from '@/api/types';
+import type { PaymentMethod, Transaction, CashExchangeValidationSettings } from '@/api/types';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -56,10 +57,11 @@ const PAYMENT_METHODS: Array<{ value: PaymentMethod; labelKey: string; icon: typ
 
 export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalProps) {
   const { t } = useTranslation();
-  const cart = useCartStore();
+  const items = useCartStore((s) => s.items);
+  const clearCart = useCartStore((s) => s.clear);
   const getBankConfig = useSettingsStore((s) => s.getBankConfig);
-  const { currentShift } = useShiftStore();
-  const { currentUser } = useAuthStore();
+  const currentShift = useShiftStore((s) => s.currentShift);
+  const currentUser = useAuthStore((s) => s.currentUser);
 
   // ---- Form state ----
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
@@ -97,7 +99,6 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
     try {
       const settings = await api.cashExchanges.getValidationSettings();
       setValidationSettings(settings);
-      console.log('Validation settings loaded:', settings);
       
       // Load current drawer balance if shift is open
       if (currentShift?.id) {
@@ -107,7 +108,6 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
             shiftId: currentShift.id,
             adminOverride: false
           });
-          console.log('Drawer balance loaded:', validation.availableCash);
           setDrawerBalance(validation.availableCash);
         } catch (err) {
           console.error('Failed to load drawer balance:', err);
@@ -124,10 +124,8 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
     return all.filter((b) => b.enabled);
   }, [getBankConfig]);
 
-  const subtotal = cart.getSubtotal();
-  const lineDiscountTotal = cart.getDiscountTotal();
+  const { gross: subtotal, discount: lineDiscountTotal, net: totalBeforeExtra } = cartTotals(items);
   const parsedExtraDiscount = Math.max(0, parseInt(extraDiscount, 10) || 0);
-  const totalBeforeExtra = cart.getTotal();
   const totalAmount = Math.max(0, totalBeforeExtra - parsedExtraDiscount);
 
   const needsBankInfo = paymentMethod === 'bank_transfer' || paymentMethod === 'mixed';
@@ -157,7 +155,6 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
     if (!currentShift?.id || !validationSettings?.enabled) return;
 
     const exchangeAmount = (parseInt(bankReceivedAmount, 10) || 0) - totalAmount;
-    console.log('Validating cash exchange:', { exchangeAmount, drawerBalance, currentShift });
     
     try {
       const validation = await api.cashExchanges.validateCashAvailability({
@@ -166,7 +163,6 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
         adminOverride: adminOverride
       });
 
-      console.log('Validation result:', validation);
       setDrawerBalance(validation.availableCash);
 
       if (validation.warning) {
@@ -182,7 +178,6 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
             required: validation.requiredCash
           });
         }
-        console.log('Warning message:', warningMessage);
         setCashExchangeWarning(warningMessage);
         setShowCashExchangeWarning(true);
       } else {
@@ -222,7 +217,6 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
             });
           }
         }
-        console.log('Error message:', errorMessage);
         setCashExchangeWarning(errorMessage);
         setShowCashExchangeWarning(true);
       }
@@ -231,7 +225,7 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
 
   // ---- Validation ----
   function validate(): string | null {
-    if (cart.items.length === 0) {
+    if (items.length === 0) {
       return t('Cart is empty');
     }
     if (totalAmount <= 0) {
@@ -304,57 +298,29 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
     setLoading(true);
 
     try {
-      const transactionData: Record<string, unknown> = {
-        transaction_type: 'sale',
-        subtotal,
-        discount_amount: lineDiscountTotal + parsedExtraDiscount,
-        total_amount: totalAmount,
-        payment_method: paymentMethod,
-        cash_tendered: paymentMethod === 'cash' ? (parsedCashTendered > 0 ? parsedCashTendered : totalAmount) : cashAmount,
-        customer_name: customerName.trim() || null,
-        customer_phone: customerPhone.trim() || null,
-        notes: notes.trim() || null,
-        items: cart.items.map((item) => ({
-          product_id: item.product_id,
-          quantity: item.quantity,
-          unit_type: item.unit_type,
-          unit_price: item.unit_price,
-          discount_percent: item.discount_percent,
-        })),
-      };
-
-      if (needsBankInfo) {
-        transactionData.bank_name = bankName;
-        transactionData.reference_number = referenceNumber.trim();
-        if (paymentMethod === 'bank_transfer' && parsedBankReceivedAmount > totalAmount) {
-          transactionData.bank_received_amount = parsedBankReceivedAmount;
-          const exchangeAmount = parsedBankReceivedAmount - totalAmount;
-          transactionData.cash_exchange = {
-            bank_name: bankName,
-            reference_number: referenceNumber.trim(),
-            bank_amount: exchangeAmount,
-            cash_amount: exchangeAmount,
-            admin_override: adminOverride,
-          };
-        }
-      }
-
-      if (isMixed) {
-        transactionData.payment = {
-          cash: cashAmount,
-          bank: parsedBankAmount,
-        };
-      }
+      const sale = buildSale(items, {
+        paymentMethod,
+        extraDiscount: parsedExtraDiscount,
+        cashReceived: parsedCashTendered,
+        bankAmount: parsedBankAmount,
+        bankReceived: parsedBankReceivedAmount,
+        bankName,
+        referenceNumber,
+        customerName,
+        customerPhone,
+        notes,
+        adminOverride,
+      });
 
       // H7: both preload bridges throw on failure, so the old inline
       // `if (result?.error)` branch here was unreachable — a third
       // error-unwrapping layer that only looked like it was doing something.
       // Its CONFLICT-specific copy is preserved in the catch below, keyed off
       // the `code` the preload attaches to the Error.
-      const result = await api.transactions.create(transactionData) as Transaction;
+      const result = await api.transactions.create(sale);
 
       toast.success(t('Sale completed successfully'));
-      cart.clear();
+      clearCart();
       resetForm();
       onComplete(result);
     } catch (err: any) {
@@ -392,7 +358,7 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
         <div className="rounded-lg border bg-muted/50 p-4">
           <div className="flex items-center justify-between text-sm">
             <span className="text-muted-foreground">{t('Items')}</span>
-            <span className="font-medium">{cart.getItemCount()}</span>
+            <span className="font-medium">{items.length}</span>
           </div>
           <div className="mt-1 flex items-center justify-between text-sm">
             <span className="text-muted-foreground">{t('Subtotal')}</span>
@@ -764,7 +730,7 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
             >
               {t('Cancel')}
             </Button>
-            <Button type="submit" disabled={loading || cart.items.length === 0}>
+            <Button type="submit" disabled={loading || items.length === 0}>
               {loading
                 ? t('Processing...')
                 : `${t('Complete Sale')} - ${formatCurrency(totalAmount)}`}

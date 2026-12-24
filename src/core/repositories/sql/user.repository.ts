@@ -2,24 +2,22 @@ import type { BaseRepository } from './base.repository';
 import type { IUserRepository } from '../../types/repositories';
 import type { User, UserPublic, CreateUserInput, UpdateUserInput } from '../../types/models';
 
+/** Everything about a user but the secrets. */
+export const PUBLIC_USER_COLUMNS = `id, username, full_name, role, perm_finance, perm_inventory,
+  perm_reports, permissions_json, is_active, must_change_password, created_at, updated_at`;
+
 export class UserRepository implements IUserRepository {
   constructor(private readonly base: BaseRepository) {}
 
   async getAll(): Promise<UserPublic[]> {
     return await this.base.getAll<UserPublic>(
-      `SELECT id, username, full_name, role, perm_finance, perm_inventory,
-              perm_reports, permissions_json, is_active, must_change_password,
-              created_at, updated_at
-       FROM users ORDER BY full_name`
+      `SELECT ${PUBLIC_USER_COLUMNS} FROM users ORDER BY full_name`
     );
   }
 
   async getById(id: number): Promise<UserPublic | undefined> {
     return await this.base.getOne<UserPublic>(
-      `SELECT id, username, full_name, role, perm_finance, perm_inventory,
-              perm_reports, permissions_json, is_active, must_change_password,
-              created_at, updated_at
-       FROM users WHERE id = ?`,
+      `SELECT ${PUBLIC_USER_COLUMNS} FROM users WHERE id = ?`,
       [id]
     );
   }
@@ -36,6 +34,14 @@ export class UserRepository implements IUserRepository {
        FROM users WHERE id = ?`,
       [id]
     );
+  }
+
+  async countOtherActiveAdmins(id: number): Promise<number> {
+    const row = await this.base.getOne<{ cnt: number }>(
+      `SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin' AND is_active = 1 AND id <> ?`,
+      [id]
+    );
+    return row?.cnt ?? 0;
   }
 
   async findByUsername(username: string): Promise<User | undefined> {

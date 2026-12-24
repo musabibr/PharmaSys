@@ -52,7 +52,7 @@ describe('DELETE /api/v1/audit/purge', () => {
       .send({ olderThanDays: 365 })
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
   });
 
   it('rejects pharmacist', async () => {

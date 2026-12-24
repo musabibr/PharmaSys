@@ -1,241 +1,267 @@
 /**
  * BaseRepository — wraps better-sqlite3 Database with typed query helpers.
- * All domain repositories are composed with a shared BaseRepository instance
- * so they all operate on the same connection and participate in the same
- * BEGIN/COMMIT transaction block.
+ * All domain repositories share one instance, so they use the same connection
+ * and take part in the same transactions.
  *
- * better-sqlite3 writes directly to disk on every COMMIT (WAL mode).
- * There is NO in-memory buffer, NO periodic flush, and NO data-loss window.
- * If a transaction commits, the data is guaranteed on disk.
- *
- * All methods are async (Promise-returning) to maintain API compatibility
- * with the rest of the codebase and to support future async backends.
+ * better-sqlite3 is synchronous; the methods are async to keep one interface
+ * for every backend. That is why transactions need care: between two awaits of
+ * one caller, another caller's code can run on the same connection.
  */
 
 import Database from 'better-sqlite3';
 import { AsyncLocalStorage } from 'async_hooks';
+import * as fs from 'fs';
 import type { IBaseRepository, RunResult } from '../../types/repositories';
-import { InternalError } from '../../types/errors';
+import { moveDatabaseFile, removeDatabaseFile } from './database-file';
 
 // Re-export for consumers that need the type
 export type BetterDatabase = Database.Database;
 
+/** Compiled statements to keep; a list with many filters has one for every combination. */
+const MAX_STATEMENTS = 200;
+
 export class BaseRepository implements IBaseRepository {
   public db: BetterDatabase;
-  private readonly dbPath: string;
+
+  /** Resolves when the last transaction in the queue is over. Never rejects. */
+  private _queue: Promise<void> = Promise.resolve();
+
+  /** The transaction that is open right now, if any. */
+  private _open: object | null = null;
+
+  /** The error that made SQLite end the open transaction by itself, if one did. */
+  private _ended: unknown = null;
 
   /**
-   * Serial transaction queue. Each inTransaction() chains onto this so transactions
-   * never interleave — even though better-sqlite3 is synchronous, our interface is
-   * async so callers may await between calls.
+   * The transaction the running code was started in. It tells "I am part of
+   * the open transaction" from "a transaction is open, but it isn't mine", and
+   * it outlives the transaction in timers and work nobody waited for.
    */
-  private _txQueue: Promise<unknown> = Promise.resolve();
+  private readonly _startedIn = new AsyncLocalStorage<object>();
 
-  /**
-   * True while a BEGIN...COMMIT/ROLLBACK is open on `this.db`. All repositories
-   * share one connection, so a plain run()/rawRun() call issued while *any*
-   * transaction is open would otherwise silently join that transaction and be
-   * committed or rolled back with it — e.g. an audit-listener write firing
-   * between two awaits inside createSale's transaction gets discarded if the
-   * sale retries after a ConflictError (audit finding F1). Write methods
-   * check this flag and wait for the queue instead of writing directly.
-   */
-  private _txActive = false;
+  private _atCommit: Array<() => void | Promise<void>> = [];
 
-  /**
-   * Tags the async call chain currently executing inside a transaction's own
-   * callback, so nested inTransaction() calls — and any run()/rawRun() calls
-   * made by services invoked from within that callback — can tell "I am part
-   * of the open transaction" apart from "a transaction is open, but it isn't
-   * mine". Without this distinction, a nested inTransaction() call would
-   * queue behind the outer transaction's completion promise, which can only
-   * resolve after the nested call returns: a guaranteed deadlock (F2).
-   */
-  private readonly _txContext = new AsyncLocalStorage<true>();
+  /** SQL → compiled statement, least recently used first. Compiling often takes longer than running. */
+  private readonly _statements = new Map<string, Database.Statement>();
 
-  /**
-   * Callbacks queued via runAfterCommit() while a transaction is open.
-   * Flushed once, after COMMIT succeeds; discarded (never run) on ROLLBACK.
-   * This is the "outbox" side of F3: a service emitting an audit event mid-
-   * transaction no longer races the transaction's own remaining writes for
-   * COMMIT — the write is deferred until the transaction it describes is
-   * actually durable, and silently dropped if that transaction never
-   * happened (rolled back), instead of describing a mutation that didn't
-   * actually stick.
-   */
-  private _postCommitQueue: Array<() => void | Promise<void>> = [];
+  constructor(private readonly dbPath: string) {
+    this.db = this._connect();
+  }
 
-  constructor(dbPath: string) {
-    this.dbPath = dbPath;
-    this.db = new Database(dbPath);
-    this.db.pragma('journal_mode = WAL');
-    this.db.pragma('foreign_keys = ON');
+  private _connect(): BetterDatabase {
+    this._statements.clear(); // they belong to the connection
+    const db = new Database(this.dbPath);
+    db.pragma('journal_mode = WAL');
+    // The driver's default in WAL mode is NORMAL, which can lose the last
+    // committed sales when the power goes out.
+    db.pragma('synchronous = FULL');
+    db.pragma('foreign_keys = ON');
+    return db;
+  }
+
+  private _prepare(sql: string): Database.Statement {
+    const statement = this._statements.get(sql) ?? this.db.prepare(sql);
+    this._statements.delete(sql); // to the end of the line
+    this._statements.set(sql, statement);
+    if (this._statements.size > MAX_STATEMENTS) {
+      this._statements.delete(this._statements.keys().next().value!);
+    }
+    return statement;
   }
 
   async getOne<T>(sql: string, params: unknown[] = []): Promise<T | undefined> {
-    return this.db.prepare(sql).get(...params) as T | undefined;
+    return this._prepare(sql).get(...params) as T | undefined;
   }
 
   async getAll<T>(sql: string, params: unknown[] = []): Promise<T[]> {
-    return this.db.prepare(sql).all(...params) as T[];
+    return this._prepare(sql).all(...params) as T[];
+  }
+
+  /** Is the code calling this part of the open transaction? */
+  private _isInside(): boolean {
+    return this._open !== null && this._startedIn.getStore() === this._open;
   }
 
   /**
-   * Await any *foreign* in-flight transaction before writing (F1). A call
-   * made from within the active transaction's own callback (same
-   * AsyncLocalStorage context) is not foreign — it's part of that unit of
-   * work, so it proceeds immediately without waiting on itself.
+   * Every write waits for transactions that aren't its own; it would be rolled
+   * back with them otherwise. Writers must check in a loop and write in the
+   * same tick, because the next transaction starts as soon as one ends.
    */
-  private async _awaitForeignTx(): Promise<void> {
-    if (this._txActive && !this._txContext.getStore()) {
-      await this._txQueue.catch(() => { /* prior tx errors are not ours */ });
+  private _mustWait(): boolean {
+    return this._open !== null && !this._isInside();
+  }
+
+  /**
+   * After some errors, a full disk for one, SQLite undoes the whole transaction
+   * at once. Code that carries on after such an error would save the rest of
+   * its work on its own, so nothing more is written.
+   */
+  private _write<T>(write: () => T): T {
+    if (this._ended) throw this._ended;
+    try {
+      return write();
+    } catch (error) {
+      if (this._open && !this.db.inTransaction) this._ended = error;
+      throw error;
     }
   }
 
   async run(sql: string, params: unknown[] = []): Promise<RunResult> {
-    await this._awaitForeignTx();
-    const result = this.db.prepare(sql).run(...params);
-    return {
-      lastInsertRowid: Number(result.lastInsertRowid),
-      changes: result.changes,
-    };
+    while (this._mustWait()) await this._queue;
+    const { lastInsertRowid, changes } = this._write(() => this._prepare(sql).run(...params));
+    return { lastInsertRowid: Number(lastInsertRowid), changes };
   }
 
+  /** Same as run(). Every write goes to the disk at once. */
   async runImmediate(sql: string, params: unknown[] = []): Promise<RunResult> {
-    // With better-sqlite3, every write is immediate (disk-backed).
-    // No difference from run() — kept for API compatibility.
-    return this.run(sql, params);
-  }
-
-  async inTransaction<T>(fn: () => Promise<T>): Promise<T> {
-    // F2: a call nested inside an already-open transaction's own callback
-    // must NOT queue — queueing would wait on the outer transaction's
-    // completion promise, which can only resolve after this nested call
-    // returns. Join the outer transaction instead: run fn() inline, with no
-    // new BEGIN/COMMIT (the outer call owns those and will commit/roll back
-    // whatever this nested call did as part of the same unit of work).
-    if (this._txContext.getStore()) {
-      return await fn();
-    }
-
-    // Wait for any in-flight transaction to fully commit/rollback
-    const prev = this._txQueue.catch(() => { /* prior tx errors are not ours */ });
-    let releaseQueue!: () => void;
-    const done = new Promise<void>((resolve) => { releaseQueue = resolve; });
-    this._txQueue = done;
-    await prev;
-
-    this._txActive = true;
-    this.db.exec('BEGIN TRANSACTION');
-    try {
-      const result = await this._txContext.run(true, () => fn());
-      this.db.exec('COMMIT');
-      this._flushPostCommitQueue();
-      return result;
-    } catch (error) {
-      try {
-        this.db.exec('ROLLBACK');
-      } catch (rollbackError) {
-        console.error('[BaseRepository] ROLLBACK failed:', (rollbackError as Error).message);
-        console.error('[BaseRepository] Original error:', (error as Error).message);
-        throw new InternalError(
-          `Transaction failed with rollback error. ` +
-          `Original: ${(error as Error).message}. ` +
-          `Rollback: ${(rollbackError as Error).message}.`
-        );
-      }
-      // Discard — these callbacks describe effects of a transaction that
-      // never actually happened.
-      this._postCommitQueue = [];
-      throw error;
-    } finally {
-      this._txActive = false;
-      releaseQueue();
-    }
-  }
-
-  /**
-   * Run `cb` once the *current* transaction (if any) has committed, instead
-   * of racing its remaining writes for COMMIT (F3). Runs immediately if no
-   * transaction is open. `cb` is invoked best-effort — a failure is not
-   * allowed to affect the already-committed transaction; callers that care
-   * about failures must handle them inside `cb` itself.
-   */
-  runAfterCommit(cb: () => void | Promise<void>): void {
-    if (!this._txContext.getStore()) {
-      cb();
-      return;
-    }
-    this._postCommitQueue.push(cb);
-  }
-
-  private _flushPostCommitQueue(): void {
-    const queue = this._postCommitQueue;
-    this._postCommitQueue = [];
-    for (const cb of queue) {
-      try {
-        const result = cb();
-        if (result && typeof (result as Promise<void>).catch === 'function') {
-          (result as Promise<void>).catch((err) => {
-            console.error('[BaseRepository] Post-commit callback failed:', err instanceof Error ? err.message : String(err));
-          });
-        }
-      } catch (err) {
-        console.error('[BaseRepository] Post-commit callback failed:', err instanceof Error ? err.message : String(err));
-      }
-    }
+    return await this.run(sql, params);
   }
 
   /** Run an INSERT and return the new row's ID. */
   async runReturningId(sql: string, params: unknown[] = []): Promise<number> {
-    await this._awaitForeignTx();
-    const result = this.db.prepare(sql).run(...params);
-    return Number(result.lastInsertRowid);
+    return (await this.run(sql, params)).lastInsertRowid;
   }
 
   /** Run an UPDATE/DELETE and return the number of affected rows. */
   async runAndGetChanges(sql: string, params: unknown[] = []): Promise<number> {
-    await this._awaitForeignTx();
-    const result = this.db.prepare(sql).run(...params);
-    return result.changes;
+    return (await this.run(sql, params)).changes;
   }
 
-  /** Execute raw SQL (no params, no save). For schema / migration use. */
+  /** Execute one or more statements without parameters. For schema and migration use. */
   async exec(sql: string): Promise<void> {
-    this.db.exec(sql);
+    while (this._mustWait()) await this._queue;
+    this._write(() => this.db.exec(sql));
+    this._statements.clear(); // the tables may have changed
   }
 
-  /** Execute a raw run without tracking save. For schema use. */
+  /** run() for statements whose result doesn't matter; without parameters there can be several. */
   async rawRun(sql: string, params: unknown[] = []): Promise<void> {
-    await this._awaitForeignTx();
-    if (params.length === 0) {
-      this.db.exec(sql);
-    } else {
-      this.db.prepare(sql).run(...params);
-    }
+    if (params.length === 0) await this.exec(sql);
+    else await this.run(sql, params);
   }
 
-  /** Run an INSERT without scheduling a save; return new row ID. For bulk seeding use. */
   async rawRunReturningId(sql: string, params: unknown[] = []): Promise<number> {
-    await this._awaitForeignTx();
-    const result = this.db.prepare(sql).run(...params);
-    return Number(result.lastInsertRowid);
+    return await this.runReturningId(sql, params);
   }
 
   /**
-   * No-op with better-sqlite3 — data is already on disk after every COMMIT.
-   * Kept for API compatibility (callers like backup.create() call this).
+   * Everything `fn` writes is saved together or not at all. Called inside a
+   * transaction, it becomes part of that one: waiting for its turn would wait
+   * for the very transaction it is in.
    */
-  save(): Promise<void> {
-    return Promise.resolve();
+  async inTransaction<T>(fn: () => Promise<T>): Promise<T> {
+    if (this._isInside()) return await fn();
+
+    const previous = this._queue;
+    let done!: () => void;
+    this._queue = new Promise((resolve) => { done = resolve; });
+    await previous;
+
+    const transaction = {};
+    try {
+      this.db.exec('BEGIN');
+      this._open = transaction;
+      const result = await this._startedIn.run(transaction, async () => {
+        const value = await fn();
+        await this._runAtCommit();
+        return value;
+      });
+      this._write(() => this.db.exec('COMMIT'));
+      return result;
+    } catch (error) {
+      if (this._open) this._rollback();
+      throw error;
+    } finally {
+      this._atCommit = []; // what they describe is saved by now, or never happened
+      this._open = null;
+      this._ended = null;
+      done();
+    }
   }
 
-  /** Close and reopen the database (used after backup restore replaces the file). */
-  replaceDb(): void {
-    try { this.db.close(); } catch { /* already closed */ }
-    this.db = new Database(this.dbPath);
-    this.db.pragma('journal_mode = WAL');
-    this.db.pragma('foreign_keys = ON');
+  /**
+   * One part of a transaction, undone on its own when it fails: a row of an
+   * import, so the others can still be saved. After an error that made SQLite
+   * end the transaction there is nothing to go back to, and nothing more is
+   * written either.
+   */
+  async savepoint<T>(fn: () => Promise<T>): Promise<T> {
+    if (!this._isInside()) return await this.inTransaction(fn);
+    const callbacks = this._atCommit.length;
+    this._write(() => this.db.exec('SAVEPOINT part'));
+    try {
+      const result = await fn();
+      this._write(() => this.db.exec('RELEASE part'));
+      return result;
+    } catch (error) {
+      this._atCommit.length = callbacks;
+      if (!this._ended) this.db.exec('ROLLBACK TO part; RELEASE part');
+      throw error;
+    }
+  }
+
+  private _rollback(): void {
+    if (!this.db.open || !this.db.inTransaction) return;
+    try {
+      this.db.exec('ROLLBACK');
+    } catch (err) {
+      // Left open, it would swallow every later write until the next start.
+      console.error('[BaseRepository] ROLLBACK failed, reopening the database:', err);
+      this._reopen();
+    }
+  }
+
+  /**
+   * Run `cb` when the current transaction commits: as its last step, saved
+   * together with it, and never if it fails. Runs at once if no transaction is
+   * open. A failing `cb` doesn't undo the transaction.
+   */
+  atCommit(cb: () => void | Promise<void>): void {
+    if (this._isInside()) this._atCommit.push(cb);
+    else void cb();
+  }
+
+  private async _runAtCommit(): Promise<void> {
+    for (const cb of this._atCommit) {
+      try {
+        await cb();
+      } catch (err) {
+        console.error('[BaseRepository] atCommit callback failed:', err instanceof Error ? err.message : String(err));
+      }
+    }
+  }
+
+  /**
+   * Put another file in place of the database, once no transaction is open.
+   * The old one is moved to `keepAs`, or deleted.
+   */
+  async replaceWith(file: string, keepAs?: string): Promise<void> {
+    while (this._open) await this._queue;
+    // From here on nothing else can run until the new file is open.
+    try {
+      this.db.pragma('wal_checkpoint(TRUNCATE)');
+    } catch (err) {
+      if (!keepAs) throw err;
+    }
+    this.close();
+    const old = keepAs ?? `${this.dbPath}.old`;
+    try {
+      moveDatabaseFile(this.dbPath, old);
+      try {
+        fs.renameSync(file, this.dbPath);
+      } catch (err) {
+        moveDatabaseFile(old, this.dbPath);
+        throw err;
+      }
+      if (!keepAs) removeDatabaseFile(old);
+    } finally {
+      this.db = this._connect();
+    }
+  }
+
+  private _reopen(): void {
+    this.close();
+    this.db = this._connect();
   }
 
   /** Close the database connection. */

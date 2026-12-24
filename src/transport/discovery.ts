@@ -10,7 +10,7 @@
 import * as dgram from 'dgram';
 import { getLanIp, getAllLanIps } from './rest/index';
 
-const DISCOVERY_PORT = 41234;
+export const DISCOVERY_PORT = 41234;
 const DISCOVERY_MAGIC = 'PHARMASYS_DISCOVER';
 
 export interface ServerInfo {
@@ -53,10 +53,8 @@ export function startDiscoveryResponder(
     });
   });
 
-  socket.on('error', (err) => {
-    console.warn('[Discovery] Responder error:', err.message);
-    try { socket.close(); } catch { /* ignore */ }
-  });
+  // Without it the other devices can still connect by address.
+  socket.on('error', (err) => console.warn('[Discovery] Responder error:', err.message));
 
   socket.bind(DISCOVERY_PORT, '0.0.0.0', () => {
     console.log(`[Discovery] Listening for broadcasts on port ${DISCOVERY_PORT}`);

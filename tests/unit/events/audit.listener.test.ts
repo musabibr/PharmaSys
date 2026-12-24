@@ -6,13 +6,13 @@ function createAuditRepo(): jest.Mocked<Pick<IAuditRepository, 'log'>> {
   return { log: jest.fn().mockResolvedValue(undefined) };
 }
 
-/** A minimal fake mirroring BaseRepository's runAfterCommit semantics for
+/** A minimal fake mirroring BaseRepository's atCommit semantics for
  *  this test: immediate when `open` is false, queued while `open` is true. */
 function createFakeBase() {
   let open = false;
   const queue: Array<() => void | Promise<void>> = [];
   return {
-    runAfterCommit: jest.fn((cb: () => void | Promise<void>) => {
+    atCommit: jest.fn((cb: () => void | Promise<void>) => {
       if (open) queue.push(cb); else cb();
     }),
     openTx() { open = true; },
@@ -37,7 +37,7 @@ describe('AuditListener', () => {
     expect(auditRepo.log).toHaveBeenCalledWith(1, 'CREATE_PRODUCT', 'products', 1, null, { name: 'Test' });
   });
 
-  it('defers the write via runAfterCommit when a base repository is supplied (F3)', async () => {
+  it('writes at the commit when a base repository is supplied', async () => {
     const bus = new EventBus();
     const auditRepo = createAuditRepo();
     const fakeBase = createFakeBase();

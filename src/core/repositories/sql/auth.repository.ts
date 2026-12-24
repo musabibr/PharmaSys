@@ -1,6 +1,7 @@
 import type { BaseRepository } from './base.repository';
 import type { IAuthRepository } from '../../types/repositories';
-import type { User } from '../../types/models';
+import type { User, UserPublic } from '../../types/models';
+import { PUBLIC_USER_COLUMNS } from './user.repository';
 
 export class AuthRepository implements IAuthRepository {
   constructor(private readonly base: BaseRepository) {}
@@ -19,12 +20,29 @@ export class AuthRepository implements IAuthRepository {
     );
   }
 
+  /** The salt in front of a password's hash is new for every password. */
+  async getPasswordSalt(userId: number): Promise<string | undefined> {
+    const row = await this.base.getOne<{ salt: string }>(
+      `SELECT substr(password_hash, 1, instr(password_hash, ':') - 1) AS salt FROM users WHERE id = ?`,
+      [userId]
+    );
+    return row?.salt;
+  }
+
+  /** The user, if active and still with the password that has this salt. */
+  async findLoggedIn(userId: number, salt: string): Promise<UserPublic | undefined> {
+    return await this.base.getOne<UserPublic>(
+      `SELECT ${PUBLIC_USER_COLUMNS} FROM users
+       WHERE id = ? AND is_active = 1 AND instr(password_hash, ? || ':') = 1`,
+      [userId, salt]
+    );
+  }
+
   async incrementFailedAttempts(userId: number, newCount: number): Promise<void> {
     await this.base.rawRun(
-      'UPDATE users SET failed_login_attempts = ? WHERE id = ?',
+      'UPDATE users SET failed_login_attempts = ?, locked_until = NULL WHERE id = ?',
       [newCount, userId]
     );
-    this.base.save();
   }
 
   async lockAccount(userId: number, lockedUntil: string, attempts: number): Promise<void> {
@@ -32,7 +50,6 @@ export class AuthRepository implements IAuthRepository {
       `UPDATE users SET locked_until = ?, failed_login_attempts = ? WHERE id = ?`,
       [lockedUntil, attempts, userId]
     );
-    this.base.save();
   }
 
   async resetFailedAttempts(userId: number): Promise<void> {
@@ -41,7 +58,6 @@ export class AuthRepository implements IAuthRepository {
        updated_at = datetime('now', 'localtime') WHERE id = ?`,
       [userId]
     );
-    this.base.save();
   }
 
   async updatePassword(userId: number, hash: string, mustChange = false): Promise<void> {
@@ -50,7 +66,6 @@ export class AuthRepository implements IAuthRepository {
        updated_at = datetime('now', 'localtime') WHERE id = ?`,
       [hash, mustChange ? 1 : 0, userId]
     );
-    this.base.save();
   }
 
   async isFirstLaunch(): Promise<boolean> {
@@ -87,7 +102,6 @@ export class AuthRepository implements IAuthRepository {
        security_answer_locked_until = ? WHERE id = ?`,
       [attempts, lockedUntil, userId]
     );
-    this.base.save();
   }
 
   async setSecurityQuestion(userId: number, question: string, answerHash: string): Promise<void> {
@@ -97,7 +111,6 @@ export class AuthRepository implements IAuthRepository {
        updated_at = datetime('now', 'localtime') WHERE id = ?`,
       [question, answerHash, userId]
     );
-    this.base.save();
   }
 
   async clearSecurityAnswerLock(userId: number): Promise<void> {
@@ -106,7 +119,6 @@ export class AuthRepository implements IAuthRepository {
        security_answer_failed_attempts = 0 WHERE id = ?`,
       [userId]
     );
-    this.base.save();
   }
 
   async unlockAccount(userId: number): Promise<void> {
@@ -115,6 +127,5 @@ export class AuthRepository implements IAuthRepository {
        updated_at = datetime('now', 'localtime') WHERE id = ?`,
       [userId]
     );
-    this.base.save();
   }
 }

@@ -1,15 +1,9 @@
 /**
- * Test database helper — boots an in-memory better-sqlite3 database
- * with full schema and seed data for integration tests.
+ * Test database helper — boots an in-memory SQLite database with the full
+ * schema and seed data for integration tests.
  *
- * NOTE (issues.md #40): the better-sqlite3 native binding in node_modules is
- * built for Electron's ABI (postinstall runs electron-builder install-app-deps),
- * so Node-based Jest cannot load it. The integration/REST suites that use this
- * helper are excluded from the default `npm test` run via
- * `testPathIgnorePatterns` in jest.config.js until a dual-ABI build exists.
- * To run them: rebuild better-sqlite3 for the local Node ABI
- * (`npm rebuild better-sqlite3`), run the suites, then restore the Electron
- * build (`npx electron-builder install-app-deps`).
+ * Under Jest, `better-sqlite3` resolves to tests/helpers/better-sqlite3-node.ts
+ * (see jest.config.js), so no native build is needed.
  *
  * Usage:
  *   const ctx = await createTestContext();
@@ -17,6 +11,7 @@
  *   ctx.destroy();
  */
 
+import * as path from 'path';
 import { MigrationRepository } from '@core/repositories/sql/migration.repository';
 import { createRepositories, type Repositories } from '@core/repositories/sql/index';
 import { ServiceContainer }    from '@core/services/index';
@@ -29,16 +24,17 @@ export interface TestContext {
   destroy: () => void;
 }
 
-export async function createTestContext(): Promise<TestContext> {
-  // ':memory:' gives each test context an isolated in-memory database.
-  const repos = createRepositories(':memory:', '/tmp/test-data');
+/** An isolated in-memory database, or one in `file` for tests that need it on disk. */
+export async function createTestContext(file = ':memory:'): Promise<TestContext> {
+  const dataPath = file === ':memory:' ? '/tmp/test-data' : path.dirname(file);
+  const repos = createRepositories(file, dataPath);
 
   // Run full schema + migrations + seed data (demo products/users, no historical transactions)
   const migration = new MigrationRepository(repos.base, '/tmp/test-data');
   await migration.initialise(true, false);
 
   const bus      = new EventBus();
-  const services = new ServiceContainer(repos, bus);
+  const services = new ServiceContainer(repos, bus, dataPath);
 
   return {
     repos,

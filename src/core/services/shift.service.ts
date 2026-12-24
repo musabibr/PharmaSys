@@ -61,7 +61,12 @@ export class ShiftService {
 
     const newShiftId = result.lastInsertRowid as number;
     this.bus.emit('shift:changed', {
-      action: 'opened', shiftId: newShiftId, userId,
+      action: 'opened', shiftId: newShiftId, userId, openingAmount: amount,
+    });
+    this.bus.emit('entity:mutated', {
+      action: 'OPEN_SHIFT', table: 'shifts',
+      recordId: newShiftId, userId,
+      newValues: { opening_amount: amount },
     });
 
     const shift = await this.repo.getById(newShiftId);
@@ -161,7 +166,7 @@ export class ShiftService {
     this.bus.emit('entity:mutated', {
       action: 'CLOSE_SHIFT', table: 'shifts',
       recordId: shiftId, userId,
-      newValues: { actual_cash: actual, variance, variance_type: varianceType },
+      newValues: { expected_cash: expected.expected_cash, actual_cash: actual, variance, variance_type: varianceType },
     });
 
     const closed = await this.repo.getById(shiftId);
@@ -182,9 +187,8 @@ export class ShiftService {
     return report;
   }
 
-  async getLastClosedCash(userId: number): Promise<number> {
-    Validate.id(userId, 'User');
-    return await this.repo.getLastClosedCash(userId);
+  async getLastClosedCash(): Promise<number> {
+    return await this.repo.getLastClosedCash();
   }
 
   /**
@@ -251,7 +255,7 @@ export class ShiftService {
     this.bus.emit('entity:mutated', {
       action: 'FORCE_CLOSE_SHIFT', table: 'shifts',
       recordId: shiftId, userId: adminUserId,
-      newValues: { actual_cash: actual, variance, variance_type: varianceType, original_user_id: shift.user_id },
+      newValues: { expected_cash: expected.expected_cash, actual_cash: actual, variance, variance_type: varianceType, original_user_id: shift.user_id },
     });
 
     const closed = await this.repo.getById(shiftId);
@@ -296,6 +300,12 @@ export class ShiftService {
           actualCash: expected.expected_cash,
           expectedCash: expected.expected_cash,
           variance: 0,
+        });
+        // Nobody closed it, and nobody counted.
+        this.bus.emit('entity:mutated', {
+          action: 'AUTO_CLOSE_SHIFT', table: 'shifts',
+          recordId: shift.id, userId: null,
+          newValues: { expected_cash: expected.expected_cash, original_user_id: shift.user_id },
         });
 
         count++;

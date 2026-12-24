@@ -27,8 +27,12 @@ export function recurringExpenseRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.recurringExpense.toggleActive(Number(req.params.id), req.user!.id) });
   }));
 
+  router.get('/preview', requireMicroPerm('finance.expenses.view'), handle(async (_req, res) => {
+    res.json({ data: await services.recurringExpense.previewGeneration() });
+  }));
+
   router.post('/generate', requireMicroPerm('finance.expenses.manage'), handle(async (req, res) => {
-    const count = await services.recurringExpense.generateForMissedDays(req.user!.id);
+    const count = await services.recurringExpense.generateForMissedDays(req.user!.id, req.body?.itemIds);
     res.json({ data: { count } });
   }));
 

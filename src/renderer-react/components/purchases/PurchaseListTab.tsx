@@ -1,12 +1,12 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-import { Search, FileText, ChevronLeft, ChevronRight, Printer, CreditCard, PackagePlus, GitMerge, Bookmark } from 'lucide-react';
+import { Search, FileText, Printer, CreditCard, PackagePlus, GitMerge, Bookmark } from 'lucide-react';
 import { api } from '@/api';
-import type { Purchase, PurchasePaymentStatus, Supplier } from '@/api/types';
-import { formatCurrency, formatDate, displayInvoiceId, cn } from '@/lib/utils';
-import { printHtml } from '@/lib/print';
+import type { Purchase } from '@/api/types';
+import { formatCurrency, formatDate, displayInvoiceId } from '@/lib/utils';
+import { allPages, html, printHtml } from '@/lib/print';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useApiCall } from '@/api/hooks';
 import { usePermission } from '@/hooks/usePermission';
@@ -14,6 +14,8 @@ import { AddItemsDialog } from './AddItemsDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { PageTurner } from '@/components/ui/data-pagination';
+import { DateField } from '@/components/ui/date-field';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -32,6 +34,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { addDaysISO, todayLocalISO } from '../../../core/common/dates';
 
 const PAGE_SIZE = 10;
 
@@ -53,28 +56,11 @@ interface PurchaseListTabProps {
   excludePaid?: boolean;
 }
 
-function isoToDisplay(iso: string): string {
-  if (!iso) return '';
-  const [y, m, d] = iso.split('-');
-  if (!y || !m || !d) return iso;
-  return `${d}/${m}/${y.slice(-2)}`;
-}
-
-function displayToIso(display: string): string {
-  const match = display.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
-  if (!match) return '';
-  const [, d, m, y] = match;
-  const fullYear = y.length === 2 ? `20${y}` : y;
-  return `${fullYear}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
-}
-
 function createDefaultFilters(supplierId?: number | null, status?: string) {
-  const end = new Date();
-  const start = new Date();
-  start.setDate(start.getDate() - 365);
+  const today = todayLocalISO();
   return {
-    startDate: start.toISOString().slice(0, 10),
-    endDate: end.toISOString().slice(0, 10),
+    startDate: addDaysISO(today, -365),
+    endDate: today,
     status: status ?? ('all' as string),
     search: '',
     supplierId: supplierId ?? ('all' as string | number),
@@ -93,8 +79,8 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
 
   // Only allow multi-select when filtered to a specific supplier
   const supplierFiltered = filters.supplierId !== 'all';
-  const [startDateDisplay, setStartDateDisplay] = useState(() => isoToDisplay(createDefaultFilters(initialSupplierId, initialStatus).startDate));
-  const [endDateDisplay, setEndDateDisplay] = useState(() => isoToDisplay(createDefaultFilters(initialSupplierId, initialStatus).endDate));
+  /** Counts resets, so that the date fields also drop text they couldn't read. */
+  const [resets, setResets] = useState(0);
   const { data: suppliers } = useApiCall(() => api.suppliers.getAll(), []);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [page, setPage] = useState(1);
@@ -112,28 +98,26 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
     if (key === 'supplierId') setSelectedIds(new Set());
   }, []);
 
+  const apiFilters = useMemo(() => {
+    const f: Record<string, unknown> = { start_date: filters.startDate, end_date: filters.endDate };
+    if (filters.status === 'parked') {
+      f.has_pending = true;
+    } else if (filters.status !== 'all') {
+      f.payment_status = filters.status;
+    }
+    if (debouncedSearch) f.search = debouncedSearch;
+    if (filters.supplierId !== 'all') f.supplier_id = filters.supplierId;
+    // Auto-archive: hide paid invoices unless user is actively searching
+    if (excludePaid && !debouncedSearch && filters.status === 'all') {
+      f.payment_status_exclude = 'paid';
+    }
+    return f;
+  }, [filters.startDate, filters.endDate, filters.status, filters.supplierId, debouncedSearch, excludePaid]);
+
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const apiFilters: Record<string, unknown> = {
-        start_date: filters.startDate,
-        end_date: filters.endDate,
-        page,
-        limit: PAGE_SIZE,
-      };
-      if (filters.status === 'parked') {
-        apiFilters.has_pending = true;
-      } else if (filters.status !== 'all') {
-        apiFilters.payment_status = filters.status;
-      }
-      if (debouncedSearch) apiFilters.search = debouncedSearch;
-      if (filters.supplierId !== 'all') apiFilters.supplier_id = filters.supplierId;
-      // Auto-archive: hide paid invoices unless user is actively searching
-      if (excludePaid && !debouncedSearch && filters.status === 'all') {
-        apiFilters.payment_status_exclude = 'paid';
-      }
-
-      const result = await api.purchases.getAll(apiFilters);
+      const result = await api.purchases.getAll({ ...apiFilters, page, limit: PAGE_SIZE });
       setPurchases(Array.isArray(result.data) ? result.data : []);
       setTotalPages(result.totalPages ?? 1);
     } catch {
@@ -141,7 +125,7 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
     } finally {
       setLoading(false);
     }
-  }, [filters.startDate, filters.endDate, filters.status, filters.supplierId, debouncedSearch, page, excludePaid]);
+  }, [apiFilters, page]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -172,16 +156,23 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
     }
   };
 
-  const handlePrint = () => {
+  const handlePrint = async () => {
     if (purchases.length === 0) return;
 
-    const totalAmount = purchases.reduce((s, p) => s + p.total_amount, 0);
-    const totalPaid = purchases.reduce((s, p) => s + p.total_paid, 0);
+    let all: Purchase[];
+    try {
+      all = await allPages((p) => api.purchases.getAll({ ...apiFilters, ...p }));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('Failed to load purchases'));
+      return;
+    }
+    const totalAmount = all.reduce((s, p) => s + p.total_amount, 0);
+    const totalPaid = all.reduce((s, p) => s + p.total_paid, 0);
 
-    const rows = purchases
+    const rows = all
       .map(
-        (p, i) => `<tr>
-          <td>${i + 1 + (page - 1) * PAGE_SIZE}</td>
+        (p, i) => html`<tr>
+          <td>${i + 1}</td>
           <td>${displayInvoiceId(p)}</td>
           <td style="white-space:nowrap">${formatDate(p.purchase_date)}</td>
           <td>${p.supplier_name ?? '-'}</td>
@@ -190,10 +181,9 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
           <td class="num">${p.total_amount - p.total_paid > 0 ? formatCurrency(p.total_amount - p.total_paid) : '-'}</td>
           <td>${t(p.payment_status)}</td>
         </tr>`,
-      )
-      .join('');
+      );
 
-    const html = `
+    const printout = html`
       <div class="header">
         <div>
           <h2>${t('Purchases')}</h2>
@@ -226,7 +216,7 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
       </table>
     `;
 
-    printHtml(html);
+    printHtml(printout);
   };
 
   return (
@@ -236,37 +226,11 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
         <CardContent className="flex flex-wrap items-end gap-3 p-4">
           <div className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">{t('From')}</span>
-            <Input
-              type="text"
-              value={startDateDisplay}
-              onChange={e => setStartDateDisplay(e.target.value)}
-              onBlur={() => {
-                const iso = displayToIso(startDateDisplay);
-                if (iso) {
-                  updateFilter('startDate', iso);
-                  setStartDateDisplay(isoToDisplay(iso));
-                }
-              }}
-              placeholder="dd/mm/yy"
-              className="h-9 w-36"
-            />
+            <DateField key={`from-${resets}`} value={filters.startDate} onChange={iso => updateFilter('startDate', iso)} className="w-36" aria-label={t('From')} />
           </div>
           <div className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">{t('To')}</span>
-            <Input
-              type="text"
-              value={endDateDisplay}
-              onChange={e => setEndDateDisplay(e.target.value)}
-              onBlur={() => {
-                const iso = displayToIso(endDateDisplay);
-                if (iso) {
-                  updateFilter('endDate', iso);
-                  setEndDateDisplay(isoToDisplay(iso));
-                }
-              }}
-              placeholder="dd/mm/yy"
-              className="h-9 w-36"
-            />
+            <DateField key={`to-${resets}`} value={filters.endDate} onChange={iso => updateFilter('endDate', iso)} className="w-36" aria-label={t('To')} />
           </div>
           <div className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">{t('Supplier')}</span>
@@ -307,7 +271,7 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
               className="h-9 ps-9"
             />
           </div>
-          <Button variant="ghost" size="sm" onClick={() => { setFilters(createDefaultFilters(initialSupplierId, initialStatus)); setPage(1); }}>
+          <Button variant="ghost" size="sm" onClick={() => { setFilters(createDefaultFilters(initialSupplierId, initialStatus)); setPage(1); setResets(n => n + 1); }}>
             {t('Reset')}
           </Button>
           <Button variant="outline" size="sm" onClick={handlePrint} disabled={loading || purchases.length === 0} className="gap-1.5">
@@ -445,31 +409,15 @@ export function PurchaseListTab({ onSelect, initialSupplierId, initialStatus, hi
         )}
       </div>
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between px-2">
-          <span className="text-sm text-muted-foreground">
-            {t('Page')} {page} / {totalPages}
-          </span>
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-      )}
+      <PageTurner page={page} pages={totalPages} onPageChange={setPage} className="justify-end px-2" />
 
       {/* Add Items Dialog */}
       {addItemsTarget && (
         <AddItemsDialog
           purchaseId={addItemsTarget.id}
           purchaseNumber={addItemsTarget.purchase_number}
-          open={!!addItemsTarget}
-          onOpenChange={(o) => { if (!o) setAddItemsTarget(null); }}
-          onSuccess={() => { setAddItemsTarget(null); fetchData(); }}
+          onClose={() => setAddItemsTarget(null)}
+          onAdded={() => { setAddItemsTarget(null); fetchData(); }}
         />
       )}
     </div>

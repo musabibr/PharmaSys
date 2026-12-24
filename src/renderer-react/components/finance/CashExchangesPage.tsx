@@ -5,7 +5,6 @@ import { toast } from 'sonner';
 import {
   Plus,
   Loader2,
-  Filter,
   RotateCcw,
   ArrowLeftRight,
   Search,
@@ -14,7 +13,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { api } from '@/api';
-import type { CashExchange, PaginatedResult, CashExchangeValidationSettings, CashAvailabilityValidation } from '@/api/types';
+import type { CashExchange, PaginatedResult, CashExchangeValidationSettings } from '@/api/types';
 import { DataPagination } from '@/components/ui/data-pagination';
 import { useAuthStore } from '@/stores/auth.store';
 import { useSettingsStore } from '@/stores/settings.store';
@@ -101,8 +100,8 @@ function defaultFilters(): Filters {
 export function CashExchangesPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const { currentUser } = useAuthStore();
-  const { currentShift } = useShiftStore();
+  const currentUser = useAuthStore((s) => s.currentUser);
+  const currentShift = useShiftStore((s) => s.currentShift);
   const canManage = usePermission('finance.cash_exchanges.manage');
   const canViewOwn = usePermission('finance.cash_exchanges.view_own');
   const canOverrideAdmin = usePermission('finance.cash_exchanges.manage') && currentUser?.role === 'admin';
@@ -417,7 +416,7 @@ export function CashExchangesPage() {
 
           <div className="flex-1" />
 
-          <Button variant="ghost" size="icon" onClick={handleResetFilters} title={t('Reset Filters')}>
+          <Button variant="ghost" size="icon" onClick={handleResetFilters} title={t('Reset filters')}>
             <RotateCcw className="h-4 w-4" />
           </Button>
         </CardContent>

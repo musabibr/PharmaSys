@@ -14,11 +14,6 @@ import {
 import { formatCurrency } from '@/lib/utils';
 import { useUiStore } from '@/stores/ui.store';
 
-const useIsRtl = () => {
-  const { i18n } = useTranslation();
-  return i18n.dir() === 'rtl';
-};
-
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -77,11 +72,10 @@ interface CustomTooltipProps {
   active?: boolean;
   payload?: TooltipPayloadEntry[];
   label?: string;
-  t: (key: string) => string;
   locale: string;
 }
 
-function ChartTooltip({ active, payload, label, t, locale }: CustomTooltipProps) {
+function ChartTooltip({ active, payload, label, locale }: CustomTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
 
   return (
@@ -173,7 +167,7 @@ export function DailyTrendChart({ data }: DailyTrendChartProps) {
 
           <RechartsTooltip
             content={
-              <ChartTooltip t={t} locale={locale} />
+              <ChartTooltip locale={locale} />
             }
           />
 

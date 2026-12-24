@@ -1,13 +1,18 @@
 import type { IpcRouter }        from '../ipc-router';
 import type { ServiceContainer } from '../../../core/services/index';
+import type { WindowSession }    from '../register';
 import type { CreateUserInput, UpdateUserInput, UserPublic } from '../../../core/types/models';
 
 export function registerUserHandlers(
   router: IpcRouter,
   services: ServiceContainer,
-  getCurrentUser: () => UserPublic | null,
-  setCurrentUser: (u: UserPublic | null) => void
+  session: WindowSession
 ): void {
+  /** Administrators who change their own password here stay logged in. */
+  const stayLoggedIn = async (user: UserPublic | null, changed: number) => {
+    if (changed === user!.id) session.login = await services.auth.loginOf(changed);
+  };
+
   router.handle('users:getAll', async (_user) => {
     return await services.user.getAll();
   }, { adminOnly: true });
@@ -22,18 +27,13 @@ export function registerUserHandlers(
 
   router.handle('users:update', async (user, payload: { id: number; data: UpdateUserInput & { password?: string } }) => {
     const updated = await services.user.update(payload.id, payload.data, user!.id);
-
-    // If we just updated the currently logged-in user, refresh their session
-    // so permission changes take effect immediately without re-login
-    const current = getCurrentUser();
-    if (current && current.id === payload.id) {
-      setCurrentUser(updated);
-    }
+    await stayLoggedIn(user, payload.id);
     return updated;
   }, { adminOnly: true });
 
   router.handle('users:resetPassword', async (user, payload: { userId: number; newPassword: string }) => {
     await services.user.resetPassword(payload.userId, payload.newPassword, user!.id);
+    await stayLoggedIn(user, payload.userId);
     return { success: true };
   }, { adminOnly: true });
 

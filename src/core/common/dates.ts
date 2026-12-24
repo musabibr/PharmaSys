@@ -75,31 +75,29 @@ export function parseCalendarDate(input: unknown, order: DateOrder = 'dmy'): Dat
   return { ok: false, reason: 'format' };
 }
 
-/**
- * Decide the day/month order for a whole column of imported dates at once.
- * If any value can only be read day-first (first part > 12) the column is
- * day-first; if any can only be read month-first, month-first. Otherwise the
- * `fallback` (a supplier's remembered format, or the regional default) wins.
- * Reading each cell independently can mix both orders within one invoice.
- */
-export function inferDateOrder(values: readonly unknown[], fallback: DateOrder = 'dmy'): DateOrder {
-  let dayFirst = false;
-  let monthFirst = false;
-  for (const v of values) {
-    if (v == null) continue;
-    const m = toAsciiDigits(String(v)).replace(/\s+/g, '').match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/);
-    if (!m) continue;
-    if (Number(m[1]) > 12) dayFirst = true;
-    if (Number(m[2]) > 12) monthFirst = true;
-  }
-  if (dayFirst && !monthFirst) return 'dmy';
-  if (monthFirst && !dayFirst) return 'mdy';
-  return fallback;
-}
-
 /** Local-time calendar date for a JS Date as canonical ISO (never UTC). */
 export function toLocalISODate(d: Date): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+/**
+ * Today where the shop is, as YYYY-MM-DD: the JS side of TODAY_SQL.
+ * `new Date().toISOString().slice(0, 10)` is the UTC date, which in Sudan is
+ * still yesterday until 02:00; local midnight as a UTC date always is.
+ */
+export function todayLocalISO(): string {
+  return toLocalISODate(new Date());
+}
+
+/** Now, as SQLite's datetime('now','localtime') writes it into every table. */
+export function nowLocal(): string {
+  const d = new Date();
+  return `${toLocalISODate(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
+/** Number of days (28–31) in a 1-based month. */
+export function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
 /** Add whole days to a canonical ISO date (calendar arithmetic, DST-safe). */
@@ -115,3 +113,6 @@ export function daysBetweenISO(from: string, to: string): number {
   const [y2, m2, d2] = to.split('-').map(Number);
   return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86_400_000);
 }
+
+/** The numbers of a stock count on paper can be entered this many days later. */
+export const PAPER_LIST_DAYS = 31;

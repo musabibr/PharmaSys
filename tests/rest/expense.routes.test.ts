@@ -97,7 +97,6 @@ describe('GET /api/v1/expenses', () => {
 
 describe('POST /api/v1/expenses', () => {
   let expenseCategoryId: number;
-  let createdExpenseId: number;
 
   beforeAll(async () => {
     // Get or create an expense category
@@ -130,7 +129,6 @@ describe('POST /api/v1/expenses', () => {
 
     expect(res.body.data).toHaveProperty('id');
     expect(res.body.data.amount).toBe(50000);
-    createdExpenseId = res.body.data.id;
   });
 
   it('rejects cashier (no perm_finance)', async () => {
@@ -180,12 +178,19 @@ describe('DELETE /api/v1/expenses/:id', () => {
     deleteTargetId = res.body.data.id;
   });
 
+  it('requires a reason', async () => {
+    await authRequest(ctx.app, ctx.tokens.admin)
+      .delete(`/api/v1/expenses/${deleteTargetId}`)
+      .expect(400);
+  });
+
   it('deletes expense', async () => {
     const res = await authRequest(ctx.app, ctx.tokens.admin)
       .delete(`/api/v1/expenses/${deleteTargetId}`)
+      .send({ reason: 'Entered twice' })
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
   });
 
   it('rejects cashier', async () => {

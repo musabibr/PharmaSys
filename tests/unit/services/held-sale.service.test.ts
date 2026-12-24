@@ -71,6 +71,18 @@ describe('HeldSaleService', () => {
       expect(saveCall.total_amount).toBe(3000);
     });
 
+    it('takes line discounts off the total, as the cart does', async () => {
+      const { svc, repo } = createService();
+      repo.save.mockResolvedValue(runResult(1));
+      repo.getAll.mockResolvedValue([sampleHeldSale]);
+
+      await svc.save(1, [
+        { product_id: 1, quantity: 3, unit_price: 1000, discount_percent: 10 },
+        { product_id: 2, quantity: 1, unit_price: 500, discount_percent: 0 },
+      ]);
+      expect(repo.save.mock.calls[0][0].total_amount).toBe(3200);
+    });
+
     it('serializes items as JSON', async () => {
       const { svc, repo } = createService();
       repo.save.mockResolvedValue(runResult(1));

@@ -130,12 +130,18 @@ export function PurchaseDetailDialog({ purchase: initialPurchase, open, onOpenCh
     }
   }, []);
 
+  /** A stock count since then has set the stock, so a change of the invoice leaves it alone. */
+  const sayKept = (products: string[]) => {
+    if (products.length > 0) toast.info(t('The stock stays as it is, because it was counted since then: {{names}}', { names: products.join(', ') }), { duration: 10_000 });
+  };
+
   const handleDelete = async () => {
     if (!purchase) return;
     setDeleting(true);
     try {
-      await api.purchases.delete(purchase.id, isAdmin);
+      const { stock_kept } = await api.purchases.delete(purchase.id, isAdmin);
       toast.success(t('Purchase deleted successfully'));
+      sayKept(stock_kept);
       setDeleteConfirmOpen(false);
       onOpenChange(false);
       onDeleted?.();
@@ -402,8 +408,9 @@ export function PurchaseDetailDialog({ purchase: initialPurchase, open, onOpenCh
                                 if (Object.keys(updates).length === 0) { setEditingItemId(null); return; }
                                 setSavingItem(true);
                                 try {
-                                  await api.purchases.updateItem(item.id, updates);
+                                  const { stock_kept } = await api.purchases.updateItem(item.id, updates);
                                   toast.success(t('Item updated'));
+                                  sayKept(stock_kept);
                                   setEditingItemId(null);
                                   refreshPurchase(purchase.id);
                                 } catch (err: unknown) {
@@ -431,8 +438,9 @@ export function PurchaseDetailDialog({ purchase: initialPurchase, open, onOpenCh
                               onClick={async () => {
                                 if (!(await confirm({ description: t('Delete this item and its stock batch? This cannot be undone.'), destructive: true }))) return;
                                 try {
-                                  await api.purchases.deleteItem(item.id);
+                                  const { stock_kept } = await api.purchases.deleteItem(item.id);
                                   toast.success(t('Item deleted'));
+                                  sayKept(stock_kept);
                                   refreshPurchase(purchase.id);
                                 } catch (err: unknown) { toast.error(err instanceof Error ? err.message : t('Failed')); }
                               }}
@@ -586,8 +594,6 @@ export function PurchaseDetailDialog({ purchase: initialPurchase, open, onOpenCh
               {purchase.payments.map((payment, idx) => {
                 const overdue = !payment.is_paid && isOverdue(payment.due_date);
                 const isExpanded = expandedPayId === payment.id;
-                const unpaidCount = purchase.payments!.filter(p => !p.is_paid).length;
-                const isLastUnpaid = !payment.is_paid && unpaidCount === 1;
 
                 return (
                   <div

@@ -46,6 +46,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Combobox } from '@/components/ui/combobox';
+import { addDaysISO, todayLocalISO } from '../../../core/common/dates';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -62,7 +63,7 @@ function getItemStatus(item: RecurringExpense): {
 } {
   if (!item.is_active) return { color: 'gray', label: 'Inactive' };
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayLocalISO();
   const lastGen = item.last_generated_date ?? '';
 
   if (item.amount_type === 'daily') {
@@ -89,14 +90,12 @@ function getItemStatus(item: RecurringExpense): {
 function computeNextDue(item: RecurringExpense): string {
   if (!item.is_active) return '—';
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayLocalISO();
 
   if (item.amount_type === 'daily') {
     const lastGen = item.last_generated_date ?? '';
     if (!lastGen || lastGen < today) return today;
-    const next = new Date(today + 'T00:00:00');
-    next.setDate(next.getDate() + 1);
-    return next.toISOString().slice(0, 10);
+    return addDaysISO(today, 1);
   }
 
   // Monthly

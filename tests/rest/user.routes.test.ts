@@ -73,8 +73,6 @@ describe('GET /api/v1/users/:id', () => {
 // ─── POST /api/v1/users ──────────────────────────────────────────────────────
 
 describe('POST /api/v1/users', () => {
-  let createdUserId: number;
-
   it('admin creates user', async () => {
     const res = await authRequest(ctx.app, ctx.tokens.admin)
       .post('/api/v1/users')
@@ -89,7 +87,6 @@ describe('POST /api/v1/users', () => {
     expect(res.body.data).toHaveProperty('id');
     expect(res.body.data.username).toBe('newuser');
     expect(res.body.data.role).toBe('cashier');
-    createdUserId = res.body.data.id;
   });
 
   it('rejects missing username', async () => {
@@ -178,7 +175,7 @@ describe('POST /api/v1/users/:id/reset-password', () => {
       .send({ newPassword: 'reset789' })
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
 
     // Reset back
     await authRequest(ctx.app, ctx.tokens.admin)
@@ -203,7 +200,7 @@ describe('POST /api/v1/users/:id/unlock', () => {
       .post(`/api/v1/users/${ctx.users.cashier.id}/unlock`)
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
   });
 
   it('rejects non-admin', async () => {

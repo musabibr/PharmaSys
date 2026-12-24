@@ -1,10 +1,13 @@
 import type { BaseRepository } from './base.repository';
+import { containsText } from './search';
+import { packPriceSql, unitPriceSql } from './price-sql';
 import type { IBatchRepository, IFIFOBatch } from '../../types/repositories';
 import type {
   Batch, BatchStatus, CreateBatchInput, UpdateBatchInput,
   InventoryAdjustment, AdjustmentFilters, AdjustmentType, BatchFilters,
   LatestBatchPricing, PaginatedResult,
 } from '../../types/models';
+import type { PriceColumns } from '../../common/batch-prices';
 import { TODAY_SQL } from '../../common/expiry';
 import { PAGINATION } from '../../common/constants';
 export class BatchRepository implements IBatchRepository {
@@ -34,20 +37,6 @@ export class BatchRepository implements IBatchRepository {
     );
   }
 
-  /** Live (active/quarantine) batches for a set of products — used to scope a stock count. */
-  async getBatchesForProducts(productIds: number[]): Promise<Batch[]> {
-    if (productIds.length === 0) return [];
-    const placeholders = productIds.map(() => '?').join(',');
-    return await this.base.getAll<Batch>(
-      `SELECT b.*, p.name as product_name, p.parent_unit, p.child_unit, p.conversion_factor
-       FROM batches b
-       JOIN products p ON b.product_id = p.id
-       WHERE b.product_id IN (${placeholders}) AND b.status IN ('active','quarantine')
-       ORDER BY p.name, b.expiry_date, b.id`,
-      productIds
-    );
-  }
-
   async getById(id: number): Promise<Batch | undefined> {
     return await this.base.getOne<Batch>(
       `SELECT b.*, p.name as product_name, p.parent_unit, p.child_unit, p.conversion_factor
@@ -55,6 +44,13 @@ export class BatchRepository implements IBatchRepository {
        JOIN products p ON b.product_id = p.id
        WHERE b.id = ?`,
       [id]
+    );
+  }
+
+  async getByNumber(productId: number, batchNumber: string): Promise<Batch | undefined> {
+    return await this.base.getOne<Batch>(
+      `SELECT * FROM batches WHERE product_id = ? AND lower(trim(batch_number)) = lower(trim(?))`,
+      [productId, batchNumber]
     );
   }
 
@@ -91,9 +87,9 @@ export class BatchRepository implements IBatchRepository {
     }
 
     if (filters.search) {
-      const term = `%${filters.search.replace(/[%_\\]/g, '\\$&')}%`;
-      sql += ' AND (p.name LIKE ? ESCAPE "\\" OR p.generic_name LIKE ? ESCAPE "\\" OR p.barcode LIKE ? ESCAPE "\\" OR b.batch_number LIKE ? ESCAPE "\\")';
-      params.push(term, term, term, term);
+      const match = containsText(['p.name', 'p.generic_name', 'p.barcode', 'b.batch_number'], filters.search);
+      sql += ` AND ${match.sql}`;
+      params.push(...match.params);
     }
 
     sql += ' ORDER BY p.name ASC, b.expiry_date ASC';
@@ -108,9 +104,9 @@ export class BatchRepository implements IBatchRepository {
     if (filters.status) { conditions.push('b.status = ?');              params.push(filters.status); }
     if (filters.category_id) { conditions.push('p.category_id = ?');   params.push(filters.category_id); }
     if (filters.search) {
-      const like = `%${filters.search.replace(/[%_\\]/g, '\\$&')}%`;
-      conditions.push('(p.name LIKE ? OR b.batch_number LIKE ?)');
-      params.push(like, like);
+      const match = containsText(['p.name', 'b.batch_number'], filters.search);
+      conditions.push(match.sql);
+      params.push(...match.params);
     }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -124,7 +120,7 @@ export class BatchRepository implements IBatchRepository {
        FROM batches b
        JOIN products p ON b.product_id = p.id
        ${where}
-       ORDER BY b.expiry_date, p.name
+       ORDER BY b.expiry_date, p.name, b.id
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );
@@ -222,8 +218,8 @@ export class BatchRepository implements IBatchRepository {
        WHERE b.status IN ('active', 'quarantine')
          AND b.quantity_base > 0
          AND b.expiry_date >= ${TODAY_SQL}
-         AND b.expiry_date <= date('now', ?)
-       ORDER BY b.expiry_date, p.name`,
+         AND b.expiry_date <= date('now', 'localtime', ?)
+       ORDER BY b.expiry_date, p.name, b.id`,
       [`+${days} days`]
     );
   }
@@ -234,7 +230,7 @@ export class BatchRepository implements IBatchRepository {
        FROM batches b
        JOIN products p ON b.product_id = p.id
        WHERE b.expiry_date < ${TODAY_SQL} AND b.status IN ('active', 'quarantine') AND b.quantity_base > 0
-       ORDER BY b.expiry_date, p.name`
+       ORDER BY b.expiry_date, p.name, b.id`
     );
   }
 
@@ -246,12 +242,46 @@ export class BatchRepository implements IBatchRepository {
     type: AdjustmentType;
     user_id: number;
     reverses_adjustment_id?: number | null;
+    cycle_count_id?: number | null;
+    corrects_batch_id?: number | null;
   }) {
     return await this.base.run(
       `INSERT INTO inventory_adjustments
-       (product_id, batch_id, quantity_base, reason, type, user_id, reverses_adjustment_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [data.product_id, data.batch_id, data.quantity_base, data.reason, data.type, data.user_id, data.reverses_adjustment_id ?? null]
+       (product_id, batch_id, quantity_base, reason, type, user_id, reverses_adjustment_id, cycle_count_id, corrects_batch_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [data.product_id, data.batch_id, data.quantity_base, data.reason, data.type, data.user_id,
+        data.reverses_adjustment_id ?? null, data.cycle_count_id ?? null, data.corrects_batch_id ?? null]
+    );
+  }
+
+  /** What a stock count has booked and nobody has taken back. */
+  async getAdjustmentsOfCount(countId: number): Promise<InventoryAdjustment[]> {
+    return await this.base.getAll<InventoryAdjustment>(
+      `SELECT * FROM inventory_adjustments a
+       WHERE cycle_count_id = ? AND reverses_adjustment_id IS NULL
+         AND NOT EXISTS (SELECT 1 FROM inventory_adjustments r WHERE r.reverses_adjustment_id = a.id)
+       ORDER BY id`,
+      [countId]
+    );
+  }
+
+  /**
+   * The last stock count that has set the product's stock after this batch came
+   * in, or after this adjustment. The stock is right since then, whatever the
+   * record turns out to have been.
+   */
+  async getCountSince(productId: number, record: { batch: number } | { adjustment: number }): Promise<number | undefined> {
+    const [column, id] = 'batch' in record ? ['last_batch_id', record.batch] : ['last_adjustment_id', record.adjustment];
+    return (await this.base.getOne<{ id: number }>(
+      `SELECT cycle_count_id AS id FROM cycle_count_items
+       WHERE product_id = ? AND status = 'verified' AND ${column} >= ? ORDER BY counted_at DESC, id DESC LIMIT 1`, [productId, id]
+    ))?.id;
+  }
+
+  /** The count no longer stands for the product's stock, because what it booked was taken back. */
+  async dropCounted(countId: number, productId: number): Promise<void> {
+    await this.base.run(
+      `UPDATE cycle_count_items SET status = 'counted' WHERE cycle_count_id = ? AND product_id = ? AND status = 'verified'`, [countId, productId]
     );
   }
 
@@ -276,9 +306,9 @@ export class BatchRepository implements IBatchRepository {
     if (filters.start_date) { conditions.push("ia.created_at >= ?"); params.push(filters.start_date + ' 00:00:00'); }
     if (filters.end_date)   { conditions.push("ia.created_at <= ?"); params.push(filters.end_date + ' 23:59:59'); }
     if (filters.search?.trim()) {
-      conditions.push(`(p.name LIKE ? ESCAPE '\\' OR b.batch_number LIKE ? ESCAPE '\\' OR ia.reason LIKE ? ESCAPE '\\')`);
-      const like = `%${filters.search.trim()}%`;
-      params.push(like, like, like);
+      const match = containsText(['p.name', 'b.batch_number', 'ia.reason'], filters.search);
+      conditions.push(match.sql);
+      params.push(...match.params);
     }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -302,7 +332,7 @@ export class BatchRepository implements IBatchRepository {
        LEFT JOIN batches b ON ia.batch_id = b.id
        LEFT JOIN users u ON ia.user_id = u.id
        ${where}
-       ORDER BY ia.created_at DESC
+       ORDER BY ia.created_at DESC, ia.id DESC
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );
@@ -323,16 +353,6 @@ export class BatchRepository implements IBatchRepository {
     );
   }
 
-  async getActiveBatchesForPriceUpdate(productId: number): Promise<Array<{ id: number; batch_number: string | null; quantity_base: number; expiry_date: string }>> {
-    return await this.base.getAll(
-      `SELECT id, batch_number, quantity_base, expiry_date FROM batches
-       WHERE product_id = ? AND status = 'active' AND quantity_base > 0
-         AND expiry_date >= ${TODAY_SQL}
-       ORDER BY expiry_date`,
-      [productId]
-    );
-  }
-
   /**
    * One row per active product that has at least one in-stock, unexpired active
    * batch: the product's latest batch cost and its current effective (FIFO,
@@ -344,9 +364,7 @@ export class BatchRepository implements IBatchRepository {
               c.name AS category_name,
               COALESCE(NULLIF(p.conversion_factor, 0), 1) AS conversion_factor,
               lb.cost_per_parent AS latest_cost,
-              (SELECT CASE WHEN b2.selling_price_parent_override > 0
-                           THEN b2.selling_price_parent_override
-                           ELSE b2.selling_price_parent END
+              (SELECT ${packPriceSql('b2')}
                  FROM batches b2
                 WHERE b2.product_id = p.id AND b2.status = 'active'
                   AND b2.quantity_base > 0 AND b2.expiry_date >= ${TODAY_SQL}
@@ -363,97 +381,96 @@ export class BatchRepository implements IBatchRepository {
     );
   }
 
+  /**
+   * Set one price for all sellable batches of a product. The till prefers the
+   * override prices, so they are cleared, or it would keep charging the old
+   * ones. A price set by hand earlier ends here too: the batch follows new
+   * deliveries again (see price_manually_set_at). Returns how many batches
+   * changed.
+   */
   async bulkUpdateSellingPrices(
     productId: number,
     sellingPriceParent: number,
     sellingPriceChildBase: number,
     sellingPriceChildOverride: number | null,
-    preserveOverrides: boolean = false
   ): Promise<number> {
-    if (preserveOverrides) {
-      return await this.base.runAndGetChanges(
-        `UPDATE batches SET
-           selling_price_parent = ?,
-           selling_price_child = ?,
-           version = version + 1,
-           updated_at = datetime('now', 'localtime')
-         WHERE product_id = ? AND status = 'active' AND quantity_base > 0
-           AND expiry_date >= ${TODAY_SQL}`,
-        [sellingPriceParent, sellingPriceChildBase, productId]
-      );
-    } else {
-      return await this.base.runAndGetChanges(
-        `UPDATE batches SET
-           selling_price_parent = ?,
-           selling_price_child = ?,
-           selling_price_parent_override = 0,
-           selling_price_child_override = CASE WHEN ? > 0 THEN ? ELSE 0 END,
-           version = version + 1,
-           updated_at = datetime('now', 'localtime')
-         WHERE product_id = ? AND status = 'active' AND quantity_base > 0
-           AND expiry_date >= ${TODAY_SQL}`,
-        [sellingPriceParent, sellingPriceChildBase, sellingPriceChildOverride ?? 0, sellingPriceChildOverride ?? 0, productId]
-      );
-    }
-  }
-
-  /**
-   * Propagate selling prices from a source batch to all OTHER active batches
-   * of the same product. Only selling prices are updated — cost prices are
-   * batch-specific and left untouched.
-   */
-  async propagateSellingPrices(
-    productId: number,
-    excludeBatchId: number,
-    sellingPriceParent: number,
-    sellingPriceChild: number,
-    sellingPriceParentOverride: number,
-    sellingPriceChildOverride: number
-  ): Promise<number> {
-    // D2: a batch with a manually-set price opts out of this cascade — see
-    // price_manually_set_at, set by BatchService.update on a genuine
-    // selling-price edit.
     return await this.base.runAndGetChanges(
       `UPDATE batches SET
          selling_price_parent = ?,
          selling_price_child = ?,
-         selling_price_parent_override = ?,
-         selling_price_child_override = ?,
+         selling_price_parent_override = 0,
+         selling_price_child_override = MAX(0, ?),
+         price_manually_set_at = NULL,
          version = version + 1,
          updated_at = datetime('now', 'localtime')
-       WHERE product_id = ? AND id != ?
-         AND status = 'active'
-         AND price_manually_set_at IS NULL`,
-      [sellingPriceParent, sellingPriceChild, sellingPriceParentOverride, sellingPriceChildOverride, productId, excludeBatchId]
+       WHERE product_id = ? AND status = 'active' AND quantity_base > 0
+         AND expiry_date >= ${TODAY_SQL}
+         AND (price_manually_set_at IS NOT NULL OR ${packPriceSql('batches')} != ? OR ${unitPriceSql('batches')} != ?)`,
+      [
+        sellingPriceParent, sellingPriceChildBase, sellingPriceChildOverride ?? 0, productId,
+        sellingPriceParent, sellingPriceChildOverride || sellingPriceChildBase,
+      ]
     );
   }
 
-  /** Batches a price cascade WOULD affect (before writing) — lets the
-   *  caller capture oldValues for an auditable/reversible event (D2/D4). */
-  async getBatchesForPriceCascade(productId: number, excludeBatchId: number): Promise<Array<{ id: number; selling_price_parent: number; selling_price_child: number | null }>> {
-    return await this.base.getAll(
-      `SELECT id, selling_price_parent, selling_price_child FROM batches
-       WHERE product_id = ? AND id != ? AND status = 'active' AND price_manually_set_at IS NULL`,
-      [productId, excludeBatchId]
+  /**
+   * Give the product's other batches on sale these selling prices, except those
+   * with a price set by hand (price_manually_set_at). Returns the batches that
+   * changed, with what they cost before.
+   */
+  async passOnPrices(
+    productId: number,
+    exceptId: number,
+    prices: PriceColumns,
+  ): Promise<Array<{ batch_id: number; selling_price_parent: number; selling_price_child: number }>> {
+    const pack = packPriceSql('batches');
+    const unit = unitPriceSql('batches');
+    const changing = `product_id = ? AND id != ? AND status = 'active' AND price_manually_set_at IS NULL
+         AND (${pack} != ? OR ${unit} != ?)`;
+    const params = [productId, exceptId, prices.selling_price_parent_override, prices.selling_price_child_override];
+    const before = await this.base.getAll<{ batch_id: number; selling_price_parent: number; selling_price_child: number }>(
+      `SELECT id AS batch_id, ${pack} AS selling_price_parent, ${unit} AS selling_price_child
+       FROM batches WHERE ${changing} ORDER BY id`,
+      params
     );
+    if (before.length > 0) {
+      await this.base.run(
+        `UPDATE batches SET
+           selling_price_parent = ?,
+           selling_price_child = ?,
+           selling_price_parent_override = ?,
+           selling_price_child_override = ?,
+           version = version + 1,
+           updated_at = datetime('now', 'localtime')
+         WHERE ${changing}`,
+        [
+          prices.selling_price_parent, prices.selling_price_child,
+          prices.selling_price_parent_override, prices.selling_price_child_override,
+          ...params,
+        ]
+      );
+    }
+    return before;
   }
 
   /**
    * Recalculate all child prices for a product's batches when conversion_factor changes.
    * Clears overrides (they were set for the old CF and are now meaningless).
-   * SQLite integer division is floor division by default.
+   * Prices come from the box price the till uses and are rounded down to whole
+   * SDG; costs are rounded down to 3 decimals (the same as Money.divideToChild / costPerChild).
+   * Every batch is covered: a return can put a sold-out one back on sale.
    */
   async recalculateChildPricesForProduct(productId: number, newCf: number): Promise<number> {
     return await this.base.runAndGetChanges(
       `UPDATE batches SET
-         cost_per_child = CASE WHEN ? > 1 THEN (cost_per_parent / ?) ELSE cost_per_parent END,
-         selling_price_child = CASE WHEN ? > 1 THEN (selling_price_parent / ?) ELSE selling_price_parent END,
+         cost_per_child = CAST(ROUND(cost_per_parent * 1000) / ? AS INTEGER) / 1000.0,
+         selling_price_child = CAST(COALESCE(NULLIF(selling_price_parent_override, 0), selling_price_parent) / ? AS INTEGER),
          cost_per_child_override = 0,
          selling_price_child_override = 0,
          version = version + 1,
          updated_at = datetime('now', 'localtime')
-       WHERE product_id = ? AND status IN ('active', 'quarantine') AND quantity_base > 0`,
-      [newCf, newCf, newCf, newCf, productId]
+       WHERE product_id = ?`,
+      [newCf, newCf, productId]
     );
   }
 
@@ -462,29 +479,59 @@ export class BatchRepository implements IBatchRepository {
    * size, when the stock keeps its count of smallest units: each unit keeps
    * what it cost and what it sells for (a box of 3 strips at 6,000 becomes a
    * box of 10 at 20,000). Costs keep 3 decimals; prices stay whole SDG.
+   * The override price goes along, because the till prefers it.
    */
   async rescalePackValuesForProduct(productId: number, oldCf: number, newCf: number): Promise<void> {
     if (oldCf === newCf || !(oldCf > 0) || !(newCf > 0)) return;
     await this.base.runImmediate(
       `UPDATE batches SET
          cost_per_parent = ROUND(cost_per_parent * ? / ?, 3),
-         selling_price_parent = CASE WHEN selling_price_parent IS NULL THEN NULL
-                                     ELSE CAST(ROUND(selling_price_parent * 1.0 * ? / ?) AS INTEGER) END,
+         selling_price_parent = CAST(ROUND(selling_price_parent * 1.0 * ? / ?) AS INTEGER),
+         selling_price_parent_override = CAST(ROUND(selling_price_parent_override * 1.0 * ? / ?) AS INTEGER),
          version = version + 1,
          updated_at = datetime('now', 'localtime')
        WHERE product_id = ?`,
-      [newCf, oldCf, newCf, oldCf, productId]
+      [newCf, oldCf, newCf, oldCf, newCf, oldCf, productId]
     );
   }
 
   /**
-   * Rescale all batch quantities for a product when its conversion factor
-   * changes AND the user chose to preserve the pack (box) count.
-   * quantity_base × newCf / oldCf, ROUNDED (not floored) to avoid losing the
-   * remainder. Only called when rescaleStock === 'keep_packs'.
+   * Keep the number of boxes when the pack size changes: quantities in the old
+   * small unit are restated in the new one (5 boxes, counted as 5 units, become
+   * 50 strips), ROUNDED (not floored) to avoid losing the remainder. Only called
+   * when rescaleStock === 'keep_packs'.
+   *
+   * Invoice lines and finished stock counts are restated as well, so they still
+   * read "5 boxes". What an open count has so far has to be counted again: it
+   * can no longer be compared with the sales since. Past sales keep the units
+   * they were recorded in; an adjustment covers the difference, or the ledger
+   * would report it as missing stock.
    */
-  async rescaleQuantitiesForProduct(productId: number, oldCf: number, newCf: number): Promise<void> {
+  async rescaleQuantitiesForProduct(productId: number, oldCf: number, newCf: number, userId: number): Promise<void> {
     if (oldCf === newCf) return;
+    const before = await this.getMovementTotals(productId);
+    await this.base.runImmediate(
+      `UPDATE purchase_items
+       SET conversion_factor_snapshot = MAX(1, CAST(ROUND(conversion_factor_snapshot * 1.0 * ? / ?) AS INTEGER))
+       WHERE product_id = ? AND batch_id IS NOT NULL`,
+      [newCf, oldCf, productId]
+    );
+    await this.base.run(
+      `UPDATE cycle_count_items SET counted_quantity = NULL, status = 'pending'
+       WHERE product_id = ? AND status = 'counted' AND cycle_count_id IN (SELECT id FROM cycle_counts WHERE status = 'in_progress')`,
+      [productId]
+    );
+    const restated = (column: string) => `CAST(ROUND(${column} * 1.0 * ? / ?) AS INTEGER)`;
+    await this.base.run(
+      `UPDATE cycle_count_items
+       SET expected_quantity = ${restated('expected_quantity')},
+           counted_quantity = ${restated('counted_quantity')},
+           system_quantity = ${restated('system_quantity')},
+           variance = ${restated('counted_quantity')} - ${restated('COALESCE(system_quantity, expected_quantity)')},
+           unit_cost = ROUND(unit_cost * ? / ?, 3)
+       WHERE product_id = ?`,
+      [newCf, oldCf, newCf, oldCf, newCf, oldCf, newCf, oldCf, newCf, oldCf, oldCf, newCf, productId]
+    );
     await this.base.runImmediate(
       `UPDATE batches SET
          quantity_base = CAST(ROUND(quantity_base * 1.0 * ? / ?) AS INTEGER),
@@ -492,6 +539,35 @@ export class BatchRepository implements IBatchRepository {
          updated_at = datetime('now', 'localtime')
        WHERE product_id = ?`,
       [newCf, oldCf, productId]
+    );
+    const after = new Map((await this.getMovementTotals(productId)).map((b) => [b.id, b]));
+    for (const old of before) {
+      const now = after.get(old.id)!;
+      // A difference that was there before stays, in the new units.
+      const unexplained = Math.round(((old.on_hand - old.received + old.gone) * newCf) / oldCf);
+      const adjustment = now.received - old.gone - now.on_hand + unexplained;
+      if (adjustment === 0) continue;
+      await this.insertAdjustment({
+        product_id: productId, batch_id: old.id, quantity_base: adjustment,
+        reason: `Pack size changed from ${oldCf} to ${newCf}`, type: 'correction', user_id: userId,
+      });
+    }
+  }
+
+  /** Per batch: units on hand, received on invoices, and gone (sold − returned + adjusted out). */
+  private async getMovementTotals(productId: number): Promise<Array<{ id: number; on_hand: number; received: number; gone: number }>> {
+    return await this.base.getAll(
+      `SELECT b.id, b.quantity_base AS on_hand,
+              (SELECT COALESCE(SUM(ROUND(quantity_received * conversion_factor_snapshot)), 0)
+                 FROM purchase_items WHERE batch_id = b.id) AS received,
+              (SELECT COALESCE(SUM(CASE t.transaction_type WHEN 'sale' THEN ti.quantity_base ELSE -ti.quantity_base END), 0)
+                 FROM transaction_items ti
+                 JOIN transactions t ON t.id = ti.transaction_id
+                WHERE ti.batch_id = b.id AND t.is_voided = 0 AND t.transaction_type IN ('sale', 'return'))
+              + (SELECT COALESCE(SUM(quantity_base), 0) FROM inventory_adjustments WHERE batch_id = b.id) AS gone
+       FROM batches b
+       WHERE b.product_id = ?`,
+      [productId]
     );
   }
 

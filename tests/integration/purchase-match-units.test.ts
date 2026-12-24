@@ -51,10 +51,10 @@ describe('receiving in the invoice\'s units', () => {
     expect(row('SELECT parent_unit, child_unit, conversion_factor FROM products WHERE id = ?', pid))
       .toEqual({ parent_unit: 'Box', child_unit: 'Strip', conversion_factor: 10 });
     expect(stock(pid)).toBe(80); // the old 5 boxes as 50 strips, plus 30 strips received
-    const batches = db().prepare('SELECT quantity_base, selling_price_parent, selling_price_child FROM batches WHERE product_id = ? ORDER BY id').all(pid) as any[];
+    const batches = db().prepare('SELECT quantity_base, selling_price_parent, selling_price_child_override FROM batches WHERE product_id = ? ORDER BY id').all(pid) as any[];
     expect(batches.map(b => b.quantity_base)).toEqual([50, 30]);
     // Old stock now sells at the new price, per strip too.
-    expect(batches[0]).toMatchObject({ selling_price_parent: 7500, selling_price_child: 800 });
+    expect(batches[0]).toMatchObject({ selling_price_parent: 7500, selling_price_child_override: 800 });
     await new Promise(resolve => setTimeout(resolve, 20)); // audit rows are written after commit
     const audit = db().prepare(`SELECT action FROM audit_logs WHERE record_id = ? AND table_name = 'products' ORDER BY id`).all(pid).map((r: any) => r.action);
     expect(audit).toEqual(expect.arrayContaining(['CASCADE_CF_CHANGE', 'UPDATE_PRODUCT']));

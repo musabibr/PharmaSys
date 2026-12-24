@@ -11,6 +11,7 @@ import type {
 } from '../types/models';
 import { Validate } from '../common/validation';
 import { Money } from '../common/money';
+import { numberSetting } from '../common/number-settings';
 import { BusinessRuleError, InternalError, NotFoundError, ValidationError } from '../types/errors';
 
 /**
@@ -50,13 +51,14 @@ export class CashExchangeService {
     if (!this.settingsRepo) return defaultSettings;
 
     try {
-      const enabled = (await this.settingsRepo.get('cash_exchange_validation_enabled')) === 'true';
+      // On unless switched off, as the Settings screen shows it.
+      const enabled = (await this.settingsRepo.get('cash_exchange_validation_enabled')) !== 'false';
       const mode = (await this.settingsRepo.get('cash_exchange_validation_mode')) as 'warning' | 'strict' || 'warning';
-      const minCashThreshold = parseInt((await this.settingsRepo.get('cash_exchange_min_threshold')) || '0', 10);
+      const minCashThreshold = numberSetting('cash_exchange_min_threshold', await this.settingsRepo.get('cash_exchange_min_threshold'));
       const allowAdminOverride = (await this.settingsRepo.get('cash_exchange_allow_admin_override')) !== 'false';
       const useRealtime = (await this.settingsRepo.get('cash_exchange_use_realtime')) !== 'false';
       const cashCalculationMode = (await this.settingsRepo.get('cash_calculation_mode')) as 'shift_only' | 'shift_with_reserve' || 'shift_only';
-      const cashReserveAmount = parseInt((await this.settingsRepo.get('cash_reserve_amount')) || '0', 10);
+      const cashReserveAmount = numberSetting('cash_reserve_amount', await this.settingsRepo.get('cash_reserve_amount'));
 
       return {
         enabled,
@@ -71,46 +73,6 @@ export class CashExchangeService {
       // If settings fail to load, return defaults
       return defaultSettings;
     }
-  }
-
-  async updateValidationSettings(settings: Partial<CashExchangeValidationSettings>, userId: number): Promise<CashExchangeValidationSettings> {
-    if (!this.settingsRepo) {
-      throw new BusinessRuleError('Settings repository is not available');
-    }
-
-    if (settings.enabled !== undefined) {
-      await this.settingsRepo.set('cash_exchange_validation_enabled', settings.enabled ? 'true' : 'false');
-    }
-    if (settings.mode !== undefined) {
-      await this.settingsRepo.set('cash_exchange_validation_mode', settings.mode);
-    }
-    if (settings.min_cash_threshold !== undefined) {
-      await this.settingsRepo.set('cash_exchange_min_threshold', String(settings.min_cash_threshold));
-    }
-    if (settings.allow_admin_override !== undefined) {
-      await this.settingsRepo.set('cash_exchange_allow_admin_override', settings.allow_admin_override ? 'true' : 'false');
-    }
-    if (settings.use_realtime_calculation !== undefined) {
-      await this.settingsRepo.set('cash_exchange_use_realtime', settings.use_realtime_calculation ? 'true' : 'false');
-    }
-    if (settings.cash_calculation_mode !== undefined) {
-      await this.settingsRepo.set('cash_calculation_mode', settings.cash_calculation_mode);
-    }
-    if (settings.cash_reserve_amount !== undefined) {
-      await this.settingsRepo.set('cash_reserve_amount', String(settings.cash_reserve_amount));
-    }
-
-    // Emit audit event
-    this.bus.emit('entity:mutated', {
-      action: 'UPDATE_SETTING',
-      table: 'settings',
-      recordId: 0,
-      userId,
-      oldValues: {},
-      newValues: settings,
-    });
-
-    return await this.getValidationSettings();
   }
 
   /** Create an exchange through the standalone Finance gate. */
@@ -267,17 +229,6 @@ export class CashExchangeService {
     if (settings.use_realtime_calculation) {
       const expected = await this.shiftRepo.getExpectedCash(shiftId);
       availableCash = expected.expected_cash;
-      console.log('Cash exchange validation - Expected cash calculation:', {
-        shiftId,
-        opening_amount: expected.opening_amount,
-        total_cash_sales: expected.total_cash_sales,
-        total_cash_returns: expected.total_cash_returns,
-        total_cash_expenses: expected.total_cash_expenses,
-        total_cash_drops: expected.total_cash_drops,
-        total_cash_exchanges: expected.total_cash_exchanges,
-        expected_cash: expected.expected_cash,
-        exchangeAmount
-      });
     } else {
       // Use opening amount as fallback
       const shift = await this.shiftRepo.getById(shiftId);
@@ -300,16 +251,8 @@ export class CashExchangeService {
     const effectiveThreshold = Math.max(0, settings.min_cash_threshold);
     const hasSufficientCash = availableCash >= (requiredCash + effectiveThreshold);
 
-    console.log('Cash exchange validation - Final calculation:', {
-      availableCash,
-      requiredCash,
-      effectiveThreshold,
-      hasSufficientCash,
-      mode: settings.mode
-    });
-
     // Admin override check
-    if (adminOverride && settings.allow_admin_override && userRole === 'admin') {
+    if (!hasSufficientCash && adminOverride && settings.allow_admin_override && userRole === 'admin') {
       return { 
         valid: true, 
         availableCash, 

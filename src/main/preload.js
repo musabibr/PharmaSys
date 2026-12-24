@@ -5,6 +5,9 @@ const { contextBridge, ipcRenderer } = require('electron');
  * The IPC layer returns { success: false, error: "..." } on failure instead of
  * throwing, so without this wrapper, errors are silently swallowed by callers.
  */
+/** Told when the server no longer accepts the login on this device. */
+const sessionListeners = new Set();
+
 async function invoke(channel, ...args) {
     const result = await ipcRenderer.invoke(channel, ...args);
     if (
@@ -16,6 +19,7 @@ async function invoke(channel, ...args) {
         const err = new Error(result.error);
         err.code = result.code;
         err.statusCode = result.statusCode;
+        if (err.code === 'SESSION_EXPIRED') sessionListeners.forEach((listener) => listener());
         throw err;
     }
     return result;
@@ -50,40 +54,10 @@ contextBridge.exposeInMainWorld('api', {
         setSecurityQuestion: (question, answer) =>
             invoke('auth:setSecurityQuestion', { question, answer }),
 
-        // Listen for forced session expiry (e.g., after backup restore)
+        /** Returns a function that stops listening. */
         onSessionExpired: (callback) => {
-            const handler = (_event, data) => callback(data);
-            ipcRenderer.on('auth:sessionExpired', handler);
-            // Return cleanup function
-            return () => ipcRenderer.removeListener('auth:sessionExpired', handler);
-        },
-    },
-
-    // ════════════════════════════════════════
-    //  SESSION MANAGEMENT
-    // ════════════════════════════════════════
-
-    session: {
-        // Track user activity to reset idle timeout
-        trackActivity: () =>
-            invoke('session:activity'),
-
-        // Manually extend session (called from warning dialog)
-        extend: () =>
-            invoke('session:extend'),
-
-        // Listen for session timeout warning (5 minutes before expiry)
-        onWarning: (callback) => {
-            const handler = (_event, data) => callback(data);
-            ipcRenderer.on('session:warning', handler);
-            return () => ipcRenderer.removeListener('session:warning', handler);
-        },
-
-        // Listen for session expiry (30 minutes idle)
-        onExpired: (callback) => {
-            const handler = (_event, data) => callback(data);
-            ipcRenderer.on('session:expired', handler);
-            return () => ipcRenderer.removeListener('session:expired', handler);
+            sessionListeners.add(callback);
+            return () => sessionListeners.delete(callback);
         },
     },
 
@@ -191,8 +165,6 @@ contextBridge.exposeInMainWorld('api', {
         getExpired: () =>
             invoke('batches:getExpired'),
 
-        getActiveBatchesForPriceUpdate: (productId) =>
-            invoke('batches:getActiveBatchesForPriceUpdate', productId),
 
         updatePricesByProduct: (data) =>
             invoke('batches:updatePricesByProduct', data),
@@ -257,9 +229,6 @@ contextBridge.exposeInMainWorld('api', {
 
         getValidationSettings: () =>
             invoke('cashExchanges:getValidationSettings'),
-
-        updateValidationSettings: (settings) =>
-            invoke('cashExchanges:updateValidationSettings', settings),
 
         validateCashAvailability: (data) =>
             invoke('cashExchanges:validateCashAvailability', data),
@@ -355,9 +324,6 @@ contextBridge.exposeInMainWorld('api', {
 
         generate: (itemIds) =>
             invoke('recurringExpenses:generate', itemIds),
-
-        restartTimer: () =>
-            ipcRenderer.send('recurringExpenseTimerRestart'),
     },
 
     // ════════════════════════════════════════
@@ -502,9 +468,6 @@ contextBridge.exposeInMainWorld('api', {
 
         restoreFromFile: () =>
             invoke('backup:restoreFromFile'),
-
-        restartAutoBackupTimer: () =>
-            ipcRenderer.send('autoBackupTimerRestart'),
     },
 
     // ════════════════════════════════════════
@@ -643,9 +606,6 @@ contextBridge.exposeInMainWorld('api', {
         send: (id) =>
             invoke('purchaseOrders:send', id),
 
-        shareText: (id) =>
-            invoke('purchaseOrders:shareText', id),
-
         close: (id, reason) =>
             invoke('purchaseOrders:close', id, reason),
 
@@ -670,6 +630,9 @@ contextBridge.exposeInMainWorld('api', {
         getAll: () =>
             invoke('cycleCounts:getAll'),
 
+        getProducts: () =>
+            invoke('cycleCounts:getProducts'),
+
         getById: (id) =>
             invoke('cycleCounts:getById', id),
 
@@ -679,11 +642,26 @@ contextBridge.exposeInMainWorld('api', {
         start: (id, productIds) =>
             invoke('cycleCounts:start', id, productIds),
 
-        recordCount: (itemId, counted_quantity) =>
-            invoke('cycleCounts:recordCount', { itemId, counted_quantity }),
+        addProducts: (id, productIds) =>
+            invoke('cycleCounts:addProducts', id, productIds),
 
-        complete: (id, applyAdjustments) =>
-            invoke('cycleCounts:complete', { id, applyAdjustments }),
+        recordCount: (itemId, counted_quantity, entry) =>
+            invoke('cycleCounts:recordCount', { ...entry, itemId, counted_quantity }),
+
+        confirmCount: (itemId, counted_quantity, entry) =>
+            invoke('cycleCounts:confirmCount', { ...entry, itemId, counted_quantity }),
+
+        clearCount: (itemId) =>
+            invoke('cycleCounts:clearCount', itemId),
+
+        complete: (id, how) =>
+            invoke('cycleCounts:complete', id, how),
+
+        cancel: (id) =>
+            invoke('cycleCounts:cancel', id),
+
+        reopen: (id) =>
+            invoke('cycleCounts:reopen', id),
     },
 
     // ════════════════════════════════════════

@@ -24,8 +24,6 @@ export interface IpcSuccessResponse<T = unknown> {
   data: T;
 }
 
-export type IpcResponse<T = unknown> = IpcSuccessResponse<T> | IpcErrorResponse;
-
 /** Converts any thrown value into a typed IPC error response. */
 export function toIpcError(err: unknown): IpcErrorResponse {
   // Last-chance translation: a UNIQUE-constraint violation that no service
@@ -97,6 +95,15 @@ export function expressErrorHandler(
   }
   if (err instanceof AppError) {
     res.status(err.statusCode).json({ error: err.message, code: err.code });
+    return;
+  }
+  const status = (err as { status?: unknown } | null)?.status;
+  if (status === 413) {
+    res.status(413).json({ error: 'Request payload too large', code: 'PAYLOAD_TOO_LARGE' });
+    return;
+  }
+  if (typeof status === 'number' && status >= 400 && status < 500) {
+    res.status(status).json({ error: 'The request could not be read', code: 'INVALID_REQUEST' });
     return;
   }
   console.error('[REST Error]', err);

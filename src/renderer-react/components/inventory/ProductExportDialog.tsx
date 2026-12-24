@@ -1,11 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import * as XLSX from 'xlsx';
 import { Download, Loader2, Search } from 'lucide-react';
+import { toast } from 'sonner';
 import { api } from '@/api';
+import { usePermission } from '@/hooks/usePermission';
 import { loadProducts } from '@/stores/products.store';
 import type { Product, Batch } from '@/api/types';
 import { formatQuantity } from '@/lib/utils';
+import { saveSheet } from '@/lib/spreadsheet';
 import { PRODUCT_IE_COLUMNS } from './productIeSchema';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,6 +21,7 @@ import {
 } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { todayLocalISO } from '../../../core/common/dates';
 
 // ---------------------------------------------------------------------------
 // Column definitions come from the shared import/export schema so that the
@@ -40,6 +43,11 @@ type ExportMode = 'all' | 'select';
 
 export function ProductExportDialog({ open, onOpenChange }: ProductExportDialogProps) {
   const { t } = useTranslation();
+  const canViewBatches = usePermission('inventory.batches.view');
+  const canViewCosts = usePermission('inventory.view_costs');
+  /** Without what the user may not see on the screen either. */
+  const columns = PRODUCT_IE_COLUMNS.filter((c) =>
+    (c.level !== 'batch' || canViewBatches) && (c.id !== 'cost_per_parent' || canViewCosts));
   const [selectedCols, setSelectedCols] = useState<Set<string>>(
     new Set(PRODUCT_IE_COLUMNS.map(c => c.id))
   );
@@ -126,7 +134,7 @@ export function ProductExportDialog({ open, onOpenChange }: ProductExportDialogP
         products = await loadProducts();
       }
 
-      const activeCols = PRODUCT_IE_COLUMNS.filter(c => selectedCols.has(c.id));
+      const activeCols = columns.filter(c => selectedCols.has(c.id));
       const headers = activeCols.map(c => c.header);
       const needsBatches = activeCols.some(c => c.level === 'batch');
 
@@ -155,18 +163,11 @@ export function ProductExportDialog({ open, onOpenChange }: ProductExportDialogP
         }
       }
 
-      const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-      ws['!cols'] = headers.map(h => ({ wch: Math.max(h.length + 2, 14) }));
-
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Products');
-
-      const date = new Date().toISOString().slice(0, 10);
-      XLSX.writeFile(wb, `PharmaSys-Products-${date}.xlsx`);
+      await saveSheet({ file: `PharmaSys-Products-${todayLocalISO()}.xlsx`, sheet: 'Products', headings: headers, rows });
 
       onOpenChange(false);
-    } catch {
-      // errors propagate to user via browser alert fallback
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('Export failed'));
     } finally {
       setExporting(false);
     }
@@ -188,7 +189,7 @@ export function ProductExportDialog({ open, onOpenChange }: ProductExportDialogP
           <div className="space-y-2 shrink-0">
             <p className="text-sm font-medium">{t('Columns to export')}</p>
             <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
-              {PRODUCT_IE_COLUMNS.map(col => (
+              {columns.map(col => (
                 <label key={col.id} className="flex items-center gap-2 cursor-pointer select-none">
                   <input
                     type="checkbox"

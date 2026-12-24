@@ -7,11 +7,13 @@
  *
  * Pure: shared by the renderer and the tests; no Node or DOM APIs.
  */
+import { priceFromMarkup } from './batch-prices';
+import { Money } from './money';
 import { roundPrice, type RoundingRule } from './price-rounding';
 
 /** Spellings seen on invoices and in product records, by the unit they mean. */
 const UNIT_ALIASES: Record<string, string> = {
-  box: 'box', boxes: 'box', bx: 'box', carton: 'box', 'علبة': 'box', 'علب': 'box',
+  box: 'box', boxes: 'box', bx: 'box', carton: 'box', 'صندوق': 'box', 'صناديق': 'box',
   bottle: 'bottle', bottles: 'bottle', bott: 'bottle', bottl: 'bottle', botlle: 'bottle', botell: 'bottle', btl: 'bottle', bot: 'bottle',
   'قارورة': 'bottle', 'زجاجة': 'bottle',
   piece: 'piece', pieces: 'piece', pcs: 'piece', pc: 'piece', 'قطعة': 'piece', 'حبة': 'piece',
@@ -29,9 +31,15 @@ const UNIT_ALIASES: Record<string, string> = {
   suppository: 'suppository', supp: 'suppository', 'تحميلة': 'suppository', 'تحاميل': 'suppository',
 };
 
+/** What invoices, files and older records may call a box. The app's word for it is صندوق. */
+const OTHER_BOX = /^\s*(ال)?علب(ة|ه|ات)?\s*$/;
+
+/** The name a unit is kept under: "Box", shown as صندوق in Arabic, for every other word for it. */
+export const keptUnit = (unit: string): string => (OTHER_BOX.test(unit) ? 'Box' : unit);
+
 /** A unit name reduced to what it means ("Bottl." and "bottle" are the same). Empty for no unit. */
 export function unitKey(unit: string | null | undefined): string {
-  const s = String(unit ?? '').trim().toLowerCase().replace(/\.+$/, '').replace(/\s+/g, ' ');
+  const s = keptUnit(String(unit ?? '')).trim().toLowerCase().replace(/\.+$/, '').replace(/\s+/g, ' ');
   return UNIT_ALIASES[s] ?? s;
 }
 
@@ -40,11 +48,63 @@ export function sameUnit(a: string | null | undefined, b: string | null | undefi
   return ka !== '' && ka === unitKey(b);
 }
 
+/** A product name as compared: without case, and with single spaces. */
+export function nameKey(name: string | null | undefined): string {
+  return String(name ?? '').toLowerCase().trim().replace(/\s+/g, ' ');
+}
+
+/** Both units of a product as they are kept. A box in a box is a "Pack": two units need two names. */
+export function keptUnits(parentUnit: string, childUnit: string): { parentUnit: string; childUnit: string } {
+  const parent = keptUnit(parentUnit);
+  const child = keptUnit(childUnit);
+  const inBox = child !== childUnit && unitKey(parent) === 'box' && nameKey(parent) !== 'carton';
+  return { parentUnit: parent, childUnit: inBox ? 'Pack' : child };
+}
+
+/**
+ * Finds the product an invoice line is. `exact` takes the one with the line's
+ * barcode or name, like the server does. `closest` also takes a name that
+ * contains the line's or is part of it, the nearest in length first:
+ * "Panadol Extra 500" is "Panadol Extra" rather than "Panadol".
+ */
+export function productFinder<P extends { name: string; barcode?: string | null }>(products: P[]) {
+  type Line = { name: string; barcode?: string | null };
+  const keys = products.map(p => nameKey(p.name));
+  const byName = new Map<string, P>();
+  const byBarcode = new Map<string, P>();
+  products.forEach((p, i) => {
+    if (keys[i] && !byName.has(keys[i])) byName.set(keys[i], p);
+    const barcode = p.barcode?.trim();
+    if (barcode && !byBarcode.has(barcode)) byBarcode.set(barcode, p);
+  });
+  const exact = (line: Line): P | undefined => byBarcode.get(line.barcode?.trim() ?? '') ?? byName.get(nameKey(line.name));
+  const closest = (line: Line): P | undefined => {
+    const found = exact(line);
+    const name = nameKey(line.name);
+    if (found || !name) return found;
+    let best: P | undefined;
+    let distance = Infinity;
+    keys.forEach((key, i) => {
+      const d = Math.abs(key.length - name.length);
+      if (key && d < distance && (key.includes(name) || name.includes(key))) [best, distance] = [products[i], d];
+    });
+    return best;
+  };
+  return { exact, closest };
+}
+
 export interface Units {
   parentUnit: string;
   childUnit: string;
   /** Small units per pack; 1 when there is no small unit. */
   convFactor: number;
+}
+
+/** Which of a product's units a name means. Where both are boxes, as in a carton of boxes, its spelling decides. */
+export function namedUnit(name: string, { parentUnit, childUnit }: Units): 'parent' | 'child' | null {
+  const small = sameUnit(name, childUnit);
+  if (!sameUnit(name, parentUnit)) return small ? 'child' : null;
+  return small && nameKey(name) === nameKey(childUnit) && nameKey(name) !== nameKey(parentUnit) ? 'child' : 'parent';
 }
 
 /** Units as stored: no small unit means one unit per pack, and one per pack means no small unit. */
@@ -132,8 +192,8 @@ export function guessCountsIn(
   const invoice = { parentUnit: line.unit, childUnit: line.childUnit ?? '', convFactor: line.convFactor ?? 1 };
   if (countingOptions(invoice, t).some(o => o.countsIn === 'pack')) return { countsIn: 'pack', reason: 'pack-size' };
   if (t.convFactor <= 1 || !t.childUnit) return { countsIn: 'parent', reason: 'default' };
-  if (sameUnit(line.unit, t.childUnit) && !sameUnit(line.unit, t.parentUnit)) return { countsIn: 'child', reason: 'unit-name' };
-  if (sameUnit(line.unit, t.parentUnit)) return { countsIn: 'parent', reason: 'unit-name' };
+  const named = namedUnit(line.unit, t);
+  if (named) return { countsIn: named, reason: 'unit-name' };
   const cost = Number(line.cost) || 0;
   const pack = Number(lastCostParent) || 0;
   if (cost > 0 && pack > 0) {
@@ -146,7 +206,6 @@ export function guessCountsIn(
   return { countsIn: 'parent', reason: 'default' };
 }
 
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
 
 /** Quantity in packs and cost per pack for a reading of `num / den` packs per invoice unit; the line value is kept. */
@@ -154,7 +213,7 @@ export function receiveLine(quantity: number, cost: number, reading: { num: numb
   const q = Number(quantity) || 0;
   const c = Number(cost) || 0;
   if (reading.num === reading.den) return { quantity: q, costPerParent: c };
-  return { quantity: round6((q * reading.num) / reading.den), costPerParent: round3((c * reading.den) / reading.num) };
+  return { quantity: round6((q * reading.num) / reading.den), costPerParent: Money.roundCost((c * reading.den) / reading.num) };
 }
 
 /** Quantity in packs and cost per pack, once an invoice that counts single units is converted. */
@@ -163,16 +222,39 @@ export function toReceivingUnits(quantity: number, cost: number, countsIn: Count
   return receiveLine(quantity, cost, countsIn === 'child' && cf > 1 ? { num: 1, den: cf } : { num: 1, den: 1 });
 }
 
+/** What a line brings in: quantity, and cost and prices per pack of its units (0: no small-unit price given). */
+export interface PricedLine {
+  quantity: number;
+  cost: number;
+  sellPrice: number;
+  sellPriceChild: number;
+}
+
+/**
+ * A line restated in other units: the same goods at the same value. Two
+ * boxes of 10 strips become 6.67 boxes of 3, each at three tenths of the
+ * price. Goes by unit names and pack sizes only; units with nothing in common
+ * are taken one for one.
+ */
+export function restateLine(line: PricedLine, from: Units, to: Units): PricedLine {
+  const target = normalizeUnits(to);
+  const { countsIn } = guessCountsIn({ unit: from.parentUnit, cost: line.cost, childUnit: from.childUnit, convFactor: from.convFactor }, target, null);
+  const reading = countingFor(countsIn, from, target);
+  const { quantity, costPerParent } = receiveLine(line.quantity, line.cost, reading);
+  const sameSmallUnit = target.convFactor > 1 && sameUnit(normalizeUnits(from).childUnit, target.childUnit);
+  return {
+    quantity,
+    cost: costPerParent,
+    sellPrice: Math.round((line.sellPrice * reading.den) / reading.num),
+    sellPriceChild: sameSmallUnit ? line.sellPriceChild : countsIn === 'child' ? line.sellPrice : 0,
+  };
+}
+
 /** Markup of a price over a cost, % (one decimal); null without a cost. */
 export function markupPct(price: number, cost: number): number | null {
   const c = Number(cost) || 0;
   if (!(c > 0)) return null;
   return Math.round(((Number(price) || 0) - c) * 1000 / c) / 10;
-}
-
-/** The price that earns `pct` % over the cost, in whole SDG. */
-export function priceFromMarkup(cost: number, pct: number): number {
-  return Math.round((Number(cost) || 0) * (1 + (Number(pct) || 0) / 100));
 }
 
 export interface SellChoice {
@@ -195,6 +277,22 @@ export function suggestSellChoice(p: { currentPrice: number | null | undefined; 
   const m = markupPct(current, cost);
   if (m !== null && m + 0.5 < (Number(p.defaultMarkupPct) || 0)) return { choice: 'invoice', reason: 'low-margin' };
   return { choice: 'product', reason: 'margin-ok' };
+}
+
+/**
+ * What goods sell for when they come without a price: the same as now while
+ * that earns the usual markup on their cost, otherwise the cost plus that
+ * markup. The small-unit price is null when it follows from the pack's.
+ */
+export function usualPrices(
+  now: { pack: number | null | undefined; unit: number | null | undefined },
+  cost: number,
+  markup: number,
+): { pack: number; unit: number | null } {
+  const { choice } = suggestSellChoice({ currentPrice: now.pack, cost, defaultMarkupPct: markup });
+  return choice === 'product'
+    ? { pack: Number(now.pack), unit: Number(now.unit) || null }
+    : { pack: priceFromMarkup(cost, markup), unit: null };
 }
 
 /**

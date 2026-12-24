@@ -1,4 +1,5 @@
 import type { BaseRepository } from './base.repository';
+import { containsText, sinceDay, untilDay } from './search';
 import type { IAuditRepository } from '../../types/repositories';
 import type { AuditLog, AuditLogFilters, PaginatedResult } from '../../types/models';
 
@@ -50,8 +51,8 @@ export class AuditRepository implements IAuditRepository {
     const conditions: string[] = [];
     const params: unknown[] = [];
 
-    if (filters.start_date) { conditions.push("al.created_at >= ?"); params.push(filters.start_date + ' 00:00:00'); }
-    if (filters.end_date)   { conditions.push("al.created_at <= ?"); params.push(filters.end_date + ' 23:59:59'); }
+    if (filters.start_date) { conditions.push(sinceDay('al.created_at')); params.push(filters.start_date); }
+    if (filters.end_date)   { conditions.push(untilDay('al.created_at')); params.push(filters.end_date); }
     if (filters.user_id)    { conditions.push("al.user_id = ?");     params.push(filters.user_id); }
     if (filters.action) {
       // Support comma-separated multiple actions (e.g., "LOGIN,LOGOUT,CREATE_SALE")
@@ -71,11 +72,9 @@ export class AuditRepository implements IAuditRepository {
       // (a client-side filter over one page of 25 rows can confidently
       // report "no matches" while thousands of matching rows sit on other
       // pages — see I5).
-      conditions.push(
-        `(al.action LIKE ? OR u.username LIKE ? OR al.old_values LIKE ? OR al.new_values LIKE ?)`
-      );
-      const like = `%${filters.search.trim()}%`;
-      params.push(like, like, like, like);
+      const match = containsText(['al.action', 'u.username', 'al.old_values', 'al.new_values'], filters.search);
+      conditions.push(match.sql);
+      params.push(...match.params);
     }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -91,7 +90,7 @@ export class AuditRepository implements IAuditRepository {
        FROM audit_logs al
        LEFT JOIN users u ON al.user_id = u.id
        ${where}
-       ORDER BY al.created_at DESC
+       ORDER BY al.created_at DESC, al.id DESC
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );
@@ -100,32 +99,27 @@ export class AuditRepository implements IAuditRepository {
   }
 
   /**
-   * The audit log is the ONLY record of product/batch edits — it isn't log
-   * rotation, it's the inventory paper trail. Purging is restricted to
-   * high-volume, low-value rows (auth events; anything with no table_name)
-   * so a routine cleanup can never delete the row a return needs to recover
-   * a deleted batch's expiry (getDeletedBatchExpiry) or the history I4/I1
-   * are built on (I8).
+   * The audit log is the ONLY record of what was edited or deleted — it isn't
+   * log rotation, it's the paper trail. Purging is restricted to routine rows
+   * (logins, parked sales, anything with no table_name), so a cleanup can never
+   * delete the row a return needs to recover a deleted batch's expiry
+   * (getDeletedBatchExpiry), the reason an expense was deleted, or the history
+   * I4/I1 are built on (I8).
    */
   async purgeOlderThan(days: number): Promise<number> {
     const result = await this.base.run(
       `DELETE FROM audit_logs
-       WHERE created_at < datetime('now', ?)
-         AND (table_name IS NULL OR table_name NOT IN ('products', 'batches', 'transactions'))`,
+       WHERE created_at < datetime('now', 'localtime', ?)
+         AND (table_name IS NULL OR table_name = 'held_sales' OR action IN ('LOGIN', 'LOGOUT'))`,
       [`-${days} days`]
     );
     return result.changes;
   }
 
   /**
-   * Full audit trail for one product: its own field edits (table_name=
-   * 'products') plus every event against any batch that belongs to it
-   * (table_name='batches', joined through batches.product_id — a batch
-   * event's record_id is a batch id, so it can't be found by product_id
-   * alone). This is what I4's "product history" panel needs beyond what
-   * getAll()'s single-table record_id filter (I1) can express, and it only
-   * exists because I2 first made table_name reliable for product-level
-   * re-price events (PROPAGATE_SELLING_PRICE, CASCADE_CF_CHANGE, ...).
+   * Everything that was done to one product: to the product itself, to one of
+   * its batches, or to many products at once. Those last entries belong to no
+   * single record and list the products they changed.
    */
   async getProductHistory(productId: number, limit = 100): Promise<AuditLog[]> {
     const cap = Math.min(500, Math.max(1, limit));
@@ -133,12 +127,12 @@ export class AuditRepository implements IAuditRepository {
       `SELECT al.*, u.username, ${PRODUCT_NAME_SQL}, ${BATCH_NUMBER_SQL} FROM audit_logs al
        LEFT JOIN users u ON al.user_id = u.id
        WHERE (al.table_name = 'products' AND al.record_id = ?)
-          OR (al.table_name = 'batches' AND al.record_id IN (
-                SELECT id FROM batches WHERE product_id = ?
-              ))
-       ORDER BY al.created_at DESC
+          OR (al.table_name = 'batches' AND al.record_id IN (SELECT id FROM batches WHERE product_id = ?))
+          OR (al.table_name = 'batches' AND al.record_id IS NULL AND CASE WHEN json_valid(al.new_values)
+                THEN EXISTS (SELECT 1 FROM json_each(al.new_values, '$.product_ids') WHERE value = ?) END)
+       ORDER BY al.created_at DESC, al.id DESC
        LIMIT ?`,
-      [productId, productId, cap]
+      [productId, productId, productId, cap]
     );
   }
 
@@ -146,7 +140,7 @@ export class AuditRepository implements IAuditRepository {
     const log = await this.base.getOne<{ old_values: string }>(
       `SELECT old_values FROM audit_logs 
        WHERE table_name = 'batches' AND action = 'DELETE_BATCH' AND record_id = ?
-       ORDER BY created_at DESC LIMIT 1`,
+       ORDER BY created_at DESC, id DESC LIMIT 1`,
       [batchId]
     );
     if (!log || !log.old_values) return undefined;

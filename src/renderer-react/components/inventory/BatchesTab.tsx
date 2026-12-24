@@ -7,7 +7,7 @@ import type { Batch, Product, Category } from '@/api/types';
 import { useDebounce } from '@/hooks/useDebounce';
 import { usePermission } from '@/hooks/usePermission';
 import { useAuthStore } from '@/stores/auth.store';
-import { formatCurrency, formatCost, formatQuantity, formatExpiryMMYY } from '@/lib/utils';
+import { formatCurrency, formatCost, formatQuantity, formatExpiryMMYY, unitLabel } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -54,19 +54,20 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { printHtml } from '@/lib/print';
+import { html, printHtml } from '@/lib/print';
 import { BatchForm } from './BatchForm';
 import { DamageReportForm } from './DamageReportForm';
+import {
+  baseUnitCost, baseUnitPrice, hasOwnUnitCost, hasOwnUnitPrice, packPrice, stockCost,
+} from '../../../core/common/batch-prices';
+import { daysBetweenISO, todayLocalISO } from '../../../core/common/dates';
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
 function getExpiryDaysRemaining(expiryDate: string): number {
-  const expiry = new Date(expiryDate + 'T00:00:00');
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Math.floor((expiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  return daysBetweenISO(todayLocalISO(), expiryDate);
 }
 
 function getExpiryBadge(
@@ -79,18 +80,6 @@ function getExpiryBadge(
   if (days <= 30) return { label: `${days}d`, variant: 'warning' };
   if (days <= 90) return { label: `${days}d`, variant: 'secondary' };
   return { label: `${days}d`, variant: 'success' };
-}
-
-function getSellingPriceParent(batch: Batch): number {
-  return batch.selling_price_parent_override || batch.selling_price_parent || 0;
-}
-
-function getCostPerChild(batch: Batch): number {
-  return batch.cost_per_child_override || batch.cost_per_child || 0;
-}
-
-function getSellingPriceChild(batch: Batch): number {
-  return batch.selling_price_child_override || batch.selling_price_child || 0;
 }
 
 /** Margin formula matching old version: (sell - cost) / cost * 100 */
@@ -251,10 +240,8 @@ export function BatchesTab() {
 
     for (const b of batches) {
       totalStock += b.quantity_base;
-      const childCost = getCostPerChild(b) || (cf > 1 ? Math.floor((b.cost_per_parent / cf) * 1000) / 1000 : b.cost_per_parent);
-      costValue += b.quantity_base * childCost;
-      const childSell = getSellingPriceChild(b) || (cf > 1 ? Math.floor(getSellingPriceParent(b) / cf) : getSellingPriceParent(b));
-      retailValue += b.quantity_base * childSell;
+      costValue += stockCost(b, cf);
+      retailValue += b.quantity_base * baseUnitPrice(b, cf);
     }
 
     return { totalStock, costValue, retailValue };
@@ -400,29 +387,26 @@ export function BatchesTab() {
 
     const cf = selectedProduct.conversion_factor || 1;
     const rows = filteredBatches.map((b) => {
-      const sellParent = getSellingPriceParent(b);
-      const costChild = getCostPerChild(b) || (cf > 1 ? Math.floor((b.cost_per_parent / cf) * 1000) / 1000 : b.cost_per_parent);
-      const sellChild = getSellingPriceChild(b) || (cf > 1 ? Math.floor(sellParent / cf) : sellParent);
+      const sellParent = packPrice(b);
       const margin = computeMargin(b.cost_per_parent, sellParent);
-      const isChildOverridden = b.cost_per_child_override > 0;
 
-      const costCols = canViewCosts ? `
+      const costCols = canViewCosts ? html`
         <td class="num">${formatCost(b.cost_per_parent)}</td>
-        <td class="num">${formatCost(costChild)}${isChildOverridden ? ' ✏️' : ' (auto)'}</td>
+        <td class="num">${formatCost(baseUnitCost(b, cf))}${hasOwnUnitCost(b, cf) ? ' ✏️' : ''}</td>
         <td class="num">${formatCurrency(sellParent)}</td>
-        <td class="num">${formatCurrency(sellChild)}</td>
+        <td class="num">${formatCurrency(baseUnitPrice(b, cf))}${hasOwnUnitPrice(b, cf) ? ' ✏️' : ''}</td>
         <td>${margin !== null ? `${margin}%` : '—'}</td>
       ` : '';
 
-      return `<tr>
+      return html`<tr>
         <td>${b.batch_number || '—'}</td>
         <td>${formatExpiryMMYY(b.expiry_date) || t('No expiry')}</td>
         <td>${formatQuantity(b.quantity_base, selectedProduct.parent_unit, selectedProduct.child_unit, cf)}</td>
         ${costCols}
       </tr>`;
-    }).join('');
+    });
 
-    const costHeaders = canViewCosts ? `
+    const costHeaders = canViewCosts ? html`
       <th>${t('Cost/Base')}</th>
       <th>${t('Cost/Small')}</th>
       <th>${t('Sell/Base')}</th>
@@ -430,17 +414,17 @@ export function BatchesTab() {
       <th>${t('Margin')}</th>
     ` : '';
 
-    const costSummary = canViewCosts ? `
+    const costSummary = canViewCosts ? html`
       <p>${t('Cost Value')}: ${formatCurrency(summary.costValue)}</p>
       <p>${t('Retail Value')}: ${formatCurrency(summary.retailValue)}</p>
     ` : '';
 
-    const html = `
+    const printout = html`
       <div class="header">
         <div>
           <h2>${t('Stock Report')}: ${selectedProduct.name}</h2>
           <p>${t('Date')}: ${new Date().toLocaleDateString()}</p>
-          ${selectedProduct.conversion_factor > 1 ? `<p>${selectedProduct.parent_unit} = ${selectedProduct.conversion_factor} ${selectedProduct.child_unit}</p>` : ''}
+          ${selectedProduct.conversion_factor > 1 ? html`<p>${unitLabel(selectedProduct.parent_unit)} = ${selectedProduct.conversion_factor} ${unitLabel(selectedProduct.child_unit)}</p>` : ''}
         </div>
         <div>
           <p>${t('Total Stock')}: ${formatQuantity(summary.totalStock, selectedProduct.parent_unit, selectedProduct.child_unit, cf)}</p>
@@ -458,7 +442,7 @@ export function BatchesTab() {
       </table>
     `;
 
-    printHtml(html);
+    printHtml(printout);
   }
 
   // ---- Render ----
@@ -644,8 +628,8 @@ export function BatchesTab() {
                 <p className="text-xs text-muted-foreground">
                   {selectedProduct.category_name ?? ''}
                   {selectedProduct.conversion_factor > 1
-                    ? ` | ${selectedProduct.parent_unit} = ${selectedProduct.conversion_factor} ${selectedProduct.child_unit}`
-                    : ` | ${selectedProduct.parent_unit}`}
+                    ? ` | ${unitLabel(selectedProduct.parent_unit)} = ${selectedProduct.conversion_factor} ${unitLabel(selectedProduct.child_unit)}`
+                    : ` | ${unitLabel(selectedProduct.parent_unit)}`}
                 </p>
               </div>
               <Button
@@ -844,17 +828,11 @@ export function BatchesTab() {
                 <TableBody>
                   {filteredBatches.map((batch, idx) => {
                     const cf = selectedProduct.conversion_factor || 1;
-                    const sellParent = getSellingPriceParent(batch);
-                    const costChild = getCostPerChild(batch);
-                    const sellChild = getSellingPriceChild(batch);
+                    const sellParent = packPrice(batch);
                     const margin = computeMargin(batch.cost_per_parent, sellParent);
 
                     const isExpired = getExpiryDaysRemaining(batch.expiry_date) < 0;
                     const expiry = getExpiryBadge(batch.expiry_date, t);
-
-                    // Child cost display: show "(auto)" if not overridden
-                    const isChildCostOverridden = batch.cost_per_child_override > 0;
-                    const displayCostChild = costChild || (cf > 1 ? Math.floor((batch.cost_per_parent / cf) * 1000) / 1000 : batch.cost_per_parent);
 
                     return (
                       <TableRow
@@ -894,20 +872,21 @@ export function BatchesTab() {
                               {formatCost(batch.cost_per_parent)}
                             </TableCell>
                             <TableCell className="text-end tabular-nums">
-                              {formatCost(displayCostChild)}
-                              {isChildCostOverridden ? (
-                                <span className="ms-1 text-xs" title={t('Override')}>✏️</span>
-                              ) : cf > 1 ? (
-                                <span className="ms-1 text-xs text-muted-foreground">({t('Auto')})</span>
-                              ) : null}
+                              {formatCost(baseUnitCost(batch, cf))}
+                              {hasOwnUnitCost(batch, cf) && (
+                                <span className="ms-1 text-xs" title={t('Set separately, not worked out from the pack')}>✏️</span>
+                              )}
                             </TableCell>
                             <TableCell className="text-end tabular-nums">
                               {formatCurrency(sellParent)}
+                              {batch.price_manually_set_at && (
+                                <span className="ms-1 text-xs" title={t('Price set by hand: new deliveries leave it alone')}>✏️</span>
+                              )}
                             </TableCell>
                             <TableCell className="text-end tabular-nums">
-                              {formatCurrency(sellChild || (cf > 1 ? Math.floor(sellParent / cf) : sellParent))}
-                              {batch.selling_price_child_override > 0 && (
-                                <span className="ms-1 text-xs" title={t('Override')}>✏️</span>
+                              {formatCurrency(baseUnitPrice(batch, cf))}
+                              {hasOwnUnitPrice(batch, cf) && (
+                                <span className="ms-1 text-xs" title={t('Set separately, not worked out from the pack')}>✏️</span>
                               )}
                             </TableCell>
                             <TableCell className="text-end">
@@ -962,7 +941,7 @@ export function BatchesTab() {
             {t('Batches are sold using FIFO (First-In-First-Out) — earliest expiry is sold first.')}
             {selectedProduct.conversion_factor > 1 && (
               <span className="ms-1">
-                | 1 {selectedProduct.parent_unit} = {selectedProduct.conversion_factor} {selectedProduct.child_unit}
+                | 1 {unitLabel(selectedProduct.parent_unit)} = {selectedProduct.conversion_factor} {unitLabel(selectedProduct.child_unit)}
               </span>
             )}
           </p>
@@ -983,16 +962,11 @@ export function BatchesTab() {
       )}
 
       {/* ---- BatchForm dialog ---- */}
-      {selectedProduct && (
+      {selectedProduct && batchFormOpen && (
         <BatchForm
-          open={batchFormOpen}
-          onOpenChange={setBatchFormOpen}
-          productId={selectedProduct.id}
-          productName={selectedProduct.name}
-          parentUnit={selectedProduct.parent_unit}
-          childUnit={selectedProduct.child_unit}
-          conversionFactor={selectedProduct.conversion_factor}
+          product={selectedProduct}
           batch={editingBatch}
+          onClose={() => setBatchFormOpen(false)}
           onSaved={() => {
             loadBatches();
             // Also refresh product list to update stock counts

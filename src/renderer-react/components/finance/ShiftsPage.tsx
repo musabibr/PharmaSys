@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { api } from '@/api';
 import { useShiftStore } from '@/stores/shift.store';
 import { useAuthStore } from '@/stores/auth.store';
+import { Textarea } from '@/components/ui/textarea';
 import type { Shift, ShiftExpectedCash, CashExchange } from '@/api/types';
 import { formatCurrency, cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -69,8 +70,9 @@ import {
 } from 'lucide-react';
 import { CloseShiftDialog } from './CloseShiftDialog';
 import { CashDropDialog } from './CashDropDialog';
-import { printHtml } from '@/lib/print';
-import { usePermission } from '@/hooks/usePermission';
+import { allPages, html, printHtml } from '@/lib/print';
+import { useAnyPermission, usePermission } from '@/hooks/usePermission';
+import { todayLocalISO } from '../../../core/common/dates';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -321,6 +323,7 @@ interface ShiftReportSheetProps {
 function ShiftReportSheet({ open, onOpenChange, shift }: ShiftReportSheetProps) {
   const { t } = useTranslation();
 
+  const canViewExchanges = useAnyPermission(['finance.cash_exchanges.view', 'finance.cash_exchanges.view_own']);
   const [expected, setExpected] = useState<ShiftExpectedCash | null>(null);
   const [cashExchanges, setCashExchanges] = useState<CashExchange[]>([]);
   const [loading, setLoading] = useState(false);
@@ -337,7 +340,7 @@ function ShiftReportSheet({ open, onOpenChange, shift }: ShiftReportSheetProps) 
       try {
         const [expectedData, exchangesData] = await Promise.all([
           api.shifts.getExpectedCash(shift.id),
-          api.cashExchanges.getAll({ shift_id: shift.id })
+          canViewExchanges ? api.cashExchanges.getAll({ shift_id: shift.id }) : { data: [] },
         ]);
         if (!cancelled) {
           setExpected(expectedData);
@@ -355,7 +358,7 @@ function ShiftReportSheet({ open, onOpenChange, shift }: ShiftReportSheetProps) 
     return () => {
       cancelled = true;
     };
-  }, [open, shift, t]);
+  }, [open, shift, canViewExchanges, t]);
 
   if (!shift) return null;
 
@@ -597,40 +600,40 @@ function ShiftReportSheet({ open, onOpenChange, shift }: ShiftReportSheetProps) 
                       : t('Balanced') },
               ] : [];
 
-              const html = `
+              const printout = html`
                 <div class="header">
                   <h2>${t('Shift Report')} #${shift.id}</h2>
                 </div>
                 <div class="summary">
-                  ${rows.map(r => `<p><strong>${r.label}:</strong> ${r.value}</p>`).join('')}
+                  ${rows.map(r => html`<p><strong>${r.label}:</strong> ${r.value}</p>`)}
                 </div>
-                ${cashRows.length > 0 ? `
+                ${cashRows.length > 0 ? html`
                   <h3>${t('Cash Breakdown')}</h3>
                   <table>
-                    ${cashRows.map(r => `<tr><td>${r.label}</td><td class="num">${r.value}</td></tr>`).join('')}
+                    ${cashRows.map(r => html`<tr><td>${r.label}</td><td class="num">${r.value}</td></tr>`)}
                   </table>
                 ` : ''}
-                ${bankRows.length > 0 ? `
+                ${bankRows.length > 0 ? html`
                   <h3>${t('Bank Summary')}</h3>
                   <table>
-                    ${bankRows.map(r => `<tr><td>${r.label}</td><td class="num">${r.value}</td></tr>`).join('')}
+                    ${bankRows.map(r => html`<tr><td>${r.label}</td><td class="num">${r.value}</td></tr>`)}
                   </table>
                 ` : ''}
-                ${exchangeRows.length > 0 ? `
+                ${exchangeRows.length > 0 ? html`
                   <h3>${t('Cash Exchanges')}</h3>
                   <table>
-                    ${exchangeRows.map(r => `<tr><td>${r.label}</td><td class="num">${r.value}</td></tr>`).join('')}
+                    ${exchangeRows.map(r => html`<tr><td>${r.label}</td><td class="num">${r.value}</td></tr>`)}
                   </table>
                 ` : ''}
-                ${closingRows.length > 0 ? `
+                ${closingRows.length > 0 ? html`
                   <h3>${t('Closing Result')}</h3>
                   <table>
-                    ${closingRows.map(r => `<tr><td>${r.label}</td><td class="num">${r.value}</td></tr>`).join('')}
+                    ${closingRows.map(r => html`<tr><td>${r.label}</td><td class="num">${r.value}</td></tr>`)}
                   </table>
                 ` : ''}
-                ${shift.notes ? `<p><strong>${t('Notes')}:</strong> ${shift.notes}</p>` : ''}
+                ${shift.notes ? html`<p><strong>${t('Notes')}:</strong> ${shift.notes}</p>` : ''}
               `;
-              printHtml(html);
+              printHtml(printout);
             }}
           >
             <Printer className="h-3.5 w-3.5" />
@@ -691,6 +694,98 @@ interface CurrentShiftCardProps {
   onCashDrop: () => void;
 }
 
+// ---------------------------------------------------------------------------
+// EditOpeningAmountDialog — correct the amount a shift was opened with
+// ---------------------------------------------------------------------------
+
+function EditOpeningAmountDialog({ shift, onClose, onSaved }: {
+  shift: Shift | null;
+  onClose: () => void;
+  onSaved?: () => void;
+}) {
+  const { t } = useTranslation();
+  const isAdmin = useAuthStore((s) => s.currentUser?.role === 'admin');
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!shift) return;
+    setAmount(String(shift.opening_amount));
+    setReason('');
+  }, [shift?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const parsed = parseInt(amount, 10);
+  // The server asks everyone but an administrator for a reason.
+  const complete = parsed >= 0 && (isAdmin || reason.trim() !== '');
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!shift || !complete) return;
+    setSaving(true);
+    try {
+      await useShiftStore.getState().updateOpeningAmount(shift.id, parsed, reason.trim() || undefined);
+      toast.success(t('Opening amount updated successfully'));
+      onClose();
+      onSaved?.();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : t('Failed to update opening amount'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open={!!shift} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Pencil className="h-4 w-4" />
+            {t('Edit Opening Amount')}
+          </DialogTitle>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="edit-opening-amount">{t('New Opening Amount')} (SDG)</Label>
+            <Input
+              id="edit-opening-amount"
+              type="number"
+              step="1"
+              min="0"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              disabled={saving}
+              autoFocus
+            />
+          </div>
+          {!isAdmin && (
+            <div className="space-y-2">
+              <Label htmlFor="edit-opening-reason">{t('Reason')} *</Label>
+              <Textarea
+                id="edit-opening-reason"
+                rows={2}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                disabled={saving}
+                placeholder={t('Why are you changing the opening amount?')}
+                required
+              />
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
+              {t('Cancel')}
+            </Button>
+            <Button type="submit" disabled={saving || !complete}>
+              {saving ? t('Saving...') : t('Save')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function CurrentShiftCard({ onOpenShift, onCloseShift, onCashDrop }: CurrentShiftCardProps) {
   const { t } = useTranslation();
   const currentShift = useShiftStore((s) => s.currentShift);
@@ -699,10 +794,7 @@ function CurrentShiftCard({ onOpenShift, onCloseShift, onCashDrop }: CurrentShif
   const canClose = usePermission('finance.shifts.close');
   const canCashDrop = usePermission('finance.cash_drops.manage');
 
-  // Edit opening amount dialog state
   const [editOpening, setEditOpening] = useState(false);
-  const [editAmount, setEditAmount] = useState('');
-  const [editLoading, setEditLoading] = useState(false);
 
   if (isLoading) {
     return (
@@ -810,63 +902,10 @@ function CurrentShiftCard({ onOpenShift, onCloseShift, onCashDrop }: CurrentShif
         )}
       </CardContent>
 
-      {/* Edit Opening Amount Dialog */}
-      <Dialog
-        open={editOpening}
-        onOpenChange={(v) => {
-          setEditOpening(v);
-          if (v && currentShift) setEditAmount(String(currentShift.opening_amount));
-        }}
-      >
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Pencil className="h-4 w-4" />
-              {t('Edit Opening Amount')}
-            </DialogTitle>
-          </DialogHeader>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const parsed = parseInt(editAmount, 10);
-              if (isNaN(parsed) || parsed < 0 || !currentShift) return;
-              setEditLoading(true);
-              try {
-                await useShiftStore.getState().updateOpeningAmount(currentShift.id, parsed);
-                toast.success(t('Opening amount updated successfully'));
-                setEditOpening(false);
-              } catch (err: unknown) {
-                toast.error(err instanceof Error ? err.message : t('Failed to update opening amount'));
-              } finally {
-                setEditLoading(false);
-              }
-            }}
-            className="space-y-4"
-          >
-            <div className="space-y-2">
-              <Label htmlFor="edit-opening-amount">{t('New Opening Amount')} (SDG)</Label>
-              <Input
-                id="edit-opening-amount"
-                type="number"
-                step="1"
-                min="0"
-                value={editAmount}
-                onChange={(e) => setEditAmount(e.target.value)}
-                disabled={editLoading}
-                autoFocus
-              />
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setEditOpening(false)} disabled={editLoading}>
-                {t('Cancel')}
-              </Button>
-              <Button type="submit" disabled={editLoading || !editAmount || parseInt(editAmount, 10) < 0}>
-                {editLoading ? t('Saving...') : t('Save')}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <EditOpeningAmountDialog
+        shift={editOpening ? currentShift : null}
+        onClose={() => setEditOpening(false)}
+      />
     </Card>
   );
 }
@@ -1127,14 +1166,10 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
 
   // Edit opening amount on shifts (admin=any, non-admin=own today)
   const [editShift, setEditShift] = useState<Shift | null>(null);
-  const [editAmount, setEditAmount] = useState('');
-  const [editReason, setEditReason] = useState('');
-  const [editLoading, setEditLoading] = useState(false);
 
   const canEditShift = (shift: Shift) => {
     if (isAdmin) return true;
-    const today = new Date().toISOString().slice(0, 10);
-    return shift.user_id === currentUser?.id && shift.opened_at?.startsWith(today);
+    return shift.user_id === currentUser?.id && shift.opened_at?.startsWith(todayLocalISO());
   };
 
   // Filter state
@@ -1146,13 +1181,8 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
 
   // Fetch users for filter dropdown
   useEffect(() => {
-    (async () => {
-      try {
-        const list = await api.users.getAll();
-        setUsers(list.map((u: { id: number; username: string }) => ({ id: u.id, username: u.username })));
-      } catch { /* ignore */ }
-    })();
-  }, []);
+    if (isAdmin) api.users.getAll().then(setUsers).catch(() => {});
+  }, [isAdmin]);
 
   // Pagination
   const [page, setPage] = useState(1);
@@ -1160,16 +1190,17 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
   const [total, setTotal] = useState(0);
   const PAGE_SIZE = 10;
 
+  const filters = useMemo(() => ({
+    ...(startDate && { start_date: startDate }),
+    ...(endDate && { end_date: endDate }),
+    ...(statusFilter !== 'all' && { status: statusFilter }),
+    ...(userFilter !== 'all' && { user_id: Number(userFilter) }),
+  }), [startDate, endDate, statusFilter, userFilter]);
+
   const fetchShifts = useCallback(async () => {
     setLoading(true);
     try {
-      const filters: Record<string, unknown> = { page, limit: PAGE_SIZE };
-      if (startDate) filters.start_date = startDate;
-      if (endDate) filters.end_date = endDate;
-      if (statusFilter !== 'all') filters.status = statusFilter;
-      if (userFilter !== 'all') filters.user_id = Number(userFilter);
-
-      const result = await api.shifts.getAll(filters);
+      const result = await api.shifts.getAll({ ...filters, page, limit: PAGE_SIZE });
       setShifts(Array.isArray(result.data) ? result.data : []);
       setTotalPages(result.totalPages || 1);
       setTotal(result.total ?? 0);
@@ -1179,7 +1210,7 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate, statusFilter, userFilter, page, t]);
+  }, [filters, page, t]);
 
   useEffect(() => {
     fetchShifts();
@@ -1190,19 +1221,27 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
     fetchShifts();
   }
 
-  function handlePrint() {
+  async function handlePrint() {
     if (shifts.length === 0) return;
 
-    const rows = shifts.map((s) => {
+    let all: Shift[];
+    try {
+      all = await allPages((p) => api.shifts.getAll({ ...filters, ...p }));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('Failed to load shift history'));
+      return;
+    }
+
+    const rows = all.map((s) => {
       const duration = calcDuration(s.opened_at, s.closed_at, t);
       const variance = s.variance_type === 'shortage'
-        ? `<span style="color:#dc2626">-${formatCurrency(Math.abs(s.variance ?? 0))}</span>`
+        ? html`<span style="color:#dc2626">-${formatCurrency(Math.abs(s.variance ?? 0))}</span>`
         : s.variance_type === 'overage'
-          ? `<span style="color:#d97706">+${formatCurrency(s.variance ?? 0)}</span>`
+          ? html`<span style="color:#d97706">+${formatCurrency(s.variance ?? 0)}</span>`
           : s.variance_type === 'balanced'
-            ? `<span style="color:#16a34a">${t('Balanced')}</span>`
+            ? html`<span style="color:#16a34a">${t('Balanced')}</span>`
             : '\u2014';
-      return `<tr>
+      return html`<tr>
         <td class="num">${s.id}</td>
         <td>${s.username ?? `User #${s.user_id}`}</td>
         <td>${formatDateTime(s.opened_at)}</td>
@@ -1216,11 +1255,11 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
         <td class="num">${variance}</td>
         <td>${s.status === 'open' ? t('Open') : t('Closed')}</td>
       </tr>`;
-    }).join('');
+    });
 
     const filterInfo = `${startDate} — ${endDate}`;
 
-    const html = `
+    const printout = html`
       <div class="header">
         <h2>${t('Shift History')}</h2>
         <span>${filterInfo}</span>
@@ -1245,7 +1284,7 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
         <tbody>${rows}</tbody>
       </table>
     `;
-    printHtml(html);
+    printHtml(printout);
   }
 
   return (
@@ -1293,19 +1332,21 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-1">
-            <Label className="text-xs">{t('User')}</Label>
-            <Combobox
-              value={userFilter}
-              onValueChange={setUserFilter}
-              options={users.map((u) => ({ value: String(u.id), label: u.username }))}
-              allOption={t('All')}
-              allValue="all"
-              searchPlaceholder={t('Search users...')}
-              emptyText={t('No users found')}
-              className="h-9 w-[140px]"
-            />
-          </div>
+          {isAdmin && (
+            <div className="space-y-1">
+              <Label className="text-xs">{t('User')}</Label>
+              <Combobox
+                value={userFilter}
+                onValueChange={setUserFilter}
+                options={users.map((u) => ({ value: String(u.id), label: u.username }))}
+                allOption={t('All')}
+                allValue="all"
+                searchPlaceholder={t('Search users...')}
+                emptyText={t('No users found')}
+                className="h-9 w-[140px]"
+              />
+            </div>
+          )}
           <Button variant="outline" size="sm" onClick={handleApply} className="h-9 gap-1.5">
             <Filter className="h-3.5 w-3.5" />
             {t('Apply')}
@@ -1381,8 +1422,6 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
                             onClick={(e) => {
                               e.stopPropagation();
                               setEditShift(shift);
-                              setEditAmount(String(shift.opening_amount));
-                              setEditReason('');
                             }}
                             className="rounded p-1 text-primary/60 hover:text-primary hover:bg-primary/10"
                             title={t('Edit Opening Amount')}
@@ -1459,76 +1498,7 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
         />
       )}
 
-      {/* Edit Opening Amount Dialog */}
-      <Dialog
-        open={!!editShift}
-        onOpenChange={(v) => { if (!v) setEditShift(null); }}
-      >
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Pencil className="h-4 w-4" />
-              {t('Edit Opening Amount')}
-            </DialogTitle>
-          </DialogHeader>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const parsed = parseInt(editAmount, 10);
-              if (isNaN(parsed) || parsed < 0 || !editShift) return;
-              if (!isAdmin && !editReason.trim()) return;
-              setEditLoading(true);
-              try {
-                await api.shifts.updateOpeningAmount(editShift.id, parsed, editReason.trim() || undefined);
-                toast.success(t('Opening amount updated successfully'));
-                setEditShift(null);
-                fetchShifts();
-              } catch (err: unknown) {
-                toast.error(err instanceof Error ? err.message : t('Failed to update opening amount'));
-              } finally {
-                setEditLoading(false);
-              }
-            }}
-            className="space-y-4"
-          >
-            <div className="space-y-2">
-              <Label htmlFor="edit-hist-opening">{t('New Opening Amount')} (SDG)</Label>
-              <Input
-                id="edit-hist-opening"
-                type="number"
-                step="1"
-                min="0"
-                value={editAmount}
-                onChange={(e) => setEditAmount(e.target.value)}
-                disabled={editLoading}
-                autoFocus
-              />
-            </div>
-            {!isAdmin && (
-              <div className="space-y-2">
-                <Label htmlFor="edit-reason">{t('Reason')} *</Label>
-                <textarea
-                  id="edit-reason"
-                  className="flex min-h-[60px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-                  value={editReason}
-                  onChange={(e) => setEditReason(e.target.value)}
-                  disabled={editLoading}
-                  placeholder={t('Why are you changing the opening amount?')}
-                  required
-                />
-              </div>
-            )}
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setEditShift(null)} disabled={editLoading}>
-                {t('Cancel')}
-              </Button>
-              <Button type="submit" disabled={editLoading || !editAmount || parseInt(editAmount, 10) < 0 || (!isAdmin && !editReason.trim())}>
-                {editLoading ? t('Saving...') : t('Save')}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <EditOpeningAmountDialog shift={editShift} onClose={() => setEditShift(null)} onSaved={fetchShifts} />
     </Card>
   );
 }

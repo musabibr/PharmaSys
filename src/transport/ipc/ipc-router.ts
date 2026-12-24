@@ -8,7 +8,7 @@
 import type { IpcMain } from 'electron';
 import type { UserPublic } from '../../core/types/models';
 import { safeIpc, toIpcError } from '../middleware/error-handler';
-import { AuthenticationError, PermissionError } from '../../core/types/errors';
+import { PermissionError, SessionExpiredError } from '../../core/types/errors';
 import { resolvePermissions, hasPermission, hasAnyPermission } from '../../core/common/permissions';
 import type { PermissionKey } from '../../core/common/permissions';
 
@@ -17,15 +17,13 @@ export interface IpcHandlerOptions {
   requireAuth?: boolean;
   /** Admin-only. If set, user role must be 'admin'. */
   adminOnly?: boolean;
-  /** Legacy permission key that the user must have (admin bypasses). */
-  requiredPermission?: 'perm_finance' | 'perm_inventory' | 'perm_reports';
   /** Micro-permission key that the user must have (admin bypasses). */
   permission?: PermissionKey;
   /** Any of these micro-permission keys — user needs at least one (admin bypasses). */
   anyPermission?: PermissionKey[];
 }
 
-type GetCurrentUser = () => UserPublic | null;
+type GetCurrentUser = () => Promise<UserPublic | null>;
 
 export class IpcRouter {
   constructor(
@@ -48,7 +46,6 @@ export class IpcRouter {
     const {
       requireAuth = true,
       adminOnly = false,
-      requiredPermission,
       permission,
       anyPermission,
     } = options;
@@ -72,19 +69,14 @@ export class IpcRouter {
           return { success: false, error: 'Request payload too large', code: 'PAYLOAD_TOO_LARGE', statusCode: 413 };
         }
 
-        const user = this.getCurrentUser();
+        const user = await this.getCurrentUser();
 
         if (requireAuth && !user) {
-          return toIpcError(new AuthenticationError('Authentication required. Please log in.'));
+          return toIpcError(new SessionExpiredError());
         }
 
         if (adminOnly && user && user.role !== 'admin') {
           return toIpcError(new PermissionError('Admin access required.'));
-        }
-
-        // Legacy permission check (backward compat)
-        if (requiredPermission && user && user.role !== 'admin' && !user[requiredPermission]) {
-          return toIpcError(new PermissionError('You do not have permission for this action.'));
         }
 
         // Micro-permission check (single)

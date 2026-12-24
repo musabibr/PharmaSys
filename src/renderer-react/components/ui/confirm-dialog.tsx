@@ -52,7 +52,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
             <DialogTitle>{opts.title || t('Please confirm')}</DialogTitle>
             <DialogDescription className="whitespace-pre-line">{opts.description}</DialogDescription>
           </DialogHeader>
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter>
             <Button variant="outline" onClick={() => settle(false)}>
               {opts.cancelLabel || t('Cancel')}
             </Button>

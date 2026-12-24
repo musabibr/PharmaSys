@@ -12,16 +12,10 @@
  *   - Historical data seeding is skipped (too complex for initial PG version).
  */
 
-import * as crypto from 'crypto';
 import * as fs     from 'fs';
 import * as path   from 'path';
 import type { PgBaseRepository } from './base.repository';
-
-function hashPassword(password: string): string {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${hash}`;
-}
+import { hashPassword } from '../../common/passwords';
 
 export class PgMigrationRepository {
   constructor(

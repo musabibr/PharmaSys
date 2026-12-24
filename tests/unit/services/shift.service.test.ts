@@ -447,21 +447,16 @@ describe('ShiftService', () => {
   // getLastClosedCash
   // ═══════════════════════════════════════════════════════════════════════════
   describe('getLastClosedCash', () => {
-    it('returns last closed cash for user', async () => {
+    it('returns what was left in the drawer', async () => {
       const { svc, shiftRepo } = createService();
       shiftRepo.getLastClosedCash.mockResolvedValue(8500);
-      expect(await svc.getLastClosedCash(1)).toBe(8500);
+      expect(await svc.getLastClosedCash()).toBe(8500);
     });
 
     it('returns 0 when no closed shifts', async () => {
       const { svc, shiftRepo } = createService();
       shiftRepo.getLastClosedCash.mockResolvedValue(0);
-      expect(await svc.getLastClosedCash(1)).toBe(0);
-    });
-
-    it('throws ValidationError for invalid userId', async () => {
-      const { svc } = createService();
-      await expect(svc.getLastClosedCash(0)).rejects.toThrow(ValidationError);
+      expect(await svc.getLastClosedCash()).toBe(0);
     });
   });
 });

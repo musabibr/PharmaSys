@@ -191,7 +191,7 @@ describe('TransactionService', () => {
       ]);
       await expect(deps.svc.createSale({
         ...saleInput,
-        items: [{ product_id: 1, quantity: 1, unit_type: 'parent' } as any], // no unit_price override
+        items: [{ product_id: 1, quantity: 1, unit_type: 'parent' }], // no unit_price override
         payment_method: 'mixed',
         payment: JSON.stringify({ cash: 5000, bank: 3000 }),
       }, 1)).rejects.toThrow(ValidationError);
@@ -267,7 +267,7 @@ describe('TransactionService', () => {
       ]);
 
       await deps.svc.createSale({
-        ...saleInput,
+        ...saleInput, subtotal: 303, total_amount: 303,
         items: [{ product_id: 1, quantity: 3, unit_type: 'parent', unit_price: 101 }],
       }, 1);
 
@@ -292,11 +292,10 @@ describe('TransactionService', () => {
       ]);
 
       await deps.svc.createSale({
-        ...saleInput,
-        // No unit_price override — runtime callers (IPC/REST) can omit it
-        // despite the strict type, in which case each fragment falls back to
-        // its own batch price.
-        items: [{ product_id: 1, quantity: 3, unit_type: 'parent' } as any],
+        ...saleInput, subtotal: 313, total_amount: 313,
+        // No unit_price override, so each fragment falls back to its own
+        // batch price.
+        items: [{ product_id: 1, quantity: 3, unit_type: 'parent' }],
       }, 1);
 
       const insertedLines = deps.txnRepo.insertItem.mock.calls.map((c: any[]) => c[0]);
@@ -385,7 +384,7 @@ describe('TransactionService', () => {
         { ...sampleFIFOBatch, quantity_base: 200 },
       ]);
       await deps.svc.createSale({
-        ...saleInput,
+        ...saleInput, subtotal: 2000, total_amount: 2000,
         items: [{ product_id: 1, quantity: 5, unit_type: 'child', unit_price: 400 }],
       }, 1);
       // child: 5 base units deducted (200-5=195)
@@ -591,9 +590,11 @@ describe('TransactionService', () => {
         items: [
           { ...sampleTransaction.items![0], id: 1, batch_id: 1, unit_type: 'parent' as const,
             quantity_base: 10, unit_price: 800, cost_price: 500, discount_percent: 0,
+            line_total: 800, gross_profit: 300,
             conversion_factor_snapshot: 10, checkout_discount_allocation: 0 },
           { ...sampleTransaction.items![0], id: 2, batch_id: 1, unit_type: 'child' as const,
             quantity_base: 3, unit_price: 90, cost_price: 50, discount_percent: 0,
+            line_total: 270, gross_profit: 120,
             conversion_factor_snapshot: 10, checkout_discount_allocation: 0 },
         ],
       };
@@ -734,7 +735,7 @@ describe('TransactionService', () => {
         .mockResolvedValue({ ...txn, is_voided: 1 });
       deps.batchRepo.getById.mockResolvedValue({ ...sampleBatch, quantity_base: 180 });
       deps.batchRepo.updateQuantityOptimistic.mockResolvedValue(true);
-      const result = await deps.svc.voidTransaction(1, 'wrong sale', 1);
+      await deps.svc.voidTransaction(1, 'wrong sale', 1);
       // 180 + 20 = 200 restored
       expect(deps.batchRepo.updateQuantityOptimistic).toHaveBeenCalledWith(
         1, 200, 'active', 1

@@ -2,21 +2,23 @@ import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-import * as XLSX from 'xlsx';
 import {
-  Search, ChevronLeft, ChevronRight, GitMerge,
+  Search, GitMerge,
   Pencil, CheckCircle2, Download, Trash2, Loader2,
   Package, RefreshCw, Bookmark,
 } from 'lucide-react';
-import { api, throwIfError } from '@/api';
-import type { Purchase, EnrichedPendingItem, CreatePurchaseItemInput } from '@/api/types';
-import { formatCurrency, formatDate, displayInvoiceId, cn } from '@/lib/utils';
+import { api } from '@/api';
+import { invalidateProducts } from '@/stores/products.store';
+import type { Purchase, EnrichedPendingItem } from '@/api/types';
+import { formatCost, formatCurrency, formatDate, formatQuantity, displayInvoiceId, cn } from '@/lib/utils';
+import { saveSheet } from '@/lib/spreadsheet';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useApiCall } from '@/api/hooks';
 import { usePermission } from '@/hooks/usePermission';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { PageTurner } from '@/components/ui/data-pagination';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -31,50 +33,29 @@ import {
 } from '@/components/ui/table';
 import { MergeInvoiceDialog } from './MergeInvoiceDialog';
 import {
-  PendingItemEditDialog, parseDraft, draftToRaw, type PendingItemDraft,
-} from './PendingItemEditDialog';
+  editedParkedLine, parkedLineToRaw, readParkedLine, toPurchaseItem, type ParkedLine,
+} from './lines';
+import { LineDialog } from './LineDialog';
+import { todayLocalISO } from '../../../core/common/dates';
+import { lineTotal } from '../../../core/common/purchase-lines';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function draftToCreateInput(d: PendingItemDraft): CreatePurchaseItemInput {
-  return {
-    new_product: {
-      name:              d.name,
-      generic_name:      d.genericName   || undefined,
-      category_name:     d.categoryName  || undefined,
-      barcode:           d.barcode       || undefined,
-      parent_unit:       d.parentUnit    || undefined,
-      child_unit:        d.childUnit     || undefined,
-      conversion_factor: d.convFactor > 1 ? d.convFactor : undefined,
-    },
-    quantity:             d.quantity,
-    cost_per_parent:      d.costPerParent,
-    selling_price_parent: d.sellPrice,
-    selling_price_child:  d.childUnit && d.sellPriceChild > 0 ? d.sellPriceChild : undefined,
-    expiry_date:          d.expiryDate,
-    batch_number:         d.batchNumber || undefined,
-  };
-}
-
-function exportXlsx(items: EnrichedPendingItem[], filename: string) {
-  const headers = [
+async function exportXlsx(items: EnrichedPendingItem[], file: string) {
+  const headings = [
     'Name', 'Generic Name', 'Qty', 'Cost/Unit', 'Sell Price', 'Sell Price (Small)',
     'Expiry', 'Batch #', 'Base Unit', 'Small Unit', 'Conv Factor',
     'Category', 'Barcode', 'Notes', 'Invoice #', 'Supplier',
   ];
   const rows = items.map(pi => {
-    const d = parseDraft(pi.raw_data, pi.notes);
+    const d = readParkedLine(pi.raw_data, pi.notes);
     return [
       d.name, d.genericName, d.quantity, d.costPerParent, d.sellPrice, d.sellPriceChild,
       d.expiryDate, d.batchNumber, d.parentUnit, d.childUnit, d.convFactor,
       d.categoryName, d.barcode, d.notes, pi.purchase_number, pi.supplier_name ?? '',
     ];
   });
-  const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-  ws['!cols'] = headers.map(h => ({ wch: Math.max(h.length + 2, 12) }));
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Parked Items');
-  XLSX.writeFile(wb, filename);
+  await saveSheet({ file, sheet: 'Parked Items', headings, rows });
 }
 
 const STATUS_BADGE: Record<string, 'default' | 'secondary' | 'destructive'> = {
@@ -123,11 +104,8 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
   const [parkSupplier, setParkSupplier]     = useState('all');
   const debouncedParkSearch = useDebounce(parkSearch, 300);
 
-  // Edit dialog
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [editingPi, setEditingPi]           = useState<EnrichedPendingItem | null>(null);
-  const [editingDraft, setEditingDraft]     = useState<PendingItemDraft | null>(null);
-  const [savingId, setSavingId]             = useState<number | null>(null);
+  /** The parked item in the edit dialog. */
+  const [editing, setEditing]               = useState<EnrichedPendingItem | null>(null);
   const [completingId, setCompletingId]     = useState<number | null>(null);
   const [deletingId, setDeletingId]         = useState<number | null>(null);
 
@@ -143,7 +121,7 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
       const filters: Record<string, unknown> = {
         page: invPage, limit: INV_PAGE_SIZE,
         start_date: '2000-01-01',
-        end_date: new Date().toISOString().slice(0, 10),
+        end_date: todayLocalISO(),
       };
       if (debouncedInvSearch)     filters.search = debouncedInvSearch;
       if (invStatus === 'parked') filters.has_pending = true;
@@ -180,34 +158,27 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
   useEffect(() => { setParkPage(1); }, [debouncedParkSearch, parkSupplier]);
 
   // ── Edit dialog helpers ───────────────────────────────────────────────────────
-  const openEditDialog = (pi: EnrichedPendingItem) => {
-    setEditingPi(pi);
-    setEditingDraft(parseDraft(pi.raw_data, pi.notes));
-    setEditDialogOpen(true);
-  };
-
-  const handleSaveEdit = async (draft: PendingItemDraft) => {
-    if (!editingPi) return;
-    setSavingId(editingPi.id);
+  const handleSaveEdit = async (line: ParkedLine) => {
+    if (!editing) return;
     try {
-      throwIfError(await api.purchases.updatePendingItem(editingPi.id, draftToRaw(draft), draft.notes || null));
-      setEditDialogOpen(false);
+      const before = readParkedLine(editing.raw_data, editing.notes);
+      await api.purchases.updatePendingItem(editing.id, parkedLineToRaw(editedParkedLine(before, line)), line.notes || null);
+      setEditing(null);
       toast.success(t('Parked item updated'));
       setParkRefreshKey(k => k + 1);
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : t('Failed to update item'));
-    } finally {
-      setSavingId(null);
+    } catch (e: unknown) {
+      toast.error((e as Error).message ?? t('Failed to update'));
     }
   };
 
   const completeItem = async (pi: EnrichedPendingItem) => {
-    const draft = parseDraft(pi.raw_data, pi.notes);
+    const draft = readParkedLine(pi.raw_data, pi.notes);
     if (!draft.name.trim())  { toast.error(t('Item name is required')); return; }
     if (!draft.expiryDate)   { toast.error(t('Expiry date is required to add item to inventory')); return; }
     setCompletingId(pi.id);
     try {
-      throwIfError(await api.purchases.completePendingItem(pi.id, draftToCreateInput(draft)));
+      await api.purchases.completePendingItem(pi.id, toPurchaseItem(draft));
+      invalidateProducts();
       toast.success(t('Item added to inventory'));
       setParkRefreshKey(k => k + 1);
       setInvRefreshKey(k => k + 1);
@@ -223,7 +194,7 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
     if (!(await confirm({ description: t('Remove this parked item permanently?'), destructive: true }))) return;
     setDeletingId(pi.id);
     try {
-      throwIfError(await api.purchases.deletePendingItem(pi.id));
+      await api.purchases.deletePendingItem(pi.id);
       toast.success(t('Parked item removed'));
       setParkRefreshKey(k => k + 1);
       setInvRefreshKey(k => k + 1);
@@ -239,7 +210,7 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
     const valid: EnrichedPendingItem[] = [];
     const skipped: string[] = [];
     for (const pi of items) {
-      const draft = parseDraft(pi.raw_data, pi.notes);
+      const draft = readParkedLine(pi.raw_data, pi.notes);
       if (!draft.name.trim() || !draft.expiryDate) {
         skipped.push(draft.name || `Item #${pi.id}`);
       } else {
@@ -261,13 +232,14 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
 
     for (let i = 0; i < valid.length; i++) {
       const pi = valid[i];
-      const draft = parseDraft(pi.raw_data, pi.notes);
+      const draft = readParkedLine(pi.raw_data, pi.notes);
       try {
-        await api.purchases.completePendingItem(pi.id, draftToCreateInput(draft));
+        await api.purchases.completePendingItem(pi.id, toPurchaseItem(draft));
       } catch { errors++; }
       setBulkProgress({ done: i + 1, total: valid.length, errors });
     }
 
+    invalidateProducts();
     setBulkProcessing(false);
     setSelectedIds(new Set());
     setParkRefreshKey(k => k + 1);
@@ -481,22 +453,7 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
             )}
           </div>
 
-          {/* Pagination */}
-          {invTotalPages > 1 && (
-            <div className="flex items-center justify-between px-1 shrink-0">
-              <span className="text-sm text-muted-foreground">
-                {t('Page {{page}} of {{total}}', { page: invPage, total: invTotalPages })}
-              </span>
-              <div className="flex gap-2">
-                <Button variant="outline" size="sm" disabled={invPage <= 1} onClick={() => setInvPage(p => p - 1)}>
-                  <ChevronLeft className="h-4 w-4 me-1" />{t('Previous')}
-                </Button>
-                <Button variant="outline" size="sm" disabled={invPage >= invTotalPages} onClick={() => setInvPage(p => p + 1)}>
-                  {t('Next')}<ChevronRight className="h-4 w-4 ms-1" />
-                </Button>
-              </div>
-            </div>
-          )}
+          <PageTurner page={invPage} pages={invTotalPages} onPageChange={setInvPage} className="shrink-0 justify-end px-1" />
         </TabsContent>
 
         {/* ══════════════════════════════════════════════════════════════════
@@ -545,7 +502,7 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
                 )}
                 <Button
                   variant="ghost" size="sm" className="gap-1.5"
-                  onClick={() => exportXlsx(parkedItems, `Parked-items-${new Date().toISOString().slice(0,10)}.xlsx`)}
+                  onClick={() => exportXlsx(parkedItems, `Parked-items-${todayLocalISO()}.xlsx`)}
                   disabled={parkedItems.length === 0}
                 >
                   <Download className="h-4 w-4" />
@@ -648,11 +605,10 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
                 </TableHeader>
                 <TableBody>
                   {parkedItems.map(pi => {
-                    const d             = parseDraft(pi.raw_data, pi.notes);
+                    const d             = readParkedLine(pi.raw_data, pi.notes);
                     const isCompleting  = completingId === pi.id;
                     const isDeleting    = deletingId   === pi.id;
-                    const isSaving      = savingId     === pi.id;
-                    const isBusy        = isCompleting || isDeleting || isSaving;
+                    const isBusy        = isCompleting || isDeleting;
 
                     return (
                       <TableRow key={pi.id} className={cn(isBusy && 'opacity-60')}>
@@ -676,6 +632,12 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
                             <span className="text-sm font-medium">
                               {d.name || <span className="text-muted-foreground italic">{t('Unnamed')}</span>}
                             </span>
+                            {d.matchedProductId && (
+                              <span className="flex items-center gap-1 text-xs">
+                                <Badge variant="default" className="text-[10px] shrink-0">{t('Existing')}</Badge>
+                                <bdi>{d.matchedProductName}</bdi>
+                              </span>
+                            )}
                             {d.genericName && (
                               <span className="text-xs text-muted-foreground">{d.genericName}</span>
                             )}
@@ -695,14 +657,13 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
                           )}
                         </TableCell>
                         <TableCell className="text-end tabular-nums text-sm">
-                          {d.quantity}
-                          <span className="text-xs text-muted-foreground ms-1">{d.parentUnit}</span>
+                          {formatQuantity(Math.round(d.quantity * d.convFactor), d.parentUnit, d.childUnit, d.convFactor)}
                         </TableCell>
                         <TableCell className="text-end tabular-nums text-sm">
-                          {d.costPerParent > 0 ? formatCurrency(d.costPerParent) : '—'}
+                          {d.costPerParent > 0 ? formatCost(d.costPerParent) : '—'}
                         </TableCell>
                         <TableCell className="text-end tabular-nums text-sm font-medium">
-                          {d.costPerParent > 0 ? formatCurrency(d.quantity * d.costPerParent) : '—'}
+                          {d.costPerParent > 0 ? formatCurrency(lineTotal(d.quantity, d.costPerParent)) : '—'}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">
                           {d.expiryDate || '—'}
@@ -716,11 +677,9 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
                               <Button
                                 variant="ghost" size="icon" className="h-7 w-7"
                                 title={t('Edit item')} disabled={isBusy}
-                                onClick={() => openEditDialog(pi)}
+                                onClick={() => setEditing(pi)}
                               >
-                                {isSaving
-                                  ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                  : <Pencil className="h-3.5 w-3.5" />}
+                                <Pencil className="h-3.5 w-3.5" />
                               </Button>
                             )}
                             {canManage && (
@@ -764,33 +723,15 @@ export function InvoiceManagerTab({ onRefreshList }: InvoiceManagerTabProps) {
             )}
           </div>
 
-          {/* Pagination */}
-          {parkTotalPages > 1 && (
-            <div className="flex items-center justify-between px-1 shrink-0">
-              <span className="text-sm text-muted-foreground">
-                {t('Page {{page}} of {{total}}', { page: parkPage, total: parkTotalPages })}
-              </span>
-              <div className="flex gap-2">
-                <Button variant="outline" size="sm" disabled={parkPage <= 1} onClick={() => setParkPage(p => p - 1)}>
-                  <ChevronLeft className="h-4 w-4 me-1" />{t('Previous')}
-                </Button>
-                <Button variant="outline" size="sm" disabled={parkPage >= parkTotalPages} onClick={() => setParkPage(p => p + 1)}>
-                  {t('Next')}<ChevronRight className="h-4 w-4 ms-1" />
-                </Button>
-              </div>
-            </div>
-          )}
+          <PageTurner page={parkPage} pages={parkTotalPages} onPageChange={setParkPage} className="shrink-0 justify-end px-1" />
         </TabsContent>
       </Tabs>
 
       {/* ── Edit dialog ──────────────────────────────────────────────────────────── */}
-      <PendingItemEditDialog
-        item={editingDraft}
-        open={editDialogOpen}
-        onOpenChange={open => {
-          setEditDialogOpen(open);
-          if (!open) { setEditingPi(null); setEditingDraft(null); }
-        }}
+      <LineDialog
+        line={editing && readParkedLine(editing.raw_data, editing.notes)}
+        title={t('Edit Parked Item')}
+        onClose={() => setEditing(null)}
         onSave={handleSaveEdit}
       />
 

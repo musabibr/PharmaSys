@@ -49,6 +49,23 @@ export const Validate = {
     return n;
   },
 
+  /** Selling prices, totals and cash: SDG has no minor units, so never a fraction. */
+  wholeAmount(val: unknown, fieldName: string): number {
+    const n = val === '' || val == null ? NaN : Number(val);
+    if (!Number.isInteger(n) || n < 0) {
+      throw new ValidationError(`${fieldName} must be a whole amount of 0 or more`, fieldName);
+    }
+    return n;
+  },
+
+  percent(val: unknown, fieldName: string): number {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 0 || n > 100) {
+      throw new ValidationError(`${fieldName} must be between 0 and 100`, fieldName);
+    }
+    return n;
+  },
+
   id(val: unknown, fieldName = 'ID'): number {
     // Accept numeric strings ("42") too — IDs arrive as strings from REST URL params,
     // query strings and form inputs. Still reject non-integers, <= 0, and non-numerics.

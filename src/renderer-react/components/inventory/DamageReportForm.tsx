@@ -4,8 +4,8 @@ import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { api } from '@/api';
 import type { Batch, AdjustmentType } from '@/api/types';
-import { formatQuantity } from '@/lib/utils';
-import { printHtml } from '@/lib/print';
+import { formatQuantity, unitLabel } from '@/lib/utils';
+import { html, printHtml } from '@/lib/print';
 import {
   Dialog,
   DialogContent,
@@ -167,7 +167,7 @@ export function DamageReportForm({
       const fmtQty = (base: number) => formatQuantity(base, parentUnit, childUnit, conversionFactor);
       const newQty = Math.max(0, availableBase - quantityBase);
 
-      printHtml(`
+      printHtml(html`
         <h2>${t('Damage / Write-Off Report')}</h2>
         <p style="color:#666; font-size:12px;">${t('Generated')}: ${new Date().toLocaleString()}</p>
         <div class="summary">
@@ -286,7 +286,7 @@ export function DamageReportForm({
                     className="accent-primary"
                   />
                   <div className="min-w-0">
-                    <p className="text-sm font-medium">{parentUnit}</p>
+                    <p className="text-sm font-medium">{unitLabel(parentUnit)}</p>
                     <p className="text-xs text-muted-foreground">
                       {t('Available')}: {Math.floor(availableBase / (conversionFactor || 1))}
                     </p>
@@ -315,7 +315,7 @@ export function DamageReportForm({
                       className="accent-primary"
                     />
                     <div className="min-w-0">
-                      <p className="text-sm font-medium">{childUnit}</p>
+                      <p className="text-sm font-medium">{unitLabel(childUnit)}</p>
                       <p className="text-xs text-muted-foreground">
                         {t('Available')}: {availableBase}
                       </p>
@@ -345,7 +345,7 @@ export function DamageReportForm({
               <p className={`text-xs ${quantity > availableInUnit ? 'text-destructive font-medium' : 'text-muted-foreground'}`}>
                 {quantity > availableInUnit
                   ? t('Exceeds available stock!')
-                  : `${t('Max')}: ${availableInUnit} ${unitType === 'parent' ? parentUnit : childUnit}`
+                  : `${t('Max')}: ${availableInUnit} ${unitLabel(unitType === 'parent' ? parentUnit : childUnit)}`
                 }
               </p>
             </div>
@@ -367,7 +367,7 @@ export function DamageReportForm({
               <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 space-y-1">
                 <p className="text-sm font-semibold text-destructive">{t('Please confirm this adjustment')}</p>
                 <p className="text-xs text-muted-foreground">
-                  {quantity} {unitType === 'parent' ? parentUnit : childUnit} {t('will be deducted from stock.')}
+                  {quantity} {unitLabel(unitType === 'parent' ? parentUnit : childUnit)} {t('will be deducted from stock.')}
                   {' '}{t('This action cannot be undone.')}
                 </p>
               </div>

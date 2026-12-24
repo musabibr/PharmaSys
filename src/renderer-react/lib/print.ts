@@ -1,19 +1,43 @@
+/** Printable HTML. Only html`` makes it, so nothing gets into a printout unescaped. */
+export class Html {
+  constructor(readonly source: string) {}
+}
+
 /**
- * Escape text for interpolation into printable HTML. Anything that came from
- * the database or a person (product, customer, supplier and user names,
- * notes, descriptions, batch numbers) must pass through this.
+ * html`<td>${product.name}</td>`: everything put in is escaped. Other html``
+ * stays as it is, lists are joined, and null, undefined and false leave nothing.
  */
-export function escapeHtml(value: unknown): string {
-  return String(value ?? '').replace(/[&<>"']/g, (ch) => (
+export function html(parts: TemplateStringsArray, ...values: unknown[]): Html {
+  return new Html(parts.reduce((source, part, i) => source + escaped(values[i - 1]) + part));
+}
+
+function escaped(value: unknown): string {
+  if (value instanceof Html) return value.source;
+  if (Array.isArray(value)) return value.map(escaped).join('');
+  if (value === null || value === undefined || value === false) return '';
+  return String(value).replace(/[&<>"']/g, (ch) => (
     ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '"' ? '&quot;' : '&#39;'
   ));
+}
+
+/** Every row of a list that is shown page by page: the server hands out at most 100 at a time. */
+export async function allPages<T>(
+  load: (page: { page: number; limit: number }) => Promise<{ data: T[]; totalPages: number }>
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let page = 1, last = 1; page <= last; page++) {
+    const result = await load({ page, limit: 100 });
+    rows.push(...result.data);
+    last = result.totalPages;
+  }
+  return rows;
 }
 
 /**
  * Print HTML content via a hidden iframe.
  * Handles RTL direction automatically.
  */
-export function printHtml(html: string) {
+export function printHtml(content: Html) {
   const iframe = document.createElement('iframe');
   iframe.style.display = 'none';
   document.body.appendChild(iframe);
@@ -37,7 +61,7 @@ export function printHtml(html: string) {
     .badge-green { background: #dcfce7; color: #16a34a; }
     @page { size: landscape; margin: 10mm; }
     @media print { body { margin: 0; } }
-  </style></head><body>${html}</body></html>`);
+  </style></head><body>${content.source}</body></html>`);
   doc.close();
   iframe.contentWindow!.focus();
   iframe.contentWindow!.print();

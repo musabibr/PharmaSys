@@ -5,7 +5,8 @@
  * Provides resolver functions that handle both legacy (perm_finance/inventory/reports)
  * and new (permissions_json) storage formats.
  *
- * Used by both backend (IPC router, REST middleware) and frontend (hooks, guards).
+ * Used by both backend (IPC router, REST middleware) and frontend (hooks, guards,
+ * through src/renderer-react/lib/permissions.ts). Pure module: no Node or DOM APIs.
  */
 
 // ─── Permission Key Type ────────────────────────────────────────────────────
@@ -92,11 +93,11 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
       { key: 'inventory.products.view',        label: 'View Products',           description: 'View product list and details' },
       { key: 'inventory.products.manage',      label: 'Manage Products',         description: 'Create and update products' },
       { key: 'inventory.products.delete',     label: 'Delete Products',         description: 'Delete products from the system' },
-      { key: 'inventory.products.bulk_import', label: 'Bulk Import',             description: 'Import products via CSV' },
+      { key: 'inventory.products.bulk_import', label: 'Bulk Import',             description: 'Import products from a file, quick stock entry' },
       { key: 'inventory.batches.view',         label: 'View Batches',            description: 'View batch list, expiring, expired' },
       { key: 'inventory.batches.manage',       label: 'Manage Batches',          description: 'Create and update batches' },
       { key: 'inventory.batches.damage',       label: 'Report Damage',           description: 'Report batch damage' },
-      { key: 'inventory.batches.adjust',      label: 'Stock Adjustments',       description: 'Make stock corrections and adjustments' },
+      { key: 'inventory.batches.adjust',      label: 'Stock Adjustments',       description: 'Count stock, and make corrections and adjustments' },
       { key: 'inventory.categories.view',      label: 'View Categories',         description: 'View product categories' },
       { key: 'inventory.categories.manage',    label: 'Manage Categories',       description: 'Create and update categories' },
       { key: 'inventory.valuation',            label: 'Inventory Valuation',     description: 'View inventory valuation report' },
@@ -121,8 +122,8 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
       { key: 'finance.expenses.manage',      label: 'Manage Expenses',            description: 'Create expenses' },
       { key: 'finance.expenses.delete',     label: 'Delete Expenses',            description: 'Delete expense records' },
       { key: 'finance.expense_categories',   label: 'Manage Expense Categories',  description: 'Create expense categories' },
-      { key: 'finance.cash_drops.view',      label: 'View Cash Drops',            description: 'View cash drop history' },
-      { key: 'finance.cash_drops.manage',    label: 'Create Cash Drops',          description: 'Record cash drops' },
+      { key: 'finance.cash_drops.view',      label: 'View Cash Withdrawals',      description: 'View cash withdrawal history' },
+      { key: 'finance.cash_drops.manage',    label: 'Create Cash Withdrawals',    description: 'Record cash withdrawals' },
       { key: 'finance.cash_exchanges.view',  label: 'View All Cash Exchanges',   description: 'View all bank-to-cash exchange history' },
       { key: 'finance.cash_exchanges.view_own', label: 'View Own Cash Exchanges',  description: 'View only own cash exchanges' },
       { key: 'finance.cash_exchanges.manage', label: 'Create Cash Exchanges',     description: 'Record bank-to-cash exchanges' },
@@ -143,6 +144,18 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
     ],
   },
   {
+    module: 'purchases',
+    label: 'Purchases',
+    permissions: [
+      { key: 'purchases.view',              label: 'View Purchases',    description: 'View purchase list, details, and aging' },
+      { key: 'purchases.manage',            label: 'Manage Purchases',  description: 'Create and confirm purchase invoices' },
+      { key: 'purchases.edit',              label: 'Edit Purchases',    description: 'Edit purchase header (supplier, invoice, notes, dates)' },
+      { key: 'purchases.pay',               label: 'Make Payments',     description: 'Mark installments as paid' },
+      { key: 'purchases.delete',            label: 'Delete Purchases',  description: 'Delete purchase records' },
+      { key: 'purchases.suppliers.manage',   label: 'Manage Suppliers',  description: 'Create and update suppliers' },
+    ],
+  },
+  {
     module: 'pos',
     label: 'Point of Sale',
     permissions: [
@@ -152,21 +165,12 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
       { key: 'pos.bank_transfer',  label: 'Bank Transfer',     description: 'Allow bank transfer payment method at POS' },
     ],
   },
-  {
-    module: 'purchases',
-    label: 'Purchases',
-    permissions: [
-      { key: 'purchases.view',              label: 'View Purchases',    description: 'View purchase list, details, and aging' },
-      { key: 'purchases.manage',            label: 'Manage Purchases',  description: 'Create purchases, confirm invoices' },
-      { key: 'purchases.edit',              label: 'Edit Purchases',    description: 'Edit purchase header (supplier, invoice, notes, dates)' },
-      { key: 'purchases.pay',               label: 'Make Payments',     description: 'Mark installments as paid' },
-      { key: 'purchases.delete',            label: 'Delete Purchases',  description: 'Delete purchase records' },
-      { key: 'purchases.suppliers.manage',   label: 'Manage Suppliers',  description: 'Create and update suppliers' },
-    ],
-  },
 ];
 
 /** Flat array of all permission keys */
+/** Counting the shelves and booking what differs: either of these is enough. */
+export const STOCK_COUNT_PERMISSIONS: PermissionKey[] = ['inventory.batches.manage', 'inventory.batches.adjust'];
+
 export const ALL_PERMISSION_KEYS: PermissionKey[] =
   PERMISSION_REGISTRY.flatMap(g => g.permissions.map(p => p.key));
 

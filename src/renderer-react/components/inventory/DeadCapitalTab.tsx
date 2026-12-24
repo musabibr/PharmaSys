@@ -22,7 +22,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { formatCurrency, formatQuantity } from '@/lib/utils';
-import { printHtml } from '@/lib/print';
+import { html, printHtml } from '@/lib/print';
 import { DataPagination } from '@/components/ui/data-pagination';
 import { usePermission } from '@/hooks/usePermission';
 import { Button } from '@/components/ui/button';
@@ -208,12 +208,12 @@ export function DeadCapitalTab() {
       const r = riskLevel(item);
       const cls = r === 'high' ? 'badge badge-red' : r === 'medium' ? 'badge badge-yellow' : 'badge badge-green';
       const label = r === 'high' ? t('High') : r === 'medium' ? t('Medium') : t('Low');
-      return `<span class="${cls}">${label}</span>`;
+      return html`<span class="${cls}">${label}</span>`;
     };
-    const valueHeader = canViewCosts ? `<th class="num">${t('Stock Value')}</th>` : '';
+    const valueHeader = canViewCosts ? html`<th class="num">${t('Stock Value')}</th>` : '';
     const rows = allItems.map((item) => {
-      const valueTd = canViewCosts ? `<td class="num">${formatCurrency(item.stock_value)}</td>` : '';
-      return `<tr>
+      const valueTd = canViewCosts ? html`<td class="num">${formatCurrency(item.stock_value)}</td>` : '';
+      return html`<tr>
         <td>${item.name}</td>
         <td>${item.last_sold ? formatDate(item.last_sold) : t('Never')}</td>
         <td class="num">${item.last_sold ? item.days_since_sale : '\u2014'}</td>
@@ -222,20 +222,20 @@ export function DeadCapitalTab() {
         ${valueTd}
         <td style="text-align:center">${riskBadge(item)}</td>
       </tr>`;
-    }).join('');
+    });
 
-    const summaryParts = [`<p><strong>${t('Dead Capital Items')}:</strong> ${data.length}</p>`];
+    const summaryParts = [html`<p><strong>${t('Dead Capital Items')}:</strong> ${data.length}</p>`];
     if (canViewCosts) {
-      summaryParts.push(`<p><strong>${t('Total Value at Risk')}:</strong> ${formatCurrency(totalValue)}</p>`);
+      summaryParts.push(html`<p><strong>${t('Total Value at Risk')}:</strong> ${formatCurrency(totalValue)}</p>`);
     }
-    summaryParts.push(`<p><strong>${t('Threshold')}:</strong> ${threshold} ${t('days')}</p>`);
+    summaryParts.push(html`<p><strong>${t('Threshold')}:</strong> ${threshold} ${t('days')}</p>`);
 
-    const html = `
+    const printout = html`
       <div class="header">
         <h2>${t('Dead Capital Report')}</h2>
         <p>${new Date().toLocaleDateString()}</p>
       </div>
-      <div class="summary">${summaryParts.join('')}</div>
+      <div class="summary">${summaryParts}</div>
       <table>
         <thead><tr>
           <th>${t('Product Name')}</th>
@@ -248,7 +248,7 @@ export function DeadCapitalTab() {
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>`;
-    printHtml(html);
+    printHtml(printout);
   };
 
   // --- Loading state ---

@@ -7,6 +7,7 @@ import type { ProductRepository } from '../repositories/sql/product.repository';
 import type { EventBus } from '../events/event-bus';
 import type { PaginatedResult } from '../types/models';
 import { Validate } from '../common/validation';
+import { Money } from '../common/money';
 import { todayLocalISO } from '../common/expiry';
 import { BusinessRuleError, NotFoundError, ValidationError } from '../types/errors';
 
@@ -110,7 +111,7 @@ export class PurchaseOrderService {
     return await this.getById(id);
   }
 
-  async send(id: number, userId: number): Promise<PurchaseOrderDetail & { share_text: string }> {
+  async send(id: number, userId: number): Promise<PurchaseOrderDetail> {
     Validate.id(id, 'Purchase order');
     const po = await this.repo.getById(id);
     if (!po) throw new NotFoundError('Purchase order', id);
@@ -119,12 +120,7 @@ export class PurchaseOrderService {
       throw new BusinessRuleError(`${po.po_number} is not a draft`);
     }
     this.bus.emit('entity:mutated', { action: 'SEND_PURCHASE_ORDER', table: 'purchase_orders', recordId: id, userId, newValues: { status: 'sent' } });
-    const detail = await this.getById(id);
-    return { ...detail, share_text: shareText(detail) };
-  }
-
-  async shareText(id: number): Promise<string> {
-    return shareText(await this.getById(id));
+    return await this.getById(id);
   }
 
   /** Stop expecting the rest: a partly received order is closed, an unreceived one cancelled. */
@@ -195,7 +191,7 @@ export class PurchaseOrderService {
       items.push({
         product_id: productId,
         quantity: Validate.positiveInteger(item.quantity, `Line ${i + 1} quantity`),
-        expected_cost_parent: cost === undefined || cost === null || String(cost) === '' ? null : Math.round(Number(cost) * 1000) / 1000,
+        expected_cost_parent: cost === undefined || cost === null || String(cost) === '' ? null : Money.roundCost(cost),
         notes: Validate.optionalString(item.notes, 'Line note', 200),
       });
     }
@@ -220,18 +216,5 @@ function displayStatus(po: PurchaseOrder): PurchaseOrderDetail['display_status']
   if (po.status !== 'sent') return po.status;
   const r = receiptStatus(po);
   return r === 'complete' ? 'received' : r === 'partial' ? 'partially_received' : 'sent';
-}
-
-/** Plain text for WhatsApp or SMS. */
-function shareText(po: PurchaseOrderDetail): string {
-  const lines = po.items.map((i, n) => `${n + 1}. ${(i.product_name ?? '').trim()} — ${i.quantity} ${i.parent_unit ?? ''}`.trim());
-  return [
-    `${po.po_number}`,
-    `${po.supplier_name ?? ''}`,
-    `${po.order_date}${po.expected_date ? ` → ${po.expected_date}` : ''}`,
-    '',
-    ...lines,
-    ...(po.notes ? ['', po.notes] : []),
-  ].join('\n');
 }
 

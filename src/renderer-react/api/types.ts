@@ -1,3 +1,6 @@
+import type { Batch, BulkCreateProductInput, CreateBatchInput, ImportedRow, UpdateBatchInput } from '../../core/types/models';
+export type { Batch, BulkCreateProductInput, ImportedRow };
+
 // ─── Domain types (public-facing subset from core/types/models.ts) ──────────
 // These are duplicated from the backend to decouple the Vite build pipeline.
 
@@ -169,29 +172,6 @@ export interface Product {
   selling_price_child?: number;
 }
 
-export interface Batch {
-  id: number;
-  product_id: number;
-  product_name?: string;
-  batch_number: string | null;
-  expiry_date: string;
-  quantity_base: number;
-  cost_per_parent: number;
-  cost_per_child: number | null;
-  cost_per_child_override: number;
-  selling_price_parent: number | null;
-  selling_price_child: number | null;
-  selling_price_parent_override: number;
-  selling_price_child_override: number;
-  status: BatchStatus;
-  version: number;
-  parent_unit?: string;
-  child_unit?: string;
-  conversion_factor?: number;
-  created_at: string;
-  updated_at: string;
-}
-
 export interface Transaction {
   id: number;
   transaction_number: string;
@@ -279,6 +259,8 @@ export interface CashExchangeFilters {
   user_id?: number;
   shift_id?: number;
   linked_transaction_id?: number;
+  bank_name?: string;
+  customer_name?: string;
   search?: string;
   page?: number;
   limit?: number;
@@ -558,7 +540,7 @@ export interface ProductMovements {
     unit_price: number; line_total: number;
   }>;
   adjustments: Array<{
-    created_at: string; type: string; reason: string | null;
+    created_at: string; type: AdjustmentType; reason: string | null;
     quantity_base: number; batch_id: number | null; username: string | null;
   }>;
 }
@@ -606,7 +588,6 @@ export interface ShiftExpectedCash {
 }
 
 export interface AppInfo {
-  isDev: boolean;
   isFirstLaunch: boolean;
   version?: string;
   platform?: string;
@@ -701,8 +682,9 @@ export interface CreatePurchaseItemInput {
   product_id?: number;
   /** Given to an existing product that has no barcode yet. */
   barcode?: string;
-  /** Generic (scientific) name and category: an existing product takes them only when it has none. */
+  /** Details: an existing product takes them only when it has none. */
   generic_name?: string;
+  usage_instructions?: string;
   category_name?: string;
   new_product?: {
     name: string;
@@ -721,6 +703,14 @@ export interface CreatePurchaseItemInput {
   selling_price_child?: number;
   expiry_date: string;
   batch_number?: string;
+  /** The product's other batches keep their prices. */
+  keep_other_prices?: boolean;
+  /** The units the numbers above are in (product_id lines); restated on the server where the product's differ. */
+  line_units?: {
+    parent_unit: string;
+    child_unit?: string | null;
+    conversion_factor?: number;
+  };
   /**
    * Received in the invoice's units: the matched product takes these units
    * first (needs inventory.products.manage). `rescale_stock` says what its
@@ -939,15 +929,83 @@ export interface CycleCountItem {
   cycle_count_id: number;
   product_id: number;
   batch_id: number | null;
+  /** Stock when the count was started. */
   expected_quantity: number;
   counted_quantity: number | null;
+  /**
+   * What was in stock when it was counted; the variance is measured against
+   * this. While the count is open it follows the records: an invoice of that
+   * time that is corrected today counts as it is now.
+   */
+  system_quantity: number | null;
   variance: number | null;
+  /** 'verified': the stock was set to what was counted. */
   status: 'pending' | 'counted' | 'verified';
+  counted_by: number | null;
+  /**
+   * When the shelf was counted: when it was entered, or the time on a paper
+   * list. Still 'pending' although it is set? The pack size has changed since,
+   * so the product has to be counted again.
+   */
+  counted_at: string | null;
+  /** When it was typed in. Null for a product that finishing the count set to 0. */
+  entered_at: string | null;
+  /** Units that came in (or, negative, went out) between the entries: those that were added up, or the last and the one it replaced. */
+  moved_between: number | null;
+  /** The variance somebody looked at again and found right. */
+  confirmed_variance: number | null;
+  /** What a base unit cost when it was counted; null for counts of earlier versions. */
+  unit_cost: number | null;
   product_name?: string;
+  generic_name?: string | null;
+  barcode?: string | null;
   batch_number?: string;
   parent_unit?: string;
   child_unit?: string;
   conversion_factor?: number;
+  counted_by_username?: string | null;
+  /** Stock on hand now, and how much of it is expired or in quarantine. */
+  stock_now?: number;
+  unsellable_now?: number;
+  /** Whether there is a batch that found stock can go to. */
+  has_batch?: number;
+  /**
+   * In an open count, where there is a variance: units that came in after it was
+   * counted (a delivery, a cancelled sale), were reported as damaged, or were
+   * taken out by hand.
+   */
+  received_since?: number;
+  damaged_since?: number;
+  corrected_since?: number;
+  /** In an open count: a finished one that has counted the product later than this. This entry no longer counts. */
+  later_count?: string | null;
+  /** 1 in a finished count that has set the stock, when this difference was not booked. */
+  left_out?: number;
+}
+
+/** How an entry of a stock count is meant. */
+export interface CountEntry {
+  /** Comes on top of what is there already: the product was found in another place too. */
+  add?: boolean;
+  /** Replaces the one the user knows of (its `entered_at`, null for none), but not a later one by someone else. */
+  known?: string | null;
+  /** When the shelf was counted (YYYY-MM-DD HH:MM), for entries from a paper list. Else now. */
+  at?: string | null;
+}
+
+/** How a stock count is finished. */
+export interface FinishCount {
+  /** Set the stock to what was counted. Else the count is only kept on record. */
+  adjust: boolean;
+  /** Products nobody counted keep their stock, or are not there. Has to be said when there are any. */
+  uncounted?: 'keep' | 'zero';
+  /** Rows that keep their stock although they were counted. */
+  leave_out?: number[];
+}
+
+/** Changing or deleting what an invoice brought in: products whose stock stays, because they were counted since. */
+export interface StockKept {
+  stock_kept: string[];
 }
 
 export interface CycleCount {
@@ -959,10 +1017,38 @@ export interface CycleCount {
   started_at: string | null;
   completed_at: string | null;
   notes: string | null;
+  /** Whether completing it booked the differences; null while open, and unknown for counts of earlier versions. */
+  adjusted: number | null;
   created_at: string;
   created_by_username?: string;
   assigned_to_username?: string;
   items?: CycleCountItem[];
+}
+
+/** A stock count in the list: how far it got and what it found, valued at cost. */
+export interface CycleCountSummary extends CycleCount {
+  products: number;
+  counted: number;
+  differences: number;
+  shortage_value: number;
+  overage_value: number;
+}
+
+/** A product as the start of a stock count needs it. */
+export interface CountableProduct {
+  id: number;
+  name: string;
+  generic_name: string | null;
+  barcode: string | null;
+  category_name: string | null;
+  parent_unit: string;
+  child_unit: string;
+  conversion_factor: number;
+  /** Everything not sold out, also what is expired or in quarantine. */
+  on_hand: number;
+  last_counted_at: string | null;
+  /** The open count it is in: a product is only counted in one at a time. */
+  open_count_id: number | null;
 }
 
 export type SupplierProductSort =
@@ -1026,13 +1112,6 @@ export interface ProductSupplierRecord {
   avg_cost: number;
 }
 
-export interface ProductMatchResult {
-  importedName: string;
-  status: 'matched' | 'candidates' | 'new';
-  product?: Product;
-  candidates?: Product[];
-}
-
 // ─── Python PDF parser result ────────────────────────────────────────────────
 
 export interface PythonPdfParsedRow {
@@ -1063,14 +1142,8 @@ export interface PharmaSysApi {
     getSecurityQuestion(username: string): Promise<{ question: string } | null>;
     resetPasswordWithSecurityAnswer(username: string, answer: string, newPassword: string): Promise<{ success: boolean; error?: string }>;
     setSecurityQuestion(question: string, answer: string): Promise<{ success: boolean; error?: string }>;
-    onSessionExpired(callback: (data: { reason?: string }) => void): () => void;
-  };
-
-  session: {
-    trackActivity(): Promise<void>;
-    extend(): Promise<void>;
-    onWarning(callback: (data: unknown) => void): () => void;
-    onExpired(callback: (data: unknown) => void): () => void;
+    /** Returns a function that stops listening. */
+    onSessionExpired(callback: () => void): () => void;
   };
 
   users: {
@@ -1097,7 +1170,7 @@ export interface PharmaSysApi {
     delete(id: number): Promise<{ success: boolean }>;
     search(query: string): Promise<Product[]>;
     findByBarcode(barcode: string): Promise<Product | null>;
-    bulkCreate(items: unknown[]): Promise<Array<{ success: boolean; name: string; id?: number; error?: string }>>;
+    bulkCreate(items: BulkCreateProductInput[]): Promise<ImportedRow[]>;
     getDeleteInfo(id: number): Promise<{ has_stock: boolean; batch_count: number; txn_count: number } | undefined>;
     bulkDelete(ids: number[]): Promise<{ deleted: number[]; errors: Array<{ id: number; reason: string }> }>;
   };
@@ -1106,11 +1179,10 @@ export interface PharmaSysApi {
     getByProduct(productId: number): Promise<Batch[]>;
     getAvailable(productId: number): Promise<Batch[]>;
     getAllAvailable(filters?: unknown): Promise<Batch[]>;
-    create(batchData: Partial<Batch>): Promise<Batch>;
-    update(id: number, data: Partial<Batch>): Promise<Batch>;
+    create(batchData: CreateBatchInput): Promise<Batch>;
+    update(id: number, data: Partial<UpdateBatchInput>): Promise<Batch>;
     getExpiring(days: number): Promise<(Batch & { product_name: string; parent_unit: string; child_unit: string; conversion_factor: number })[]>;
     getExpired(): Promise<Batch[]>;
-    getActiveBatchesForPriceUpdate(productId: number): Promise<Array<{ id: number; batch_number: string | null; quantity_base: number; expiry_date: string }>>;
     updatePricesByProduct(data: { productId: number; sellingPriceParent: number; sellingPriceChild?: number }): Promise<number>;
     previewBulkPriceUpdate(opts: BulkPriceUpdateOptions): Promise<BulkPriceUpdatePreviewRow[]>;
     applyBulkPriceUpdate(opts: BulkPriceUpdateOptions): Promise<BulkPriceUpdateResult>;
@@ -1127,7 +1199,7 @@ export interface PharmaSysApi {
   };
 
   cashDrops: {
-    create(amount: number, reason: string): Promise<{ success: boolean }>;
+    create(amount: number, reason: string): Promise<unknown>;
     getByShift(shiftId: number): Promise<unknown[]>;
   };
 
@@ -1136,7 +1208,6 @@ export interface PharmaSysApi {
     getById(id: number): Promise<CashExchange>;
     create(data: CreateCashExchangeInput): Promise<CashExchange>;
     getValidationSettings(): Promise<CashExchangeValidationSettings>;
-    updateValidationSettings(settings: Partial<CashExchangeValidationSettings>): Promise<CashExchangeValidationSettings>;
     validateCashAvailability(data: { amount: number; shiftId: number | null; adminOverride?: boolean }): Promise<CashAvailabilityValidation>;
   };
 
@@ -1169,7 +1240,6 @@ export interface PharmaSysApi {
     toggleActive(id: number): Promise<RecurringExpense>;
     preview(): Promise<{ items: GenerationPreviewItem[]; capped: boolean }>;
     generate(itemIds?: number[]): Promise<{ count: number }>;
-    restartTimer(): void;
   };
 
   shifts: {
@@ -1185,7 +1255,7 @@ export interface PharmaSysApi {
   };
 
   held: {
-    save(items: unknown[], customerNote?: string): Promise<{ success: boolean }>;
+    save(items: unknown[], customerNote?: string): Promise<HeldSale>;
     getAll(): Promise<HeldSale[]>;
     delete(id: number): Promise<{ success: boolean }>;
   };
@@ -1221,10 +1291,9 @@ export interface PharmaSysApi {
   backup: {
     create(): Promise<{ success: boolean; filename: string; path: string }>;
     list(): Promise<Array<{ filename: string; size: number; created_at: string }>>;
-    restore(filename: string): Promise<{ success: boolean }>;
+    restore(filename: string): Promise<{ success: boolean; restartRequired: boolean }>;
     saveAs(sourcePath: string): Promise<{ success: boolean; savedPath?: string }>;
     restoreFromFile(): Promise<{ success: boolean; restartRequired?: boolean; error?: string }>;
-    restartAutoBackupTimer(): void;
   };
 
   suppliers: {
@@ -1232,7 +1301,7 @@ export interface PharmaSysApi {
     getById(id: number): Promise<Supplier>;
     create(data: Partial<Supplier>): Promise<Supplier>;
     update(id: number, data: Partial<Supplier>): Promise<Supplier>;
-    delete(id: number): Promise<{ ok: boolean }>;
+    delete(id: number): Promise<{ success: boolean }>;
   };
 
   purchases: {
@@ -1253,7 +1322,7 @@ export interface PharmaSysApi {
       alert_days_before?: number;
       total_amount?: number;
     }): Promise<Purchase>;
-    delete(id: number, force?: boolean): Promise<{ ok: boolean }>;
+    delete(id: number, force?: boolean): Promise<{ success: boolean } & StockKept>;
     addItems(purchaseId: number, data: { items: CreatePurchaseItemInput[] }): Promise<Purchase>;
     unmarkPaymentPaid(paymentId: number): Promise<PurchasePayment>;
     markPaymentPaid(paymentId: number, paymentMethod: ExpensePaymentMethod, referenceNumber?: string, paidAmount?: number, adjustmentStrategy?: PaymentAdjustmentStrategy): Promise<PurchasePayment>;
@@ -1265,12 +1334,12 @@ export interface PharmaSysApi {
     getUpcomingSummary(): Promise<{ count: number; total: number }>;
     getPendingItems(purchaseId: number): Promise<PurchasePendingItem[]>;
     completePendingItem(pendingItemId: number, itemData: CreatePurchaseItemInput): Promise<Purchase>;
-    deletePendingItem(pendingItemId: number): Promise<{ ok: boolean }>;
+    deletePendingItem(pendingItemId: number): Promise<{ success: boolean }>;
     updatePendingItem(pendingItemId: number, rawData: string, notes?: string | null): Promise<PurchasePendingItem>;
     updatePayment(paymentId: number, data: { amount?: number; due_date?: string; payment_method?: string; reference_number?: string | null }): Promise<PurchasePayment>;
-    deletePayment(paymentId: number): Promise<{ ok: boolean }>;
-    updateItem(itemId: number, data: { quantity_received?: number; cost_per_parent?: number; selling_price_parent?: number }): Promise<PurchaseItem>;
-    deleteItem(itemId: number): Promise<{ ok: boolean }>;
+    deletePayment(paymentId: number): Promise<{ success: boolean }>;
+    updateItem(itemId: number, data: { quantity_received?: number; cost_per_parent?: number; selling_price_parent?: number }): Promise<PurchaseItem & StockKept>;
+    deleteItem(itemId: number): Promise<{ success: boolean } & StockKept>;
     merge(targetId: number, sourceIds: number[]): Promise<Purchase>;
     getAllPendingItems(filters?: { search?: string; supplier_id?: number; page?: number; limit?: number }): Promise<PaginatedResult<EnrichedPendingItem>>;
     getProductsBySupplier(supplierId: number, filters?: SupplierProductFilters): Promise<PaginatedResult<SupplierProductRecord>>;
@@ -1285,8 +1354,7 @@ export interface PharmaSysApi {
     /** Needs purchases.manage. Drafts only. */
     update(id: number, input: PurchaseOrderInput): Promise<PurchaseOrderDetail>;
     /** Needs purchases.manage. Marks the draft sent and returns a message to share. */
-    send(id: number): Promise<PurchaseOrderDetail & { share_text: string }>;
-    shareText(id: number): Promise<string>;
+    send(id: number): Promise<PurchaseOrderDetail>;
     /** Needs purchases.manage. Closed when partly received, cancelled otherwise. */
     close(id: number, reason: string): Promise<PurchaseOrderDetail>;
     /** Needs purchases.manage. Quantities still to come, for a new invoice. */
@@ -1294,12 +1362,22 @@ export interface PharmaSysApi {
   };
 
   cycleCounts: {
-    getAll(): Promise<CycleCount[]>;
+    getAll(): Promise<CycleCountSummary[]>;
+    getProducts(): Promise<CountableProduct[]>;
     getById(id: number): Promise<CycleCount>;
-    create(data: { name: string; assigned_to?: number; notes?: string }): Promise<CycleCount>;
+    /** With `product_ids`, also an empty list, the count starts at once. */
+    create(data: { name: string; assigned_to?: number; notes?: string; product_ids?: number[] }): Promise<CycleCount>;
     start(id: number, productIds?: number[]): Promise<CycleCount>;
-    recordCount(itemId: number, counted_quantity: number): Promise<{ success: boolean }>;
-    complete(id: number, applyAdjustments: boolean): Promise<CycleCount>;
+    /** Returns the rows of these products, also of those the count already had. */
+    addProducts(id: number, productIds: number[]): Promise<CycleCountItem[]>;
+    recordCount(itemId: number, counted_quantity: number, entry?: CountEntry): Promise<CycleCountItem>;
+    /** What was there when it was counted, looked at again: the same number, or a corrected one. */
+    confirmCount(itemId: number, counted_quantity: number, entry?: Pick<CountEntry, 'known'>): Promise<CycleCountItem>;
+    clearCount(itemId: number): Promise<CycleCountItem>;
+    complete(id: number, how: FinishCount): Promise<CycleCount>;
+    cancel(id: number): Promise<CycleCount>;
+    /** Also takes back what it has changed in stock. */
+    reopen(id: number): Promise<CycleCount>;
   };
 
   pdf: {
@@ -1313,7 +1391,8 @@ export interface PharmaSysApi {
 
   device: {
     getConfig(): Promise<DeviceConfig>;
-    saveConfig(config: Omit<DeviceConfig, 'lanIp'>): Promise<{ success: boolean; restartRequired: boolean }>;
+    /** Takes effect at once, in a new window. */
+    saveConfig(config: Pick<DeviceConfig, 'mode' | 'serverHost' | 'serverPort'>): Promise<{ success: true }>;
   };
 
   discovery: {
@@ -1337,6 +1416,8 @@ export type DeviceMode = 'standalone' | 'server' | 'client';
 
 export interface DeviceConfig {
   mode: DeviceMode;
+  /** False until someone has chosen the mode. */
+  chosen: boolean;
   serverHost: string;
   serverPort: number;
   lanIp: string;

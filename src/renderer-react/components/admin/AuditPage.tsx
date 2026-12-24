@@ -2,8 +2,10 @@ import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { api } from '@/api';
+import { todayLocalISO } from '../../../core/common/dates';
 import type { AuditEntry, User } from '@/api/types';
-import { ACTION_LABELS, actionLabel, actionBadgeVariant, formatDateTime, resolveEntryName } from '@/lib/audit';
+import { ACTION_FILTERS, actionLabel, actionBadgeVariant, formatDateTime, resolveEntryName, tableLabel } from '@/lib/audit';
+import { TABLE_LABELS } from '@/lib/audit-labels';
 import { AuditDetailDialog } from '@/components/admin/AuditDetailDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,6 +21,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Combobox } from '@/components/ui/combobox';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Table,
   TableHeader,
@@ -29,6 +32,7 @@ import {
 } from '@/components/ui/table';
 import { DataPagination } from '@/components/ui/data-pagination';
 import {
+  ChevronDown,
   Filter,
   RotateCcw,
   Eye,
@@ -42,36 +46,7 @@ import {
 
 const PAGE_SIZE = 10;
 
-const ACTION_OPTIONS = Object.keys(ACTION_LABELS);
-
-const TABLE_OPTIONS = [
-  'users',
-  'products',
-  'batches',
-  'transactions',
-  'expenses',
-  'shifts',
-  'settings',
-  'purchases',
-  'purchase_payments',
-  'purchase_pending_items',
-] as const;
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function getDefaultDateRange(): { from: string; to: string } {
-  const now = new Date();
-  // Use local date components — stored timestamps use datetime('now', 'localtime'),
-  // so the filter must match local dates, not UTC (toISOString gives UTC).
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const toLocalDate = (d: Date) =>
-    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  const to = toLocalDate(now);
-  const from = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`;
-  return { from, to };
-}
+const TABLE_OPTIONS = Object.keys(TABLE_LABELS);
 
 // ---------------------------------------------------------------------------
 // Filter state
@@ -81,19 +56,14 @@ interface AuditFilters {
   startDate: string;
   endDate: string;
   userId: string; // 'all' or numeric string
-  actions: string[]; // empty = all
+  actions: string[]; // names from ACTION_FILTERS; empty = all
   tableName: string; // 'all' or table name
 }
 
+/** This month so far. */
 function createDefaultFilters(): AuditFilters {
-  const range = getDefaultDateRange();
-  return {
-    startDate: range.from,
-    endDate: range.to,
-    userId: 'all',
-    actions: [],
-    tableName: 'all',
-  };
+  const today = todayLocalISO();
+  return { startDate: `${today.slice(0, 8)}01`, endDate: today, userId: 'all', actions: [], tableName: 'all' };
 }
 
 // ---------------------------------------------------------------------------
@@ -149,7 +119,7 @@ export function AuditPage() {
         apiFilters.user_id = Number(filters.userId);
       }
       if (filters.actions.length > 0) {
-        apiFilters.action = filters.actions.join(',');
+        apiFilters.action = ACTION_FILTERS.filter(({ label }) => filters.actions.includes(label)).flatMap(({ codes }) => codes).join(',');
       }
       if (filters.tableName !== 'all') {
         apiFilters.table_name = filters.tableName;
@@ -259,18 +229,20 @@ export function AuditPage() {
                 <Filter className="me-1 inline h-3 w-3" />
                 {t('Action')}
               </Label>
-              <details className="relative">
-                <summary className="flex h-9 w-52 cursor-pointer items-center justify-between rounded-md border border-input bg-transparent px-3 text-sm shadow-sm hover:bg-accent hover:text-accent-foreground">
-                  <span className="truncate">
-                    {filters.actions.length === 0
-                      ? t('All')
-                      : filters.actions.length === 1
-                        ? t(actionLabel(filters.actions[0]))
-                        : t('{{count}} selected', { count: filters.actions.length })}
-                  </span>
-                  <svg className="h-4 w-4 opacity-50 shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 9 6 6 6-6"/></svg>
-                </summary>
-                <div className="absolute z-50 mt-1 w-64 rounded-md border bg-popover p-2 shadow-md max-h-64 overflow-auto">
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button type="button" className="flex h-9 w-52 items-center justify-between rounded-md border border-input bg-transparent px-3 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring">
+                    <span className="truncate">
+                      {filters.actions.length === 0
+                        ? t('All')
+                        : filters.actions.length === 1
+                          ? t(filters.actions[0])
+                          : t('{{count}} selected', { count: filters.actions.length })}
+                    </span>
+                    <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="max-h-80 w-72 overflow-auto p-2">
                   <button
                     type="button"
                     className="mb-1 w-full rounded px-2 py-1 text-start text-xs text-muted-foreground hover:bg-muted"
@@ -278,24 +250,21 @@ export function AuditPage() {
                   >
                     {t('Clear All')}
                   </button>
-                  {ACTION_OPTIONS.map((action) => (
-                    <label key={action} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm hover:bg-muted">
+                  {ACTION_FILTERS.map(({ label }) => (
+                    <label key={label} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm hover:bg-muted">
                       <input
                         type="checkbox"
                         className="h-3.5 w-3.5 accent-primary"
-                        checked={filters.actions.includes(action)}
-                        onChange={(e) => {
-                          const next = e.target.checked
-                            ? [...filters.actions, action]
-                            : filters.actions.filter(a => a !== action);
-                          updateFilter('actions', next);
-                        }}
+                        checked={filters.actions.includes(label)}
+                        onChange={(e) => updateFilter('actions', e.target.checked
+                          ? [...filters.actions, label]
+                          : filters.actions.filter((a) => a !== label))}
                       />
-                      {t(actionLabel(action))}
+                      {t(label)}
                     </label>
                   ))}
-                </div>
-              </details>
+                </PopoverContent>
+              </Popover>
             </div>
 
             {/* Table filter */}
@@ -312,7 +281,7 @@ export function AuditPage() {
                   <SelectItem value="all">{t('All')}</SelectItem>
                   {TABLE_OPTIONS.map((table) => (
                     <SelectItem key={table} value={table}>
-                      {table}
+                      {t(tableLabel(table))}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -392,7 +361,7 @@ export function AuditPage() {
 
                   {/* User */}
                   <TableCell className="font-medium">
-                    {entry.username || `#${entry.user_id}`}
+                    {entry.username || (entry.user_id ? `#${entry.user_id}` : t('System'))}
                   </TableCell>
 
                   {/* Action badge */}
@@ -402,18 +371,15 @@ export function AuditPage() {
                     </Badge>
                   </TableCell>
 
-                  {/* Affected record \u2014 a product name whenever resolvable (a
-                      product directly, or the product a batch belongs to).
-                      record_id alone is a meaningless internal id to an
-                      end user; fall back to table/id only for entities that
-                      aren't products or batches (shifts, users, purchases\u2026). */}
+                  {/* What it is about, by name: the number of a record tells nobody anything */}
                   <TableCell className="text-sm">
-                    {resolveEntryName(entry) ?? (
-                      entry.table_name
-                        ? <span className="text-muted-foreground">{entry.table_name}{entry.record_id != null ? ` #${entry.record_id}` : ''}</span>
-                        : '\u2014'
-                    )}
+                    {resolveEntryName(entry)}
                     {entry.batch_number && <span className="ms-1 text-xs text-muted-foreground">({entry.batch_number})</span>}
+                    {entry.table_name && (
+                      <span className="block text-xs text-muted-foreground">
+                        {t(tableLabel(entry.table_name))}{entry.record_id != null ? ` #${entry.record_id}` : ''}
+                      </span>
+                    )}
                   </TableCell>
 
                   {/* Details button */}

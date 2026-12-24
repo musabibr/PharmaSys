@@ -140,7 +140,8 @@ describe('GET /api/v1/batches/adjustments', () => {
       .get('/api/v1/batches/adjustments')
       .expect(200);
 
-    expect(res.body.data).toBeInstanceOf(Array);
+    expect(res.body.data.data).toBeInstanceOf(Array);
+    expect(res.body.data).toHaveProperty('total');
   });
 
   it('pharmacist gets adjustments (has perm_inventory)', async () => {
@@ -328,7 +329,7 @@ describe('POST /api/v1/batches/:id/damage', () => {
       .send({ quantityBase: 5, reason: 'Broken packaging', type: 'damage' })
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
   });
 
   it('rejects cashier (no perm_inventory)', async () => {

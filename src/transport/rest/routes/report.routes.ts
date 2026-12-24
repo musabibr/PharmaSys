@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import type { ServiceContainer } from '../../../core/services/index';
-import { requireAuth, requireMicroPerm, requireAnyMicroPerm, requireAdmin } from '../../middleware/auth.middleware';
-import { handle }                        from '../../middleware/route-helpers';
+import type { InventoryValuationFilters, PurchaseReportFilters } from '../../../core/types/models';
+import { requireMicroPerm, requireAnyMicroPerm, requireAdmin } from '../../middleware/auth.middleware';
+import { filtersFrom, handle } from '../../middleware/route-helpers';
 
 export function reportRoutes(services: ServiceContainer): Router {
   const router = Router();
@@ -26,37 +27,27 @@ export function reportRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.report.getReorderRecommendations() });
   }));
 
-  router.get('/dead-capital', requireMicroPerm('inventory.dead_capital'), handle(async (_req, res) => {
-    res.json({ data: await services.report.getDeadCapital() });
+  router.get('/dead-capital', requireMicroPerm('inventory.dead_capital'), handle(async (req, res) => {
+    res.json({ data: await services.report.getDeadCapital(filtersFrom<{ days?: number }>(req).days) });
   }));
 
   router.get('/inventory-valuation', requireMicroPerm('inventory.valuation'), handle(async (req, res) => {
-    res.json({ data: await services.report.getInventoryValuation(req.query as any) });
+    res.json({ data: await services.report.getInventoryValuation(filtersFrom<InventoryValuationFilters>(req)) });
   }));
 
-  router.get('/purchase-report', requireMicroPerm('purchases.view'), handle(async (req, res) => {
-    res.json({ data: await services.report.getPurchaseReport({
-      start_date: String(req.query.startDate ?? ''),
-      end_date: String(req.query.endDate ?? ''),
-      supplier_id: req.query.supplierId ? Number(req.query.supplierId) : undefined,
-      payment_status: req.query.paymentStatus as any || undefined,
-    })});
+  router.get('/purchase-report', requireAnyMicroPerm(['purchases.view', 'purchases.manage']), handle(async (req, res) => {
+    res.json({ data: await services.report.getPurchaseReport(filtersFrom<PurchaseReportFilters>(req)) });
   }));
 
   router.get('/inventory-reconciliation', requireAdmin, handle(async (_req, res) => {
     res.json({ data: await services.report.getInventoryReconciliation() });
   }));
 
-  router.get('/product-stock-ledger', requireMicroPerm('inventory.valuation'), handle(async (req, res) => {
-    res.json({ data: await services.report.getProductStockLedger({
-      page: req.query.page ? Number(req.query.page) : undefined,
-      limit: req.query.limit ? Number(req.query.limit) : undefined,
-      search: req.query.search ? String(req.query.search) : undefined,
-      onlyVariance: req.query.onlyVariance === 'true',
-    }) });
+  router.get('/product-stock-ledger', requireAnyMicroPerm(['inventory.stock_ledger', 'inventory.valuation']), handle(async (req, res) => {
+    res.json({ data: await services.report.getProductStockLedger(filtersFrom(req)) });
   }));
 
-  router.get('/product-movements/:id', requireMicroPerm('inventory.valuation'), handle(async (req, res) => {
+  router.get('/product-movements/:id', requireAnyMicroPerm(['inventory.stock_ledger', 'inventory.valuation']), handle(async (req, res) => {
     res.json({ data: await services.report.getProductMovements(Number(req.params.id)) });
   }));
 

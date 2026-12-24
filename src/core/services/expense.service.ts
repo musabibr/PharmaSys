@@ -7,6 +7,7 @@ import { Validate }               from '../common/validation';
 import { NotFoundError, BusinessRuleError, ValidationError, InternalError } from '../types/errors';
 import { Money }                  from '../common/money';
 import { diffValues }             from '../common/audit-diff';
+import { todayLocalISO } from '../common/dates';
 
 export class ExpenseService {
   constructor(
@@ -61,7 +62,7 @@ export class ExpenseService {
     });
   }
 
-  async update(id: number, data: Partial<CreateExpenseInput>, userId: number): Promise<Expense> {
+  async update(id: number, data: Partial<CreateExpenseInput>, userId: number, userRole?: string): Promise<Expense> {
     Validate.id(id);
     const existing = await this.repo.getById(id);
     if (!existing) throw new NotFoundError('Expense', id);
@@ -77,6 +78,11 @@ export class ExpenseService {
       if (!cat) throw new NotFoundError('Expense category', data.category_id);
     }
 
+    // What the drawer paid, from where and when is part of the shift's count.
+    const countChanged = (['amount', 'payment_method', 'expense_date'] as const)
+      .some((field) => data[field] !== undefined && data[field] !== existing[field]);
+    const closedShiftOverride = countChanged && await this._checkClosedShift(existing, 'edit', userRole);
+
     await this.repo.update(id, data);
 
     // Diff against the full before-state — oldValues used to be hardcoded to
@@ -90,7 +96,7 @@ export class ExpenseService {
     this.bus.emit('entity:mutated', {
       action: 'UPDATE_EXPENSE', table: 'expenses',
       recordId: id, userId,
-      oldValues, newValues,
+      oldValues, newValues: { ...newValues, ...(closedShiftOverride ? { closedShiftOverride: true } : {}) },
     });
 
     const updated = await this.repo.getById(id);
@@ -123,9 +129,7 @@ export class ExpenseService {
     // report (keyed on expense_date) books it against a different day, so
     // reconciliation and the printed report permanently disagreed.
     const shift = await this.shiftRepo.findOpenByUser(userId);
-    const today = new Date();
-    const todayLocal = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-    const shiftIdForExpense = shift && expenseDate === todayLocal ? shift.id : null;
+    const shiftIdForExpense = shift && expenseDate === todayLocalISO() ? shift.id : null;
 
     const result = await this.repo.create(
       { ...data, amount, expense_date: expenseDate, payment_method: paymentMethod },
@@ -160,24 +164,7 @@ export class ExpenseService {
     // later can actually see WHY, not just that a deletion happened.
     const cleanReason = Validate.requiredString(reason, 'Delete reason', 500);
 
-    // A4: once a shift closes, its expected_cash/variance are a frozen
-    // snapshot — but the expenses that fed that snapshot stayed freely
-    // editable, so a delete after close made the stored variance permanently
-    // unreproducible with no trace of why. Non-admins are blocked outright;
-    // an admin can still override (e.g. correcting a genuine mistake) but
-    // the audit event records that it happened against a closed shift.
-    let closedShiftOverride = false;
-    if (expense.shift_id) {
-      const shift = await this.shiftRepo.getById(expense.shift_id);
-      if (shift?.status === 'closed') {
-        if (userRole !== 'admin') {
-          throw new BusinessRuleError(
-            'Cannot delete an expense from a closed shift. Ask an admin to make this correction.'
-          );
-        }
-        closedShiftOverride = true;
-      }
-    }
+    const closedShiftOverride = await this._checkClosedShift(expense, 'delete', userRole);
 
     if (expense.is_recurring) {
       // Soft-revoke: keeps the row so generation logic won't recreate this date
@@ -194,6 +181,26 @@ export class ExpenseService {
         ...(closedShiftOverride ? { closedShiftOverride: true } : {}),
       },
     });
+  }
+
+  /**
+   * A4: once a shift closes, its expected_cash/variance are a frozen
+   * snapshot — but the expenses that fed that snapshot stayed freely
+   * editable, so changing one after close made the stored variance permanently
+   * unreproducible with no trace of why. Non-admins are blocked outright;
+   * an admin can still override (e.g. correcting a genuine mistake). Returns
+   * true then, for the audit event to record that it happened.
+   */
+  private async _checkClosedShift(expense: Expense, action: 'edit' | 'delete', userRole?: string): Promise<boolean> {
+    if (!expense.shift_id) return false;
+    const shift = await this.shiftRepo.getById(expense.shift_id);
+    if (shift?.status !== 'closed') return false;
+    if (userRole !== 'admin') {
+      throw new BusinessRuleError(
+        `Cannot ${action} an expense from a closed shift. Ask an admin to make this correction.`
+      );
+    }
+    return true;
   }
 
   async createCashDrop(data: CreateCashDropInput, userId: number): Promise<CashDrop> {

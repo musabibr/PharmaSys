@@ -14,6 +14,10 @@ i18n.use(initReactI18next).init({
   },
   lng: cachedLang, // Use cached language — updated from DB settings after login
   fallbackLng: 'en',
+  // The keys are sentences: "Errors:" is not a namespace, "e.g. …" not a path
+  keySeparator: false,
+  nsSeparator: false,
+  showSupportNotice: false,
   interpolation: {
     escapeValue: false, // React already escapes
   },

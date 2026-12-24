@@ -87,10 +87,12 @@ describe('GET /api/v1/shifts', () => {
     expect(paginated.data[0]).toHaveProperty('status');
   });
 
-  it('rejects cashier (no perm_finance)', async () => {
-    await authRequest(ctx.app, ctx.tokens.cashier)
-      .get('/api/v1/shifts')
-      .expect(403);
+  it('shows a cashier only their own shifts (view_own)', async () => {
+    const res = await authRequest(ctx.app, ctx.tokens.cashier)
+      .get(`/api/v1/shifts?user_id=${ctx.users.admin.id}`)
+      .expect(200);
+
+    for (const s of res.body.data.data) expect(s.user_id).toBe(ctx.users.cashier.id);
   });
 
   it('rejects without token', async () => {
@@ -154,12 +156,15 @@ describe('GET /api/v1/shifts/:id/expected-cash', () => {
     expect(res.body.data).toHaveProperty('expected_cash');
   });
 
-  it('allows cashier (has pos.sales permission)', async () => {
+  it('tells cashiers about their own drawer only', async () => {
+    await authRequest(ctx.app, ctx.tokens.cashier).get(`/api/v1/shifts/${shiftId}/expected-cash`).expect(403);
+
+    const opened = await authRequest(ctx.app, ctx.tokens.cashier).post('/api/v1/shifts/open').send({ openingAmount: 700 }).expect(201);
     const res = await authRequest(ctx.app, ctx.tokens.cashier)
-      .get(`/api/v1/shifts/${shiftId}/expected-cash`)
+      .get(`/api/v1/shifts/${opened.body.data.id}/expected-cash`)
       .expect(200);
 
-    expect(res.body.data).toHaveProperty('expected_cash');
+    expect(res.body.data).toHaveProperty('expected_cash', 700);
   });
 });
 
@@ -172,7 +177,7 @@ describe('GET /api/v1/shifts/:id/report', () => {
     const res = await authRequest(ctx.app, ctx.tokens.admin)
       .get('/api/v1/shifts')
       .expect(200);
-    shiftId = res.body.data.data[0].id;
+    shiftId = res.body.data.data.find((shift: { user_id: number }) => shift.user_id === ctx.users.admin.id).id;
   });
 
   it('returns shift report', async () => {

@@ -7,6 +7,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import { api } from '@/api';
+import { unitLabel } from '@/lib/utils';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
@@ -40,10 +41,8 @@ export function DiagnosticsTab() {
 
   // Quantities are stored in base (small/child) units. In "large" mode, convert to the
   // parent unit (qty / conversion_factor). The Unit column shows which unit a row is in.
-  const unitLabel = (row: ReconRow): string => {
-    if (unitMode === 'large' && row.conversion_factor > 1) return row.parent_unit || row.child_unit || '—';
-    return row.child_unit || '—';
-  };
+  const unitOf = (row: ReconRow): string =>
+    unitLabel((unitMode === 'large' && row.conversion_factor > 1 && row.parent_unit) || row.child_unit, '—');
   const fmtQty = (qty: number, row: ReconRow): string => {
     if (unitMode === 'large' && row.conversion_factor > 1) {
       const v = qty / row.conversion_factor;
@@ -143,7 +142,7 @@ export function DiagnosticsTab() {
               {visible.map(row => (
                 <TableRow key={row.product_id}>
                   <TableCell className="font-medium">{row.product_name}</TableCell>
-                  <TableCell className="text-muted-foreground">{unitLabel(row)}</TableCell>
+                  <TableCell className="text-muted-foreground">{unitOf(row)}</TableCell>
                   <TableCell className="text-end">{fmtQty(row.purchased, row)}</TableCell>
                   <TableCell className="text-end">{fmtQty(row.sold, row)}</TableCell>
                   <TableCell className="text-end">{fmtQty(row.returned, row)}</TableCell>

@@ -1,59 +1,30 @@
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Check, Lock, SlidersHorizontal } from 'lucide-react';
-import type { Product, PurchaseMatchContext } from '@/api/types';
-import { cn, formatCost, formatCurrency, formatQuantity } from '@/lib/utils';
+import { cn, formatCost, formatCurrency, formatQuantity, unitLabel } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { UnitInput } from '@/components/ui/unit-input';
 import { Label } from '@/components/ui/label';
 import { TableCell, TableRow } from '@/components/ui/table';
-import { RoundingSelect } from './RoundingRules';
+import { RoundingSelect, type usePriceRounding } from './RoundingRules';
+import type { MatchSummary } from './match';
 import {
-  invoiceHasUnits, normalizeUnits, sameUnit, stockAfter, suggestRescale,
+  invoiceHasUnits, namedUnit, normalizeUnits, sameUnit, stockAfter, suggestRescale,
   type CountsIn, type MatchPick, type PickResult, type ProductNow, type Units,
 } from '../../../core/common/purchase-match';
-import type { RoundingRule } from '../../../core/common/price-rounding';
-
-// ─── Data helpers ──────────────────────────────────────────────────────────
-
-export function nowFromContext(c: PurchaseMatchContext): ProductNow {
-  return {
-    units: { parentUnit: c.parent_unit, childUnit: c.child_unit ?? '', convFactor: c.conversion_factor || 1 },
-    stockBase: c.stock_base,
-    price: c.price,
-    priceChild: c.price_child,
-    lastCostParent: c.last_cost_parent,
-  };
-}
-
-/** What the product list knows, when the Match step's own lookup is unavailable (no last cost). */
-export function contextFromProduct(p: Product): PurchaseMatchContext {
-  return {
-    product_id: p.id,
-    parent_unit: p.parent_unit,
-    child_unit: p.child_unit ?? '',
-    conversion_factor: p.conversion_factor || 1,
-    stock_base: p.total_stock_base ?? 0,
-    price: p.selling_price && p.selling_price > 0 ? p.selling_price : null,
-    price_child: p.selling_price_child && p.selling_price_child > 0 ? p.selling_price_child : null,
-    price_source: p.selling_price && p.selling_price > 0 ? 'current' : null,
-    last_cost_parent: null,
-    last_cost_date: null,
-    last_cost_supplier: null,
-  };
-}
 
 /** "Box = 10 Strip", or just "Box". */
-export function describeUnits(u: Units): string {
+function describeUnits(u: Units): string {
   const n = normalizeUnits(u);
-  return n.convFactor > 1 ? `${n.parentUnit} = ${n.convFactor} ${n.childUnit}` : n.parentUnit;
+  return n.convFactor > 1 ? `${unitLabel(n.parentUnit)} = ${n.convFactor} ${unitLabel(n.childUnit)}` : unitLabel(n.parentUnit);
 }
 
 const qty = (n: number) => String(Math.round(n * 1000) / 1000);
 
 // ─── Pieces ────────────────────────────────────────────────────────────────
 
-export interface ChipOption {
+interface ChipOption {
   key: string;
   label: string;
   display: string;
@@ -63,7 +34,7 @@ export interface ChipOption {
 }
 
 /** The values a cell can take, as small buttons under its input. */
-export function Chips({ options }: { options: ChipOption[] }) {
+function Chips({ options }: { options: ChipOption[] }) {
   if (options.length === 0) return null;
   return (
     <div className="mt-1 flex flex-wrap gap-1">
@@ -108,7 +79,7 @@ export function UnitCells({ pick, invoice, now, canChange, onUnits }: {
   const locked = !!product && !canChange;
   const lockTitle = t("Changing a product's units needs permission to manage products");
   // Nothing to compare when the invoice gives no units, or just counts the product's small unit.
-  const countsSmall = !!product && inv.convFactor <= 1 && sameUnit(inv.parentUnit, product.childUnit);
+  const countsSmall = !!product && inv.convFactor <= 1 && namedUnit(inv.parentUnit, product) === 'child';
   const quiet = !!product && (!invoiceHasUnits(inv) || countsSmall);
 
   const cell = (field: UnitField, input: React.ReactNode, invValue: string | number, prodValue: string | number | undefined, show: (v: string | number) => string) => {
@@ -118,7 +89,7 @@ export function UnitCells({ pick, invoice, now, canChange, onUnits }: {
         <TableCell className="align-top">
           {locked ? <span className="flex items-center gap-1 text-sm" title={lockTitle}>{show(prodValue ?? '') || '—'}<Lock className="h-3 w-3 text-muted-foreground" /></span> : input}
           {field === 'parentUnit' && countsSmall && (
-            <span className="mt-1 block text-[10px] text-muted-foreground">{t('Invoice counts {{unit}}', { unit: inv.parentUnit })}</span>
+            <span className="mt-1 block text-[10px] text-muted-foreground">{t('Invoice counts {{unit}}', { unit: unitLabel(inv.parentUnit) })}</span>
           )}
         </TableCell>
       );
@@ -151,11 +122,11 @@ export function UnitCells({ pick, invoice, now, canChange, onUnits }: {
   return (
     <>
       {cell('parentUnit',
-        <Input value={pick.parentUnit} maxLength={30} className="h-7 w-24 text-xs" aria-label={t('Base unit')} onChange={e => onUnits({ parentUnit: e.target.value })} />,
-        inv.parentUnit, product?.parentUnit, v => String(v))}
+        <UnitInput value={pick.parentUnit} maxLength={30} className="h-7 w-24 text-xs" aria-label={t('Base unit')} onChange={unit => onUnits({ parentUnit: unit })} />,
+        inv.parentUnit, product?.parentUnit, v => unitLabel(String(v)))}
       {cell('childUnit',
-        <Input value={pick.childUnit} maxLength={30} className="h-7 w-24 text-xs" placeholder="—" aria-label={t('Small unit')} onChange={e => onUnits({ childUnit: e.target.value })} />,
-        inv.childUnit, product?.childUnit, v => String(v))}
+        <UnitInput value={pick.childUnit} maxLength={30} className="h-7 w-24 text-xs" placeholder="—" aria-label={t('Small unit')} onChange={unit => onUnits({ childUnit: unit })} />,
+        inv.childUnit, product?.childUnit, v => unitLabel(String(v)))}
       {cell('convFactor',
         <Input type="number" min={1} step={1} value={hasChild ? (pick.convFactor || '') : 1} disabled={!hasChild} className="h-7 w-16 text-xs"
           aria-label={t('Conversion factor')} title={hasChild ? undefined : t('Add a small unit first')}
@@ -178,7 +149,7 @@ export function ReceivedCell({ pick, result, invoice, invoiceQty, invoiceCost, o
   const { t } = useTranslation();
   const u = result.units;
   const inv = normalizeUnits(invoice);
-  const label = (c: CountsIn) => (c === 'parent' ? u.parentUnit : c === 'child' ? u.childUnit : `${inv.parentUnit} (${inv.convFactor} ${inv.childUnit})`);
+  const label = (c: CountsIn) => (c === 'parent' ? unitLabel(u.parentUnit) : c === 'child' ? unitLabel(u.childUnit) : `${unitLabel(inv.parentUnit)} (${inv.convFactor} ${unitLabel(inv.childUnit)})`);
   const converted = result.reading.num !== result.reading.den;
   return (
     <TableCell className="align-top text-xs">
@@ -203,7 +174,7 @@ export function ReceivedCell({ pick, result, invoice, invoiceQty, invoiceCost, o
       )}
       {converted && (
         <span className="mt-1 block whitespace-nowrap font-medium tabular-nums">
-          <bdi>= {qty(result.quantity)} {u.parentUnit} × {formatCost(result.costPerParent)}</bdi>
+          <bdi>= {qty(result.quantity)} {unitLabel(u.parentUnit)} × {formatCost(result.costPerParent)}</bdi>
         </span>
       )}
       {converted && pick.countsInReason === 'price' && (
@@ -250,7 +221,7 @@ export function PriceCells({ pick, result, isExisting, todayIsLast, defaultMarku
     <>
       <TableCell className="align-top">
         <Input
-          type="number" min={0} step={1} value={result.sellPrice || ''} aria-label={t('Selling price (base)')}
+          type="number" min={0} step={1} value={result.sellPrice || ''} placeholder={String(result.fromCost || '')} aria-label={t('Selling price (base)')}
           className={cn('h-7 w-24 text-xs tabular-nums', result.belowCost && 'border-destructive text-destructive')}
           title={result.belowCost ? t('Below the cost of {{cost}}', { cost: formatCost(result.costPerParent) }) : undefined}
           onChange={e => onPick({ priceSource: 'custom', sellPrice: Math.max(0, Math.round(Number(e.target.value) || 0)), ...(pick.childSource === 'custom' ? {} : { childSource: 'auto' }) })}
@@ -261,7 +232,7 @@ export function PriceCells({ pick, result, isExisting, todayIsLast, defaultMarku
         {result.hasChild ? (
           <>
             <Input
-              type="number" min={0} step={1} value={result.sellPriceChild || ''} aria-label={t('Selling price (small)')}
+              type="number" min={0} step={1} value={result.sellPriceChild || ''} placeholder={String(result.autoChild || '')} aria-label={t('Selling price (small)')}
               className={cn('h-7 w-20 text-xs tabular-nums', result.childBelowCost && 'border-destructive text-destructive')}
               title={result.childBelowCost && result.costPerChild !== null ? t('Below the cost of {{cost}}', { cost: formatCost(result.costPerChild) }) : undefined}
               onChange={e => onPick({ childSource: 'custom', sellPriceChild: Math.max(0, Math.round(Number(e.target.value) || 0)) })}
@@ -338,31 +309,15 @@ export function UnitsChangeRow({ colSpan, productName, pick, result, now, onResc
   );
 }
 
-export interface MatchSummary {
-  unitsChange: number;
-  raised: number;
-  kept: number;
-  lowered: number;
-  underCost: number;
-  /** Lines whose quantity is converted into the product's packs. */
-  converted: number;
-}
-
 /** Above the Match table: markup and rounding for new prices, and decisions for every line at once. */
 export function MatchToolbar({
-  markup, onMarkup, rules, packId, childId, onPackId, onChildId, onOpenRules,
-  canChangeUnits, hasExisting, onUnits, onPrices, summary,
+  markup, onMarkup, rounding, onOpenRules, canChangeUnits, onUnits, onPrices, summary,
 }: {
   markup: number;
   onMarkup: (pct: number) => void;
-  rules: RoundingRule[];
-  packId: string;
-  childId: string;
-  onPackId: (id: string) => void;
-  onChildId: (id: string) => void;
+  rounding: ReturnType<typeof usePriceRounding>;
   onOpenRules: () => void;
   canChangeUnits: boolean;
-  hasExisting: boolean;
   onUnits: (which: 'product' | 'invoice') => void;
   onPrices: (which: 'smart' | 'product' | 'invoice') => void;
   summary: MatchSummary;
@@ -381,16 +336,16 @@ export function MatchToolbar({
         </div>
         <div className="space-y-1">
           <Label className="text-[11px]">{t('Round pack prices')}</Label>
-          <RoundingSelect value={packId} onChange={onPackId} rules={rules} label={t('Round pack prices')} className="w-52" />
+          <RoundingSelect value={rounding.packId} onChange={rounding.setPackId} rules={rounding.rules} label={t('Round pack prices')} className="w-52" />
         </div>
         <div className="space-y-1">
           <Label className="text-[11px]">{t('Round small-unit prices')}</Label>
-          <RoundingSelect value={childId} onChange={onChildId} rules={rules} label={t('Round small-unit prices')} className="w-52" />
+          <RoundingSelect value={rounding.childId} onChange={rounding.setChildId} rules={rounding.rules} label={t('Round small-unit prices')} className="w-52" />
         </div>
         <Button variant="ghost" size="sm" className="h-8 gap-1 text-xs" onClick={onOpenRules}>
           <SlidersHorizontal className="h-3.5 w-3.5" />{t('Rounding rules')}
         </Button>
-        {hasExisting && (
+        {summary.existing > 0 && (
           <>
             <div className="space-y-1">
               <Label className="text-[11px]">{t('Units of matched products')}</Label>

@@ -5,7 +5,8 @@ import { Search, AlertTriangle, RefreshCw } from 'lucide-react';
 import { api } from '@/api';
 import { useDebounce } from '@/hooks/useDebounce';
 import type { ProductStockLedgerRow } from '@/api/types';
-import { formatQuantity, unitLabel } from '@/lib/utils';
+import { usePermission } from '@/hooks/usePermission';
+import { cn, formatQuantity } from '@/lib/utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -31,6 +32,7 @@ const PAGE_SIZE = 25;
 export function StockLedgerPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const canSeeProfile = usePermission('inventory.valuation');
   const [query, setQuery] = useState('');
   const debouncedQuery = useDebounce(query, 300);
   const [onlyVariance, setOnlyVariance] = useState(false);
@@ -68,7 +70,7 @@ export function StockLedgerPage() {
   useEffect(() => { setPage(1); }, [debouncedQuery, onlyVariance]);
 
   const qty = (base: number, r: ProductStockLedgerRow) =>
-    formatQuantity(base, unitLabel(r.parent_unit, t), unitLabel(r.child_unit, t), r.conversion_factor);
+    formatQuantity(base, r.parent_unit, r.child_unit, r.conversion_factor);
 
   return (
     <div className="space-y-4">
@@ -141,9 +143,9 @@ export function StockLedgerPage() {
                       rows.map(r => (
                         <TableRow
                           key={r.product_id}
-                          onClick={() => navigate(`/inventory/product/${r.product_id}`)}
-                          title={t('Open product profile')}
-                          className={`cursor-pointer hover:bg-muted/50 ${r.variance_base !== 0 ? 'bg-destructive/5' : ''}`}
+                          onClick={canSeeProfile ? () => navigate(`/inventory/product/${r.product_id}`) : undefined}
+                          title={canSeeProfile ? t('Open product profile') : undefined}
+                          className={cn(canSeeProfile && 'cursor-pointer hover:bg-muted/50', r.variance_base !== 0 && 'bg-destructive/5')}
                         >
                           <TableCell className="font-medium">{r.name}</TableCell>
                           <TableCell className="text-end tabular-nums">{qty(r.purchased_base, r)}</TableCell>

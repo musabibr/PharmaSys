@@ -1,34 +1,19 @@
-import * as crypto from 'crypto';
 import * as fs     from 'fs';
 import * as path   from 'path';
 import type { AuthRepository } from '../repositories/sql/auth.repository';
 import type { UserRepository } from '../repositories/sql/user.repository';
+import type { SettingsRepository } from '../repositories/sql/settings.repository';
 import type { EventBus }       from '../events/event-bus';
 import type { UserPublic } from '../types/models';
 import { Validate }             from '../common/validation';
+import { hashPassword, verifyPassword } from '../common/passwords';
+import { numberSetting }        from '../common/number-settings';
 import { ValidationError, NotFoundError, AuthenticationError, PermissionError } from '../types/errors';
 
-const MAX_LOGIN_ATTEMPTS      = 5;
-const LOGIN_LOCKOUT_MINUTES   = 15;
 const MAX_SECURITY_ATTEMPTS   = 3;
 const SECURITY_LOCKOUT_MINUTES = 15;
-
-function hashPassword(password: string): string {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${hash}`;
-}
-
-function verifyPassword(password: string, stored: string): boolean {
-  const [salt, hash] = stored.split(':');
-  if (!salt || !hash) return false;
-  try {
-    const attempt = crypto.scryptSync(password, salt, 64).toString('hex');
-    return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(attempt, 'hex'));
-  } catch {
-    return false;
-  }
-}
+/** What an unknown username is checked against, so that it takes as long as a wrong password. */
+const NO_PASSWORD = `${'0'.repeat(32)}:${'0'.repeat(128)}`;
 
 function isLocked(lockedUntil: string | null): boolean {
   if (!lockedUntil) return false;
@@ -39,9 +24,20 @@ function lockoutUntil(minutes: number): string {
   return new Date(Date.now() + minutes * 60 * 1000).toISOString();
 }
 
+/**
+ * What a login leaves behind: who, and the salt of the password it was made
+ * with. It counts until that password changes or the user is deactivated,
+ * wherever that is done: on any device, or by restoring a backup.
+ */
+export interface Login {
+  readonly userId: number;
+  readonly salt: string;
+}
+
 export interface LoginResult {
   user: UserPublic;
   mustChangePassword: boolean;
+  login: Login;
 }
 
 export class AuthService {
@@ -49,6 +45,7 @@ export class AuthService {
     private readonly repo:     AuthRepository,
     private readonly userRepo: UserRepository,
     private readonly bus:      EventBus,
+    private readonly settings: Pick<SettingsRepository, 'get'>,
     private readonly dataDir?: string
   ) {}
 
@@ -59,7 +56,7 @@ export class AuthService {
 
     if (!user) {
       // Consistent timing: still hash to prevent timing-based username enumeration
-      crypto.scryptSync('__fake__', 'aabbccddeeff00112233445566778899', 64);
+      verifyPassword(password, NO_PASSWORD);
       throw new AuthenticationError('Invalid username or password');
     }
 
@@ -74,15 +71,20 @@ export class AuthService {
     const valid = verifyPassword(password, user.password_hash);
 
     if (!valid) {
-      const attempts = (user.failed_login_attempts ?? 0) + 1;
+      // Counting starts again once a lock has run out.
+      const attempts = (user.locked_until ? 0 : user.failed_login_attempts ?? 0) + 1;
+      const allowed = numberSetting('account_lockout_attempts', await this.settings.get('account_lockout_attempts'));
 
-      if (attempts >= MAX_LOGIN_ATTEMPTS) {
-        await this.repo.lockAccount(user.id, lockoutUntil(LOGIN_LOCKOUT_MINUTES), attempts);
+      if (attempts >= allowed) {
+        const minutes = numberSetting(
+          'account_lockout_duration_minutes', await this.settings.get('account_lockout_duration_minutes')
+        );
+        await this.repo.lockAccount(user.id, lockoutUntil(minutes), attempts);
         this.bus.emit('auth:event', {
           action: 'account_locked', userId: user.id, username: user.username,
         });
         throw new ValidationError(
-          `Too many failed attempts. Account locked for ${LOGIN_LOCKOUT_MINUTES} minutes.`,
+          `Too many failed attempts. Account locked for ${minutes} minutes.`,
           'locked'
         );
       }
@@ -99,7 +101,21 @@ export class AuthService {
     });
 
     const pub = await this.userRepo.getById(user.id);
-    return { user: pub!, mustChangePassword: user.must_change_password === 1 };
+    return {
+      user: pub!,
+      mustChangePassword: user.must_change_password === 1,
+      login: await this.loginOf(user.id),
+    };
+  }
+
+  /** For someone who just proved who they are, or changed their own password. */
+  async loginOf(userId: number): Promise<Login> {
+    return { userId, salt: await this.repo.getPasswordSalt(userId) ?? '' };
+  }
+
+  /** The user as they are right now, so new rights count at once; undefined if the login no longer does. */
+  async whoIs({ userId, salt }: Login): Promise<UserPublic | undefined> {
+    return await this.repo.findLoggedIn(userId, salt);
   }
 
   async changePassword(
@@ -126,6 +142,11 @@ export class AuthService {
     });
   }
 
+  /** The session itself belongs to the transport; this only leaves a record. */
+  logout(user: { id: number; username: string }): void {
+    this.bus.emit('auth:event', { action: 'logout', userId: user.id, username: user.username });
+  }
+
   async adminResetPassword(
     targetUserId: number,
     newPassword: string,
@@ -134,15 +155,15 @@ export class AuthService {
   ): Promise<void> {
     Validate.id(targetUserId);
     Validate.passwordString(newPassword, 'password');
-    if (!await this.userRepo.getById(targetUserId)) throw new NotFoundError('User', targetUserId);
+    const target = await this.userRepo.getById(targetUserId);
+    if (!target) throw new NotFoundError('User', targetUserId);
 
     const hash = hashPassword(newPassword);
     await this.repo.updatePassword(targetUserId, hash, mustChange);
+    await this.repo.unlockAccount(targetUserId);
 
     this.bus.emit('auth:event', {
-      action: 'password_reset', userId: requestedBy,
-      username: '',
-      extra: { targetUserId },
+      action: 'password_reset', userId: requestedBy, username: target.username, targetUserId,
     });
   }
 
@@ -178,7 +199,7 @@ export class AuthService {
     const valid = verifyPassword(normalised, user.security_answer_hash);
 
     if (!valid) {
-      const attempts = (user.security_answer_failed_attempts ?? 0) + 1;
+      const attempts = (user.security_answer_locked_until ? 0 : user.security_answer_failed_attempts ?? 0) + 1;
       if (attempts >= MAX_SECURITY_ATTEMPTS) {
         await this.repo.updateSecurityAnswerAttempts(
           user.id, attempts, lockoutUntil(SECURITY_LOCKOUT_MINUTES)
@@ -196,6 +217,7 @@ export class AuthService {
     await this.repo.clearSecurityAnswerLock(user.id);
     const hash = hashPassword(newPassword);
     await this.repo.updatePassword(user.id, hash, false);
+    await this.repo.unlockAccount(user.id);
 
     this.bus.emit('auth:event', {
       action: 'password_reset', userId: user.id, username: uname,
@@ -211,26 +233,27 @@ export class AuthService {
     const q = Validate.requiredString(question, 'Question', 200);
     const a = Validate.requiredString(answer, 'Answer', 200);
 
-    if (!await this.userRepo.getById(userId)) throw new NotFoundError('User', userId);
+    const user = await this.userRepo.getById(userId);
+    if (!user) throw new NotFoundError('User', userId);
 
     const normalised = a.trim().toLowerCase();
     const hash = hashPassword(normalised);
     await this.repo.setSecurityQuestion(userId, q, hash);
 
     this.bus.emit('auth:event', {
-      action: 'security_question_set', userId, username: '',
+      action: 'security_question_set', userId, username: user.username,
     });
   }
 
   async unlockAccount(userId: number, unlockedBy: number): Promise<void> {
     Validate.id(userId);
-    if (!await this.userRepo.getById(userId)) throw new NotFoundError('User', userId);
+    const user = await this.userRepo.getById(userId);
+    if (!user) throw new NotFoundError('User', userId);
 
     await this.repo.unlockAccount(userId);
 
     this.bus.emit('auth:event', {
-      action: 'account_unlocked', userId: unlockedBy,
-      username: '', extra: { targetUserId: userId },
+      action: 'account_unlocked', userId: unlockedBy, username: user.username, targetUserId: userId,
     });
   }
 

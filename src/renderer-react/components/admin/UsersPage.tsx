@@ -20,7 +20,7 @@ import {
   Copy,
   Check,
 } from 'lucide-react';
-import { api, throwIfError } from '@/api';
+import { api } from '@/api';
 import type { User, UserRole } from '@/api/types';
 import {
   PERMISSION_REGISTRY,
@@ -59,6 +59,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { ROLE_LABELS } from '@/lib/labels';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -73,31 +74,7 @@ function formatDate(dateStr: string): string {
   });
 }
 
-function roleBadgeVariant(role: UserRole): 'default' | 'secondary' | 'outline' {
-  switch (role) {
-    case 'admin':
-      return 'default';
-    case 'pharmacist':
-      return 'secondary';
-    case 'cashier':
-      return 'outline';
-    default:
-      return 'outline';
-  }
-}
-
-function roleLabel(role: UserRole, t: (key: string) => string): string {
-  switch (role) {
-    case 'admin':
-      return t('Admin');
-    case 'pharmacist':
-      return t('Pharmacist');
-    case 'cashier':
-      return t('Cashier');
-    default:
-      return role;
-  }
-}
+const ROLE_BADGES = { admin: 'default', pharmacist: 'secondary', cashier: 'outline' } as const;
 
 // ---------------------------------------------------------------------------
 // Form state types
@@ -313,7 +290,7 @@ export function UsersPage() {
     setLoading(true);
     setError(null);
     try {
-      const data = throwIfError(await api.users.getAll());
+      const data = await api.users.getAll();
       setUsers(Array.isArray(data) ? data : []);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('Failed to load users'));
@@ -409,8 +386,8 @@ export function UsersPage() {
       if (!form.password) {
         return t('Password is required');
       }
-      if (form.password.length < 6) {
-        return t('Password must be at least 6 characters');
+      if (form.password.length < 8) {
+        return t('Password must be at least 8 characters');
       }
     }
     return null;
@@ -445,23 +422,23 @@ export function UsersPage() {
           updateData.role = form.role;
         }
 
-        const updatedUser = throwIfError(await api.users.update(editingUser!.id, updateData as Partial<User>));
+        const updatedUser = await api.users.update(editingUser!.id, updateData as Partial<User>);
         // If we just edited the current user, refresh the auth store so
         // permission changes take effect immediately in the frontend
         if (isSelf && updatedUser) {
-          useAuthStore.getState().setUser(updatedUser as User);
+          useAuthStore.setState({ currentUser: updatedUser as User });
         }
         toast.success(t('User updated successfully'));
       } else {
         const createdPassword = form.password;
         const createdUsername = form.username.trim();
-        throwIfError(await api.users.create({
+        await api.users.create({
           username: createdUsername,
           full_name: form.full_name.trim(),
           password: createdPassword,
           role: form.role,
           permissions: permissionsArray,
-        } as Partial<User> & { password: string }));
+        } as Partial<User> & { password: string });
         setFormDialogOpen(false);
         setCredentialsInfo({ username: createdUsername, password: createdPassword, isReset: false });
         setCredentialsDialogOpen(true);
@@ -487,8 +464,8 @@ export function UsersPage() {
       setResetError(t('Password is required'));
       return;
     }
-    if (resetNewPassword.length < 6) {
-      setResetError(t('Password must be at least 6 characters'));
+    if (resetNewPassword.length < 8) {
+      setResetError(t('Password must be at least 8 characters'));
       return;
     }
     if (resetNewPassword !== resetConfirmPassword) {
@@ -498,7 +475,7 @@ export function UsersPage() {
 
     setResetSubmitting(true);
     try {
-      throwIfError(await api.users.resetPassword(resetTargetUser!.id, resetNewPassword));
+      await api.users.resetPassword(resetTargetUser!.id, resetNewPassword);
       setResetDialogOpen(false);
       setCredentialsInfo({ username: resetTargetUser!.username, password: resetNewPassword, isReset: true });
       setCredentialsDialogOpen(true);
@@ -529,7 +506,7 @@ export function UsersPage() {
   async function performToggleActive(user: User) {
     const newStatus = user.is_active === 1 ? 0 : 1;
     try {
-      throwIfError(await api.users.update(user.id, { is_active: newStatus }));
+      await api.users.update(user.id, { is_active: newStatus });
       toast.success(
         newStatus === 1
           ? t('User activated successfully')
@@ -545,7 +522,7 @@ export function UsersPage() {
     if (!deactivateTargetUser) return;
     setDeactivateSubmitting(true);
     try {
-      throwIfError(await api.users.update(deactivateTargetUser.id, { is_active: 0 }));
+      await api.users.update(deactivateTargetUser.id, { is_active: 0 });
       toast.success(t('User deactivated successfully'));
       setDeactivateDialogOpen(false);
       await fetchUsers();
@@ -559,7 +536,7 @@ export function UsersPage() {
   // ── Unlock account ──────────────────────────────────────────────────────
   async function handleUnlockAccount(user: User) {
     try {
-      throwIfError(await api.users.unlockAccount(user.id));
+      await api.users.unlockAccount(user.id);
       toast.success(t('Account unlocked successfully'));
       await fetchUsers();
     } catch (err) {
@@ -656,8 +633,8 @@ export function UsersPage() {
 
                     {/* Role */}
                     <TableCell>
-                      <Badge variant={roleBadgeVariant(user.role)}>
-                        {roleLabel(user.role, t)}
+                      <Badge variant={ROLE_BADGES[user.role]}>
+                        {t(ROLE_LABELS[user.role])}
                       </Badge>
                     </TableCell>
 
@@ -811,7 +788,7 @@ export function UsersPage() {
                       type={showCreatePassword ? 'text' : 'password'}
                       value={form.password}
                       onChange={(e) => updateForm({ password: e.target.value })}
-                      placeholder={t('Minimum 6 characters')}
+                      placeholder={t('Minimum 8 characters')}
                       autoComplete="new-password"
                       className="pe-9"
                     />
@@ -841,9 +818,7 @@ export function UsersPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="admin">{t('Admin')}</SelectItem>
-                    <SelectItem value="pharmacist">{t('Pharmacist')}</SelectItem>
-                    <SelectItem value="cashier">{t('Cashier')}</SelectItem>
+                    {(Object.keys(ROLE_LABELS) as UserRole[]).map((role) => <SelectItem key={role} value={role}>{t(ROLE_LABELS[role])}</SelectItem>)}
                   </SelectContent>
                 </Select>
                 {isSelfEditing && (
@@ -947,7 +922,7 @@ export function UsersPage() {
                     type={showResetNewPassword ? 'text' : 'password'}
                     value={resetNewPassword}
                     onChange={(e) => setResetNewPassword(e.target.value)}
-                    placeholder={t('Minimum 6 characters')}
+                    placeholder={t('Minimum 8 characters')}
                     autoComplete="new-password"
                     className="pe-9"
                   />

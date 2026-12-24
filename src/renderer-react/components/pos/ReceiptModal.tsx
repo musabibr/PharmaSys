@@ -1,7 +1,8 @@
-import { useRef, useCallback } from 'react';
+import { useRef, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSettingsStore } from '@/stores/settings.store';
-import { formatCurrency } from '@/lib/utils';
+import { cn, formatCurrency } from '@/lib/utils';
+import { paymentMethodLabel, receiptHtml, receiptLines, receiptShop, soldAt, soldQuantity } from '@/lib/receipt';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -27,183 +28,23 @@ interface ReceiptModalProps {
 }
 
 // ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function formatDateTime(dateStr: string): string {
-  try {
-    const d = new Date(dateStr);
-    return d.toLocaleString();
-  } catch {
-    return dateStr;
-  }
-}
-
-function formatPaymentMethod(method: string | null): string {
-  if (!method) return '-';
-  switch (method) {
-    case 'cash': return 'Cash';
-    case 'bank_transfer': return 'Bank Transfer';
-    case 'mixed': return 'Mixed';
-    default: return method;
-  }
-}
-
-/** Convert quantity_base back to the display unit quantity. */
-function displayQty(item: TransactionItem): number {
-  const cf = item.conversion_factor ?? item.conversion_factor_snapshot ?? 1;
-  if (item.unit_type === 'parent' && cf > 1) {
-    return Math.round(item.quantity_base / cf);
-  }
-  return item.quantity_base;
-}
-
-/** The unit label for the item's unit_type. */
-function displayUnit(item: TransactionItem, t: (key: string) => string): string {
-  return item.unit_type === 'child'
-    ? (item.child_unit || t('Small Unit'))
-    : (item.parent_unit || t('Base Unit'));
-}
-
-// ---------------------------------------------------------------------------
-// Receipt HTML for print
-// ---------------------------------------------------------------------------
-
-function buildPrintHtml(
-  transaction: Transaction,
-  businessName: string,
-  t: (key: string) => string,
-  isRtl: boolean
-): string {
-  const items = transaction.items ?? [];
-  const startAlign = isRtl ? 'right' : 'left';
-  const endAlign = isRtl ? 'left' : 'right';
-  const dir = isRtl ? 'rtl' : 'ltr';
-
-  const itemRows = items
-    .map(
-      (item: TransactionItem) => `
-      <tr>
-        <td style="text-align:${startAlign};padding:2px 4px;">${item.product_name ?? `#${item.product_id}`}</td>
-        <td style="text-align:center;padding:2px 4px;">${displayQty(item)} ${displayUnit(item, t)}</td>
-        <td style="text-align:${endAlign};padding:2px 4px;">${item.unit_price.toLocaleString()}</td>
-        <td style="text-align:center;padding:2px 4px;">${item.discount_percent > 0 ? `${item.discount_percent}%` : '-'}</td>
-        <td style="text-align:${endAlign};padding:2px 4px;">${item.line_total.toLocaleString()}</td>
-      </tr>`
-    )
-    .join('');
-
-  const bankLine =
-    transaction.payment_method !== 'cash' && transaction.bank_name
-      ? `<p>${t('Bank')}: ${transaction.bank_name}</p>`
-      : '';
-
-  const customerLine =
-    transaction.customer_name
-      ? `<p>${t('Customer')}: ${transaction.customer_name}${transaction.customer_phone ? ` (${transaction.customer_phone})` : ''}</p>`
-      : '';
-
-  const notesLine =
-    transaction.notes
-      ? `<p>${t('Notes')}: ${transaction.notes}</p>`
-      : '';
-
-  return `<!DOCTYPE html>
-<html dir="${dir}" lang="${isRtl ? 'ar' : 'en'}">
-<head>
-  <meta charset="utf-8">
-  <title>${t('Receipt')} - ${transaction.transaction_number}</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: ${isRtl ? "'Noto Kufi Arabic', 'Segoe UI', 'Arial', sans-serif" : "'Courier New', Courier, monospace"};
-      font-size: ${isRtl ? '13px' : '12px'};
-      ${isRtl ? 'line-height: 1.7;' : ''}
-      width: 80mm;
-      padding: 4mm;
-      color: #000;
-      direction: ${dir};
-    }
-    h1 { font-size: 16px; text-align: center; margin-bottom: 4px; }
-    .center { text-align: center; }
-    .divider { border-top: 1px dashed #000; margin: 6px 0; }
-    table { width: 100%; border-collapse: collapse; }
-    th { text-align: ${startAlign}; font-size: 11px; border-bottom: 1px solid #000; padding: 2px 4px; }
-    td { font-size: 11px; font-weight: 600; }
-    .totals td { padding: 2px 4px; }
-    .total-row { font-weight: 800; font-size: 14px; }
-    .footer { text-align: center; margin-top: 10px; font-size: 13px; }
-    p { margin: 2px 0; }
-    @media print {
-      body { width: auto; padding: 0; }
-    }
-  </style>
-</head>
-<body>
-  <h1>${businessName}</h1>
-  <div class="divider"></div>
-  <p class="center">${formatDateTime(transaction.created_at)}</p>
-  <p class="center">${t('Receipt')} #${transaction.transaction_number}</p>
-  ${customerLine}
-  <div class="divider"></div>
-  <table>
-    <thead>
-      <tr>
-        <th style="text-align:${startAlign};">${t('Item')}</th>
-        <th style="text-align:center;">${t('Qty')}</th>
-        <th style="text-align:${endAlign};">${t('Price')}</th>
-        <th style="text-align:center;">${t('Disc')}</th>
-        <th style="text-align:${endAlign};">${t('Net')}</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${itemRows}
-    </tbody>
-  </table>
-  <div class="divider"></div>
-  <table class="totals">
-    <tr>
-      <td>${t('Subtotal')}</td>
-      <td style="text-align:${endAlign};">${transaction.subtotal.toLocaleString()} SDG</td>
-    </tr>
-    ${transaction.discount_amount > 0 ? `
-    <tr>
-      <td>${t('Discount')}</td>
-      <td style="text-align:${endAlign};">-${transaction.discount_amount.toLocaleString()} SDG</td>
-    </tr>` : ''}
-    <tr class="total-row">
-      <td>${t('Total')}</td>
-      <td style="text-align:${endAlign};">${transaction.total_amount.toLocaleString()} SDG</td>
-    </tr>
-  </table>
-  <div class="divider"></div>
-  <p>${t('Payment')}: ${t(formatPaymentMethod(transaction.payment_method))}</p>
-  ${bankLine}
-  ${notesLine}
-  <div class="divider"></div>
-  <p class="footer">${t('Thank you!')}</p>
-</body>
-</html>`;
-}
-
-// ---------------------------------------------------------------------------
 // ReceiptModal
 // ---------------------------------------------------------------------------
 
 export function ReceiptModal({ open, onOpenChange, transaction }: ReceiptModalProps) {
   const { t } = useTranslation();
-  const getSetting = useSettingsStore((s) => s.getSetting);
+  const settings = useSettingsStore((s) => s.settings);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const isRtl = document.documentElement.dir === 'rtl';
 
-  const businessName = getSetting('business_name', 'PharmaSys');
-  const items = transaction?.items ?? [];
+  const shop = useMemo(() => receiptShop(settings), [settings]);
+  const items = receiptLines(transaction?.items ?? []);
 
   // ---- Print handler ----
   const handlePrint = useCallback(() => {
     if (!transaction) return;
 
-    const isRtl = document.documentElement.dir === 'rtl';
-    const html = buildPrintHtml(transaction, businessName, t, isRtl);
+    const receipt = receiptHtml(transaction, shop, t, isRtl);
 
     // Create a hidden iframe for printing
     let iframe = iframeRef.current;
@@ -224,7 +65,7 @@ export function ReceiptModal({ open, onOpenChange, transaction }: ReceiptModalPr
     const iframeDoc = iframe.contentWindow?.document;
     if (iframeDoc) {
       iframeDoc.open();
-      iframeDoc.write(html);
+      iframeDoc.write(receipt.source);
       iframeDoc.close();
 
       // Wait for content to render before printing
@@ -239,7 +80,7 @@ export function ReceiptModal({ open, onOpenChange, transaction }: ReceiptModalPr
         }
       }, 250);
     }
-  }, [transaction, businessName, t, onOpenChange]);
+  }, [transaction, shop, t, isRtl, onOpenChange]);
 
   if (!transaction) return null;
 
@@ -257,12 +98,16 @@ export function ReceiptModal({ open, onOpenChange, transaction }: ReceiptModalPr
         </DialogHeader>
 
         <ScrollArea className="max-h-[70vh]">
-          <div className="space-y-4 px-1 font-mono text-sm">
+          {/* The monospaced font is left-to-right only (globals.css). */}
+          <div className={cn('space-y-4 px-1 text-sm', !isRtl && 'font-mono')}>
             {/* ---- Header ---- */}
             <div className="text-center">
-              <p className="text-base font-bold">{businessName}</p>
-              <p className="text-xs text-muted-foreground">
-                {formatDateTime(transaction.created_at)}
+              <p className="text-base font-bold">{shop.name}</p>
+              {[shop.address, shop.phone, shop.header].filter(Boolean).map((text, i) => (
+                <p key={i} className="whitespace-pre-line text-xs [unicode-bidi:plaintext]">{text}</p>
+              ))}
+              <p className="mt-1 text-xs text-muted-foreground">
+                {soldAt(transaction)}
               </p>
             </div>
 
@@ -307,10 +152,7 @@ export function ReceiptModal({ open, onOpenChange, transaction }: ReceiptModalPr
                       {item.product_name ?? `#${item.product_id}`}
                     </td>
                     <td className="py-1 text-center tabular-nums">
-                      {displayQty(item)}
-                      <span className="text-muted-foreground">
-                        {' '}{displayUnit(item, t)}
-                      </span>
+                      {soldQuantity(item)}
                     </td>
                     <td className="py-1 text-end tabular-nums">
                       {item.unit_price.toLocaleString()}
@@ -354,7 +196,7 @@ export function ReceiptModal({ open, onOpenChange, transaction }: ReceiptModalPr
             <div className="space-y-1 text-xs">
               <div className="flex justify-between">
                 <span className="text-muted-foreground">{t('Payment')}</span>
-                <span>{t(formatPaymentMethod(transaction.payment_method))}</span>
+                <span>{t(paymentMethodLabel(transaction.payment_method))}</span>
               </div>
               {transaction.bank_name && (
                 <div className="flex justify-between">
@@ -391,7 +233,7 @@ export function ReceiptModal({ open, onOpenChange, transaction }: ReceiptModalPr
 
             {/* ---- Footer ---- */}
             <Separator />
-            <p className="text-center text-sm font-semibold">{t('Thank you!')}</p>
+            <p className="whitespace-pre-line text-center text-sm font-semibold [unicode-bidi:plaintext]">{shop.footer || t('Thank you!')}</p>
           </div>
         </ScrollArea>
 

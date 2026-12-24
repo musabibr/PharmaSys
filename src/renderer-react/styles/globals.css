@@ -663,7 +663,8 @@ html[dir="rtl"] [dir="ltr"]:not(input):not(textarea):not(pre):not(code) {
   }
 }
 
-/* ── Directional icon transforms (chevrons, arrows, diagonal arrows) ────── */
+/* ── Directional icons (chevrons, arrows, diagonal arrows) are mirrored here.
+      Components use the left-to-right one and don't swap it themselves. ────── */
 [dir="rtl"] .lucide-chevron-right,
 [dir="rtl"] .lucide-chevron-left,
 [dir="rtl"] .lucide-arrow-right,
@@ -764,6 +765,14 @@ html[dir="rtl"] [dir="ltr"]:not(input):not(textarea):not(pre):not(code) {
 /*  These rules auto-apply tighter spacing to ALL components when             */
 /*  data-density="compact" is set on <html>. No per-component JSX changes.   */
 /* ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── Side menu — 200px wide, 60px when closed ──────────────────────────── */
+[data-density="compact"] .sb-brand        { padding-inline: 12px 8px; }
+[data-density="compact"] .sb-brand-name   { font-size: 15px; }
+[data-density="compact"] .sb-section-head { padding-inline: 10px; }
+[data-density="compact"] .sb-nav-open     { gap: 10px; padding: 5px 10px; }
+[data-density="compact"] .sb-nav-open .sb-nav-label { font-size: 13px; }
+[data-density="compact"] .sb-nav-closed   { padding-block: 3px; }
 
 /* ── Table density ─────────────────────────────────────────────────────── */
 [data-density="compact"] th {
@@ -931,8 +940,9 @@ table.sticky-col td:first-child::after {
 }
 
 /* ── Dialog max-height safety in compact ──────────────────────────────── */
-/* !important needed to override Tailwind's max-h-[90vh]/max-h-[85vh]     */
-[data-density="compact"] [role="dialog"] {
+/* !important needed to override Tailwind's max-h-[90vh]/max-h-[85vh].    */
+/* Popovers (data-side) have the same role, but set their own height.     */
+[data-density="compact"] [role="dialog"]:not([data-side]) {
   max-height: calc(100vh - var(--density-header-h) - 1.5rem) !important;
 }
 

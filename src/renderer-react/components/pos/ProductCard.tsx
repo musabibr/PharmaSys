@@ -9,7 +9,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { formatQuantity, formatCurrency } from '@/lib/utils';
+import { formatQuantity, formatCurrency, unitLabel } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 
 // ---------------------------------------------------------------------------
@@ -128,7 +128,7 @@ function ProductCardImpl({ product, onSelect }: ProductCardProps) {
           )}
           {childPrice && (
             <span className="text-[10px] tabular-nums text-muted-foreground">
-              {product.child_unit}: {formatCurrency(childPrice)}
+              {unitLabel(product.child_unit)}: {formatCurrency(childPrice)}
             </span>
           )}
         </div>

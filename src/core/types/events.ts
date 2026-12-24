@@ -10,17 +10,18 @@ export type MutationAction =
   | 'CREATE_CATEGORY'  | 'UPDATE_CATEGORY'
   | 'CREATE_EXPENSE'   | 'UPDATE_EXPENSE'   | 'DELETE_EXPENSE'   | 'CREATE_EXPENSE_CATEGORY'
   | 'CREATE_CASH_DROP' | 'CREATE_CASH_EXCHANGE'
-  | 'CLOSE_SHIFT'     | 'FORCE_CLOSE_SHIFT' | 'UPDATE_OPENING_AMOUNT'
+  | 'OPEN_SHIFT'      | 'CLOSE_SHIFT'      | 'FORCE_CLOSE_SHIFT' | 'AUTO_CLOSE_SHIFT' | 'UPDATE_OPENING_AMOUNT'
   | 'CREATE_SALE'     | 'CREATE_RETURN'    | 'VOID_TRANSACTION' | 'VOID_STOCK_SKIP'
   | 'HOLD_SALE'        | 'DELETE_HELD_SALE'
   | 'UPDATE_SETTING'
-  | 'MANUAL_BACKUP'    | 'RESTORE_BACKUP'
+  | 'MANUAL_BACKUP'    | 'AUTO_BACKUP' | 'RESTORE_BACKUP'
   | 'CREATE_SUPPLIER'  | 'UPDATE_SUPPLIER' | 'DELETE_SUPPLIER'
   | 'CREATE_PURCHASE'  | 'UPDATE_PURCHASE' | 'DELETE_PURCHASE' | 'ADD_PURCHASE_ITEMS' | 'MARK_PAYMENT_PAID' | 'DELETE_PAYMENT' | 'DELETE_PURCHASE_ITEM'
   | 'UPDATE_PAYMENT_SCHEDULE' | 'REPLACE_PAYMENT_SCHEDULE'
   | 'COMPLETE_PENDING_ITEM' | 'DELETE_PENDING_ITEM' | 'UPDATE_PENDING_ITEM' | 'MERGE_PURCHASES'
   | 'CREATE_RECURRING_EXPENSE' | 'UPDATE_RECURRING_EXPENSE' | 'DELETE_RECURRING_EXPENSE' | 'TOGGLE_RECURRING_EXPENSE'
   | 'REVERSE_ADJUSTMENT' | 'CREATE_CYCLE_COUNT' | 'START_CYCLE_COUNT' | 'RECORD_CYCLE_COUNT_ITEM' | 'COMPLETE_CYCLE_COUNT'
+  | 'ADD_CYCLE_COUNT_PRODUCTS' | 'CONFIRM_CYCLE_COUNT_ITEM' | 'CLEAR_CYCLE_COUNT_ITEM' | 'CANCEL_CYCLE_COUNT' | 'REOPEN_CYCLE_COUNT'
   | 'CREATE_PURCHASE_ORDER' | 'UPDATE_PURCHASE_ORDER' | 'SEND_PURCHASE_ORDER' | 'CLOSE_PURCHASE_ORDER' | 'CANCEL_PURCHASE_ORDER';
 
 export interface EntityMutatedEvent {
@@ -30,7 +31,6 @@ export interface EntityMutatedEvent {
   userId: number | null;
   oldValues?: Record<string, unknown> | null;
   newValues?: Record<string, unknown> | null;
-  metadata?: Record<string, unknown>;
 }
 
 export interface TransactionCreatedEvent {
@@ -62,15 +62,17 @@ export interface ShiftEvent {
 }
 
 export interface AuthEvent {
+  /** Who did it. */
   userId: number | null;
+  /** The account it was done to. */
   username: string;
+  /** Its id, when that isn't `userId`: an administrator resetting someone's password. */
+  targetUserId?: number;
   action:
-    | 'login' | 'logout' | 'login_failed' | 'account_locked'
+    | 'login' | 'logout' | 'account_locked'
     | 'password_changed' | 'password_reset'
     | 'account_unlocked' | 'security_question_set'
     | 'emergency_reset';
-  extra?: Record<string, unknown>;
-  metadata?: Record<string, unknown>;
 }
 
 /** Map of event names to their payload types */

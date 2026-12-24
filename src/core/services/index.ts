@@ -4,6 +4,7 @@
  */
 
 import type { Repositories } from '../repositories/sql/index';
+import { MigrationRepository } from '../repositories/sql/migration.repository';
 import type { EventBus }     from '../events/event-bus';
 import { AuditListener }     from '../events/audit.listener';
 
@@ -53,7 +54,7 @@ export class ServiceContainer {
   constructor(
     private readonly repos: Repositories,
     private readonly bus:   EventBus,
-    private readonly dataPath?: string
+    private readonly dataPath: string
   ) {
     // Wire the audit listener — it subscribes to EventBus and writes audit logs.
     // repos.base is passed so audit writes emitted mid-transaction are
@@ -67,6 +68,7 @@ export class ServiceContainer {
       this.repos.auth,
       this.repos.user,
       this.bus,
+      this.repos.settings,
       this.dataPath
     ));
   }
@@ -81,7 +83,6 @@ export class ServiceContainer {
   get category(): CategoryService {
     return (this._category ??= new CategoryService(
       this.repos.category,
-      this.repos.audit,
       this.bus
     ));
   }
@@ -92,7 +93,7 @@ export class ServiceContainer {
       this.repos.category,
       this.repos.batch,
       this.bus,
-      this.repos.settings
+      this.batch
     ));
   }
 
@@ -100,7 +101,8 @@ export class ServiceContainer {
     return (this._batch ??= new BatchService(
       this.repos.batch,
       this.repos.product,
-      this.bus
+      this.bus,
+      this.repos.settings
     ));
   }
 
@@ -182,8 +184,8 @@ export class ServiceContainer {
   get backup(): BackupService {
     return (this._backup ??= new BackupService(
       this.repos.backup,
-      this.repos.audit,
-      this.bus
+      this.bus,
+      () => new MigrationRepository(this.repos.base, this.dataPath).initialise(false)
     ));
   }
 
@@ -202,23 +204,11 @@ export class ServiceContainer {
       this.repos.supplier,
       this.repos.base,
       this.bus,
-      this.repos.product,
-      this.repos.category,
+      this.product,
+      this.batch,
       {
         attach: (purchaseId, poId, supplierId) => this.purchaseOrder.attachInvoice(purchaseId, poId, supplierId),
         relink: async (purchaseId, poId) => { await this.repos.purchaseOrder.linkPurchase(purchaseId, poId); },
-      },
-      {
-        // The same update the product form makes: child prices follow the new
-        // pack size, and stock keeps its unit or pack count as chosen.
-        apply: async (productId, units, userId) => {
-          await this.product.update(productId, {
-            parent_unit: units.parent_unit,
-            child_unit: units.child_unit,
-            conversion_factor: units.conversion_factor,
-            rescaleStock: units.rescale_stock,
-          }, userId);
-        },
       },
     ));
   }
@@ -236,7 +226,7 @@ export class ServiceContainer {
   get cycleCount(): CycleCountService {
     return (this._cycleCount ??= new CycleCountService(
       this.repos.cycleCount,
-      this.repos.batch,
+      this.batch,
       this.bus
     ));
   }

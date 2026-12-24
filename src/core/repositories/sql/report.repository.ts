@@ -1,4 +1,6 @@
 import type { BaseRepository } from './base.repository';
+import { addDaysISO, todayLocalISO } from '../../common/dates';
+import { containsText, sinceDay, untilDay } from './search';
 import type { IReportRepository } from '../../types/repositories';
 import type {
   CashFlowReport, ProfitLossReport, ReorderRecommendation,
@@ -6,6 +8,7 @@ import type {
   DashboardStats, PurchaseReport, PurchaseReportFilters,
 } from '../../types/models';
 import { TODAY_SQL } from '../../common/expiry';
+import { numberSetting } from '../../common/number-settings';
 
 /**
  * Consistent cost-per-child SQL fragment.
@@ -39,6 +42,96 @@ const SELL_PER_CHILD_SQL = `COALESCE(
  */
 const SELLABLE_BATCH_SQL = `b.status = 'active' AND b.expiry_date >= ${TODAY_SQL}`;
 
+/**
+ * Units an invoice line brought in: its quantity times the pack size at that
+ * time (not today's). Rounded like the batch it created, because a quantity in
+ * boxes and strips is stored as a fraction of a box.
+ */
+const RECEIVED_BASE = 'ROUND(pi.quantity_received * COALESCE(NULLIF(pi.conversion_factor_snapshot, 0), 1))';
+
+/**
+ * What a line adds to net sales and to the cost of goods; a return takes both
+ * back. Every report builds profit from these two, so they all show the same one.
+ */
+const SIGN_SQL = `(CASE t.transaction_type WHEN 'return' THEN -1 ELSE 1 END)`;
+const LINE_NET_SQL = `(${SIGN_SQL} * (ti.line_total - COALESCE(ti.checkout_discount_allocation, 0)))`;
+/**
+ * The cost booked with the line: line_total − gross_profit for a sale, line_total
+ * + gross_profit for a return (stored as cost − refund). Until December 2026 the
+ * decimals of a small unit's cost were cut off before multiplying (30 strips at
+ * 333.333 booked as 9,990), so there the unit cost itself is used.
+ */
+const BOOKED_COST_SQL = `(ti.line_total - ${SIGN_SQL} * ti.gross_profit)`;
+const LINE_COST_SQL = `(${SIGN_SQL} * CASE
+  WHEN ti.unit_type = 'child' AND ABS(ti.cost_price * ti.quantity_base - ${BOOKED_COST_SQL}) >= 2
+  THEN ROUND(ti.cost_price * ti.quantity_base)
+  ELSE ${BOOKED_COST_SQL} END)`;
+
+/** Expenses that count: not deleted ones, nor payments to suppliers, which are already in the cost of goods. */
+const COUNTED_EXPENSE_SQL = `e.is_revoked = 0
+  AND e.id NOT IN (SELECT expense_id FROM purchase_payments WHERE expense_id IS NOT NULL)`;
+
+/** Made between two days, both included. Takes the two days as parameters. */
+const madeBetween = (column: string): string => `${sinceDay(column)} AND ${untilDay(column)}`;
+
+/**
+ * Everything that ever moved the stock of each product, in small units, and
+ * whether the shelf agrees: `WITH ${LEDGER_SQL} SELECT … FROM ledger`.
+ * adjusted_removed_base is what adjustments took away.
+ *
+ * Nearly all lines are sales, so instead of looking up the transaction of each
+ * one, all lines are added up straight from an index and the few that are
+ * returned or voided are taken off again.
+ */
+const LEDGER_SQL = `
+  received AS (
+    SELECT pi.product_id, SUM(${RECEIVED_BASE}) AS base FROM purchase_items pi GROUP BY pi.product_id
+  ),
+  lines AS (
+    SELECT product_id, SUM(quantity_base) AS base FROM transaction_items GROUP BY product_id
+  ),
+  not_sold AS (
+    SELECT ti.product_id, SUM(ti.quantity_base) AS base,
+           SUM(CASE WHEN t.transaction_type = 'return' AND t.is_voided = 0 THEN ti.quantity_base ELSE 0 END) AS returned
+    FROM transactions t CROSS JOIN transaction_items ti ON ti.transaction_id = t.id
+    WHERE t.transaction_type <> 'sale' OR t.is_voided IS NOT 0
+    GROUP BY ti.product_id
+  ),
+  adjusted AS (
+    SELECT product_id, SUM(quantity_base) AS base FROM inventory_adjustments GROUP BY product_id
+  ),
+  on_hand AS (
+    SELECT product_id, SUM(quantity_base) AS base FROM batches GROUP BY product_id
+  ),
+  moved AS (
+    SELECT p.id AS product_id, p.name, p.is_active, p.parent_unit, p.child_unit,
+           COALESCE(NULLIF(p.conversion_factor, 0), 1) AS conversion_factor,
+           COALESCE(received.base, 0) AS purchased_base,
+           COALESCE(lines.base, 0) - COALESCE(not_sold.base, 0) AS sold_base,
+           COALESCE(not_sold.returned, 0) AS returned_base,
+           COALESCE(adjusted.base, 0) AS adjusted_removed_base,
+           COALESCE(on_hand.base, 0) AS on_hand_base
+    FROM products p
+    LEFT JOIN received ON received.product_id = p.id
+    LEFT JOIN lines    ON lines.product_id = p.id
+    LEFT JOIN not_sold ON not_sold.product_id = p.id
+    LEFT JOIN adjusted ON adjusted.product_id = p.id
+    LEFT JOIN on_hand  ON on_hand.product_id = p.id
+  ),
+  ledger AS (
+    SELECT *,
+      purchased_base + returned_base - sold_base - adjusted_removed_base AS expected_base,
+      on_hand_base - (purchased_base + returned_base - sold_base - adjusted_removed_base) AS variance_base
+    FROM moved
+  )`;
+
+interface LedgerRow {
+  product_id: number; name: string; parent_unit: string; child_unit: string;
+  conversion_factor: number; purchased_base: number; sold_base: number;
+  returned_base: number; adjusted_removed_base: number; on_hand_base: number;
+  expected_base: number; variance_base: number;
+}
+
 export class ReportRepository implements IReportRepository {
   constructor(
     private readonly base: BaseRepository,
@@ -46,98 +139,33 @@ export class ReportRepository implements IReportRepository {
   ) {}
 
   /**
-   * Per-product stock reconciliation ledger (base units), paginated and
-   * filtered server-side. Purchased is summed from purchase invoices
-   * (quantity_received × current CF); sold/returned from non-voided
-   * transactions; adjusted_removed is the net removed via inventory
-   * adjustments (convention: quantity_base > 0 = removed); on_hand from
-   * batches. Correlated subqueries prevent join fan-out.
-   *
-   * Expected/Variance are computed in SQL (not the service) specifically so
-   * `onlyVariance` can filter on them and LIMIT/OFFSET only run the
-   * per-product subquery set for one page of products instead of the whole
-   * catalogue — the previous unpaginated version ran ~5 correlated
-   * subqueries per product for every product on every load.
+   * The Stock Ledger, one page of it. `varianceCount` is about the whole
+   * catalogue, whatever is searched for.
    */
   async getProductStockLedger(opts: {
     page: number; limit: number; search?: string; onlyVariance?: boolean;
-  }): Promise<{
-    data: Array<{
-      product_id: number; name: string; parent_unit: string; child_unit: string;
-      conversion_factor: number; purchased_base: number; sold_base: number;
-      returned_base: number; adjusted_removed_base: number; on_hand_base: number;
-      expected_base: number; variance_base: number;
-    }>;
-    total: number;
-    varianceCount: number;
-  }> {
+  }): Promise<{ data: LedgerRow[]; total: number; varianceCount: number }> {
     const page = Math.max(1, opts.page);
     const limit = Math.min(200, Math.max(1, opts.limit));
-    const offset = (page - 1) * limit;
 
-    const searchWhere = opts.search?.trim() ? 'AND name LIKE ?' : '';
-    const searchParam = opts.search?.trim() ? [`%${opts.search.trim()}%`] : [];
-    const varianceWhere = opts.onlyVariance ? 'AND variance_base != 0' : '';
-
-    const ledgerCte = `
-      WITH raw AS (
-        SELECT
-          p.id AS product_id, p.name, p.parent_unit, p.child_unit,
-          COALESCE(NULLIF(p.conversion_factor, 0), 1) AS conversion_factor,
-          COALESCE((SELECT SUM(pi.quantity_received) FROM purchase_items pi
-                    WHERE pi.product_id = p.id), 0)
-            * COALESCE(NULLIF(p.conversion_factor, 0), 1) AS purchased_base,
-          COALESCE((SELECT SUM(ti.quantity_base) FROM transaction_items ti
-                    JOIN transactions t ON ti.transaction_id = t.id
-                    WHERE ti.product_id = p.id AND t.transaction_type = 'sale'
-                      AND t.is_voided = 0), 0) AS sold_base,
-          COALESCE((SELECT SUM(ti.quantity_base) FROM transaction_items ti
-                    JOIN transactions t ON ti.transaction_id = t.id
-                    WHERE ti.product_id = p.id AND t.transaction_type = 'return'
-                      AND t.is_voided = 0), 0) AS returned_base,
-          COALESCE((SELECT SUM(ia.quantity_base) FROM inventory_adjustments ia
-                    WHERE ia.product_id = p.id), 0) AS adjusted_removed_base,
-          COALESCE((SELECT SUM(bt.quantity_base) FROM batches bt
-                    WHERE bt.product_id = p.id), 0) AS on_hand_base
-        FROM products p
-        WHERE p.is_active = 1
-      ),
-      ledger AS (
-        SELECT *,
-          (purchased_base + returned_base - sold_base - adjusted_removed_base) AS expected_base,
-          (on_hand_base - (purchased_base + returned_base - sold_base - adjusted_removed_base)) AS variance_base
-        FROM raw
-      )`;
-
-    // Combined into a single pass over the ledger CTE — total (matching the
-    // current search/variance filter) and varianceCount (always catalog-wide,
-    // independent of the search box) used to each run their own SELECT over
-    // the same correlated-subquery CTE, doubling the cost for no reason.
-    const searchCond = opts.search?.trim() ? 'name LIKE ?' : '1=1';
-    const varianceCond = opts.onlyVariance ? 'variance_base != 0' : '1=1';
-    const countsRow = await this.base.getOne<{ total: number; variance_total: number }>(
-      `${ledgerCte}
-       SELECT
-         SUM(CASE WHEN ${searchCond} AND ${varianceCond} THEN 1 ELSE 0 END) as total,
-         SUM(CASE WHEN variance_base != 0 THEN 1 ELSE 0 END) as variance_total
-       FROM ledger`,
-      [...searchParam]
+    const match = opts.search?.trim() ? containsText(['name'], opts.search) : { sql: '1', params: [] };
+    const rows = await this.base.getAll<LedgerRow & { matches: number }>(
+      `WITH ${LEDGER_SQL}
+       SELECT product_id, name, parent_unit, child_unit, conversion_factor,
+              purchased_base, sold_base, returned_base, adjusted_removed_base, on_hand_base,
+              expected_base, variance_base, ${match.sql} AS matches
+       FROM ledger WHERE is_active = 1
+       ORDER BY name, product_id`,
+      match.params
     );
+    const differing = rows.filter((row) => row.variance_base !== 0);
+    const listed = (opts.onlyVariance ? differing : rows).filter((row) => row.matches);
 
-    const data = await this.base.getAll<{
-      product_id: number; name: string; parent_unit: string; child_unit: string;
-      conversion_factor: number; purchased_base: number; sold_base: number;
-      returned_base: number; adjusted_removed_base: number; on_hand_base: number;
-      expected_base: number; variance_base: number;
-    }>(
-      `${ledgerCte}
-       SELECT * FROM ledger WHERE 1=1 ${searchWhere} ${varianceWhere}
-       ORDER BY name
-       LIMIT ? OFFSET ?`,
-      [...searchParam, limit, offset]
-    );
-
-    return { data, total: countsRow?.total ?? 0, varianceCount: countsRow?.variance_total ?? 0 };
+    return {
+      data: listed.slice((page - 1) * limit, page * limit).map(({ matches, ...row }) => row),
+      total: listed.length,
+      varianceCount: differing.length,
+    };
   }
 
   /**
@@ -205,11 +233,10 @@ export class ReportRepository implements IReportRepository {
 
   async getCashFlow(startDate: string, endDate: string): Promise<CashFlowReport> {
     // CTE 1: Transaction totals (from transactions table only — no JOIN inflation)
-    // CTE 2: COGS totals — fix unit mismatch: cost_price is per-display-unit,
-    //   so for parent sales divide quantity_base by CF to get display qty.
+    // CTE 2: cost of goods, from the lines
     const txn = await this.base.getOne<{
       sale_total: number; return_total: number; cash_sales: number;
-      cash_returns: number; bank_sales: number; sale_cogs: number; return_cogs: number;
+      cash_returns: number; bank_sales: number; cogs: number;
     }>(
       `WITH txn_totals AS (
         SELECT
@@ -222,40 +249,29 @@ export class ReportRepository implements IReportRepository {
                         ELSE 0 END), 0) as bank_sales
         FROM transactions
         WHERE is_voided = 0
-          AND DATE(created_at) BETWEEN ? AND ?
+          AND ${madeBetween('created_at')}
       ),
       cogs_totals AS (
-        SELECT
-          COALESCE(SUM(CASE WHEN t.transaction_type='sale' THEN
-            CASE WHEN ti.unit_type='parent'
-              THEN ti.cost_price * ti.quantity_base / ti.conversion_factor_snapshot
-              ELSE ti.cost_price * ti.quantity_base END
-          ELSE 0 END), 0) as sale_cogs,
-          COALESCE(SUM(CASE WHEN t.transaction_type='return' THEN
-            CASE WHEN ti.unit_type='parent'
-              THEN ti.cost_price * ti.quantity_base / ti.conversion_factor_snapshot
-              ELSE ti.cost_price * ti.quantity_base END
-          ELSE 0 END), 0) as return_cogs
+        SELECT COALESCE(SUM(${LINE_COST_SQL}), 0) as cogs
         FROM transaction_items ti
         JOIN transactions t ON ti.transaction_id = t.id
         WHERE t.is_voided = 0
-          AND DATE(t.created_at) BETWEEN ? AND ?
+          AND ${madeBetween('t.created_at')}
       )
       SELECT * FROM txn_totals, cogs_totals`,
       [startDate, endDate, startDate, endDate]
     );
 
-    // Expense totals (excluding purchase-linked expenses)
     const exp = await this.base.getOne<{
       total_expenses: number; cash_expenses: number; bank_expenses: number;
     }>(
       `SELECT
-        COALESCE(SUM(amount), 0) as total_expenses,
-        COALESCE(SUM(CASE WHEN payment_method = 'cash' OR payment_method IS NULL THEN amount ELSE 0 END), 0) as cash_expenses,
-        COALESCE(SUM(CASE WHEN payment_method = 'bank_transfer' THEN amount ELSE 0 END), 0) as bank_expenses
-       FROM expenses
-       WHERE expense_date BETWEEN ? AND ?
-         AND id NOT IN (SELECT expense_id FROM purchase_payments WHERE expense_id IS NOT NULL)`,
+        COALESCE(SUM(e.amount), 0) as total_expenses,
+        COALESCE(SUM(CASE WHEN e.payment_method = 'cash' OR e.payment_method IS NULL THEN e.amount ELSE 0 END), 0) as cash_expenses,
+        COALESCE(SUM(CASE WHEN e.payment_method = 'bank_transfer' THEN e.amount ELSE 0 END), 0) as bank_expenses
+       FROM expenses e
+       WHERE e.expense_date BETWEEN ? AND ?
+         AND ${COUNTED_EXPENSE_SQL}`,
       [startDate, endDate]
     );
 
@@ -263,15 +279,15 @@ export class ReportRepository implements IReportRepository {
     const salesByPayment = await this.base.getAll<{ payment_method: string; total: number; count: number }>(
       `SELECT payment_method, COALESCE(SUM(total_amount), 0) as total, COUNT(*) as count
        FROM transactions
-       WHERE DATE(created_at) BETWEEN ? AND ? AND is_voided = 0 AND transaction_type = 'sale'
-       GROUP BY payment_method ORDER BY total DESC`,
+       WHERE ${madeBetween('created_at')} AND is_voided = 0 AND transaction_type = 'sale'
+       GROUP BY payment_method ORDER BY total DESC, payment_method`,
       [startDate, endDate]
     );
 
     const totalSales      = Math.round(txn?.sale_total   ?? 0);
     const totalReturns    = Math.round(txn?.return_total  ?? 0);
     const netSales        = Math.round(totalSales - totalReturns);
-    const totalCogs       = Math.round((txn?.sale_cogs ?? 0) - (txn?.return_cogs ?? 0));
+    const totalCogs       = Math.round(txn?.cogs ?? 0);
     const grossProfit     = Math.round(netSales - totalCogs);
     const totalExp        = Math.round(exp?.total_expenses ?? 0);
     const netProfit       = Math.round(grossProfit - totalExp);
@@ -297,64 +313,54 @@ export class ReportRepository implements IReportRepository {
   }
 
   async getProfitLoss(startDate: string, endDate: string): Promise<ProfitLossReport> {
-    // Use two sub-selects to avoid JOIN inflation:
-    // - sales/returns come from transactions (1 row per txn)
-    // - profit comes from transaction_items (1 row per item, SUM is correct)
+    // Sales and returns come from the transactions (one row each), the cost of
+    // goods from their lines; joining the two directly would count totals twice.
     const dailyData = await this.base.getAll<{
       date: string; sales: number; returns: number; profit: number;
     }>(
-      `SELECT
-         d.date,
-         COALESCE(txn.sales, 0) as sales,
-         COALESCE(txn.returns, 0) as returns,
-         COALESCE(items.profit, 0) as profit
+      `SELECT txn.date, txn.sales, txn.returns,
+              txn.sales - txn.returns - COALESCE(cost.cogs, 0) as profit
        FROM (
-         SELECT DISTINCT DATE(created_at) as date
-         FROM transactions
-         WHERE is_voided = 0 AND DATE(created_at) BETWEEN ? AND ?
-       ) d
-       LEFT JOIN (
          SELECT DATE(created_at) as date,
            SUM(CASE WHEN transaction_type='sale' THEN total_amount ELSE 0 END) as sales,
            SUM(CASE WHEN transaction_type='return' THEN total_amount ELSE 0 END) as returns
          FROM transactions
-         WHERE is_voided = 0 AND DATE(created_at) BETWEEN ? AND ?
+         WHERE is_voided = 0 AND ${madeBetween('created_at')}
          GROUP BY DATE(created_at)
-       ) txn ON d.date = txn.date
+       ) txn
        LEFT JOIN (
-         SELECT DATE(t.created_at) as date, SUM(ti.gross_profit) as profit
+         SELECT DATE(t.created_at) as date, SUM(${LINE_COST_SQL}) as cogs
          FROM transaction_items ti
          JOIN transactions t ON ti.transaction_id = t.id
-         WHERE t.is_voided = 0 AND DATE(t.created_at) BETWEEN ? AND ?
+         WHERE t.is_voided = 0 AND ${madeBetween('t.created_at')}
          GROUP BY DATE(t.created_at)
-       ) items ON d.date = items.date
-       ORDER BY d.date`,
-      [startDate, endDate, startDate, endDate, startDate, endDate]
+       ) cost ON cost.date = txn.date
+       ORDER BY txn.date`,
+      [startDate, endDate, startDate, endDate]
     );
 
     const expensesByCategory = await this.base.getAll<{ category: string; total: number }>(
       `SELECT ec.name as category, SUM(e.amount) as total
        FROM expenses e JOIN expense_categories ec ON e.category_id = ec.id
        WHERE e.expense_date BETWEEN ? AND ?
-         AND e.id NOT IN (SELECT expense_id FROM purchase_payments WHERE expense_id IS NOT NULL)
-       GROUP BY e.category_id ORDER BY total DESC`,
+         AND ${COUNTED_EXPENSE_SQL}
+       GROUP BY e.category_id ORDER BY total DESC, e.category_id`,
       [startDate, endDate]
     );
 
-    // E4: line_total/gross_profit are the PRE-checkout-discount figures.
-    // checkout_discount_allocation exists precisely to attribute the
-    // order-level discount back to each line and wasn't being subtracted —
-    // a product sold mostly in heavily-discounted baskets looked more
-    // profitable than it actually was.
+    // E4: the discount on the whole sale is taken off each line's share, and
+    // what was returned is taken off again — or a product that mostly sells in
+    // discounted baskets, or comes back, looks better than it is.
     const topProducts = await this.base.getAll<{ name: string; total_sold: number; revenue: number; profit: number }>(
-      `SELECT p.name, SUM(ti.quantity_base) as total_sold,
-              SUM(ti.line_total - COALESCE(ti.checkout_discount_allocation, 0)) as revenue,
-              SUM(ti.gross_profit - COALESCE(ti.checkout_discount_allocation, 0)) as profit
+      `SELECT p.name,
+              SUM(CASE t.transaction_type WHEN 'return' THEN -ti.quantity_base ELSE ti.quantity_base END) as total_sold,
+              SUM(${LINE_NET_SQL}) as revenue,
+              SUM(${LINE_NET_SQL} - ${LINE_COST_SQL}) as profit
        FROM transaction_items ti
        JOIN products p ON ti.product_id = p.id
        JOIN transactions t ON ti.transaction_id = t.id
-       WHERE DATE(t.created_at) BETWEEN ? AND ? AND t.is_voided = 0 AND t.transaction_type = 'sale'
-       GROUP BY ti.product_id ORDER BY revenue DESC LIMIT 20`,
+       WHERE ${madeBetween('t.created_at')} AND t.is_voided = 0
+       GROUP BY ti.product_id ORDER BY revenue DESC, ti.product_id LIMIT 20`,
       [startDate, endDate]
     );
 
@@ -378,7 +384,7 @@ export class ReportRepository implements IReportRepository {
         FROM transaction_items ti
         JOIN transactions t ON ti.transaction_id = t.id
         WHERE t.is_voided = 0 AND t.transaction_type = 'sale'
-          AND t.created_at >= datetime('now', '-30 days')
+          AND t.created_at >= datetime('now', 'localtime', '-30 days')
         GROUP BY ti.product_id
       )
       SELECT p.id, p.name, p.parent_unit, p.child_unit, p.conversion_factor,
@@ -402,44 +408,43 @@ export class ReportRepository implements IReportRepository {
              AND COALESCE(SUM(b.quantity_base), 0) / (COALESCE(v.sold_base_30d, 0) * 1.0 / ${daysStockedSql}) <= 14)
       ORDER BY CASE WHEN (COALESCE(v.sold_base_30d, 0) * 1.0 / ${daysStockedSql}) > 0
                     THEN COALESCE(SUM(b.quantity_base), 0) / (COALESCE(v.sold_base_30d, 0) * 1.0 / ${daysStockedSql})
-                    ELSE 9999 END ASC
+                    ELSE 9999 END ASC, p.name, p.id
     `);
   }
 
   async getDeadCapital(daysThreshold: number): Promise<DeadCapitalItem[]> {
     const days = Math.max(1, Math.min(365, daysThreshold));
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - days);
-    const cutoffStr = cutoff.toISOString().slice(0, 19).replace('T', ' ');
+    const cutoff = addDaysISO(todayLocalISO(), -days);
 
+    // First what did sell since then, by date, and the date of the last sale
+    // only for the rest: those have few sales to look through.
     return await this.base.getAll<DeadCapitalItem>(`
-      WITH last_sale AS (
-        SELECT ti.product_id, MAX(t.created_at) as last_sold
-        FROM transaction_items ti JOIN transactions t ON ti.transaction_id = t.id
-        WHERE t.is_voided = 0 AND t.transaction_type = 'sale'
-        GROUP BY ti.product_id
+      WITH slow AS (
+        SELECT p.*, (
+          SELECT MAX(t.created_at) FROM transaction_items ti CROSS JOIN transactions t ON t.id = ti.transaction_id
+          WHERE ti.product_id = p.id AND t.is_voided = 0 AND t.transaction_type = 'sale') AS last_sold
+        FROM products p
+        WHERE p.is_active = 1 AND p.id NOT IN (
+          SELECT ti.product_id FROM transactions t CROSS JOIN transaction_items ti ON ti.transaction_id = t.id
+          WHERE ${sinceDay('t.created_at')} AND t.is_voided = 0 AND t.transaction_type = 'sale')
       )
       SELECT p.id, p.name, p.parent_unit, p.child_unit, p.conversion_factor,
-             COALESCE(SUM(b.quantity_base), 0) as stock_quantity,
+             SUM(b.quantity_base) as stock_quantity,
              COALESCE(SUM(b.quantity_base * ${COST_PER_CHILD_SQL}), 0) as stock_value,
-             ls.last_sold,
-             CAST(JULIANDAY('now', 'localtime') - JULIANDAY(COALESCE(ls.last_sold, '2000-01-01')) AS INTEGER) as days_since_sale,
+             p.last_sold,
+             CAST(JULIANDAY('now', 'localtime') - JULIANDAY(COALESCE(p.last_sold, '2000-01-01')) AS INTEGER) as days_since_sale,
              MIN(b.created_at) as oldest_batch_date,
              CAST(JULIANDAY('now', 'localtime') - JULIANDAY(COALESCE(MIN(b.created_at), datetime('now', 'localtime'))) AS INTEGER) as days_in_inventory
-      FROM products p
+      FROM slow p
       -- E2: expired/quarantined stock isn't "dead capital" (slow-moving,
       -- still sellable if it moved) — it's already a realized write-off, a
       -- different problem entirely (surfaced separately in Inventory
       -- Valuation's unsellable_cost_value). Without this filter it inflated
       -- stock_value and hid which products are genuinely just slow to sell.
-      LEFT JOIN batches b ON p.id = b.product_id AND b.quantity_base > 0 AND ${SELLABLE_BATCH_SQL}
-      LEFT JOIN last_sale ls ON ls.product_id = p.id
-      WHERE p.is_active = 1
+      JOIN batches b ON p.id = b.product_id AND b.quantity_base > 0 AND ${SELLABLE_BATCH_SQL}
       GROUP BY p.id
-      HAVING COALESCE(SUM(b.quantity_base), 0) > 0
-         AND (ls.last_sold IS NULL OR ls.last_sold < ?)
-      ORDER BY stock_value DESC
-    `, [cutoffStr]);
+      ORDER BY stock_value DESC, p.id
+    `, [cutoff]);
   }
 
   async getInventoryValuation(filters: InventoryValuationFilters): Promise<InventoryValuationResult> {
@@ -451,9 +456,9 @@ export class ReportRepository implements IReportRepository {
 
     if (filters.category_id) { conditions.push('p.category_id = ?');                      params.push(filters.category_id); }
     if (filters.search) {
-      const like = `%${filters.search}%`;
-      conditions.push(`(p.name LIKE ? ESCAPE '\\' OR p.barcode LIKE ? ESCAPE '\\')`);
-      params.push(like, like);
+      const match = containsText(['p.name', 'p.barcode'], filters.search);
+      conditions.push(match.sql);
+      params.push(...match.params);
     }
 
     const where = `WHERE ${conditions.join(' AND ')}`;
@@ -487,7 +492,7 @@ export class ReportRepository implements IReportRepository {
       ${where}
       GROUP BY p.id
       HAVING total_stock_base > 0
-      ORDER BY cost_value DESC
+      ORDER BY cost_value DESC, p.id
       LIMIT ? OFFSET ?
     `, [...params, limit, offset]);
 
@@ -529,7 +534,7 @@ export class ReportRepository implements IReportRepository {
     const now = new Date();
     const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-    const expiryDays = parseInt(await this.getSettingFn('expiry_warning_days') ?? '90', 10) || 90;
+    const expiryDays = numberSetting('expiry_warning_days', await this.getSettingFn('expiry_warning_days'));
     const exp = new Date(now.getFullYear(), now.getMonth(), now.getDate() + expiryDays);
     const expiryDate = `${exp.getFullYear()}-${String(exp.getMonth() + 1).padStart(2, '0')}-${String(exp.getDate()).padStart(2, '0')}`;
 
@@ -544,7 +549,7 @@ export class ReportRepository implements IReportRepository {
           COALESCE(SUM(CASE WHEN transaction_type='return' THEN total_amount ELSE 0 END), 0) as today_returns,
           COUNT(CASE WHEN transaction_type='sale' THEN 1 END) as today_count
         FROM transactions WHERE is_voided = 0
-          AND DATE(created_at) = ?
+          AND ${madeBetween('created_at')}
       ),
       month_txn AS (
         SELECT
@@ -552,10 +557,10 @@ export class ReportRepository implements IReportRepository {
           COALESCE(SUM(CASE WHEN transaction_type='return' THEN total_amount ELSE 0 END), 0) as month_returns,
           COUNT(CASE WHEN transaction_type='sale' THEN 1 END) as month_count
         FROM transactions WHERE is_voided = 0
-          AND DATE(created_at) BETWEEN ? AND ?
+          AND ${madeBetween('created_at')}
       )
       SELECT * FROM today_txn, month_txn`,
-      [today, monthStart, today]
+      [today, today, monthStart, today]
     );
 
     // CTE 2: All inventory/alert stats in one query (replaces 5 queries)
@@ -585,12 +590,12 @@ export class ReportRepository implements IReportRepository {
       expiring AS (
         SELECT COUNT(*) as expiring_count FROM batches b JOIN products p ON b.product_id = p.id
         WHERE b.quantity_base > 0 AND b.status IN ('active', 'quarantine')
-          AND b.expiry_date <= ? AND b.expiry_date > ? AND p.is_active = 1
+          AND b.expiry_date <= ? AND b.expiry_date >= ? AND p.is_active = 1
       ),
       expired AS (
         SELECT COUNT(*) as expired_count FROM batches b JOIN products p ON b.product_id = p.id
         WHERE b.quantity_base > 0 AND b.status IN ('active', 'quarantine')
-          AND b.expiry_date <= ? AND p.is_active = 1
+          AND b.expiry_date < ? AND p.is_active = 1
       ),
       open_shifts AS (
         SELECT COUNT(*) as open_shifts FROM shifts WHERE status = 'open'
@@ -701,66 +706,16 @@ export class ReportRepository implements IReportRepository {
     };
   }
 
+  /** Every product, also deactivated ones, whose stock differs from what its movements add up to. */
   async getInventoryReconciliation(): Promise<any[]> {
-    return await this.base.getAll(`
-      WITH 
-      PurchaseTotals AS (
-        -- E3: conversion_factor_snapshot is the CF that was actually true
-        -- when each purchase happened, not today's — SalesTotals already
-        -- uses quantity_base, which was computed at sale time from
-        -- transaction_items' own snapshot. Using the live products.cf here
-        -- instead made any later CF change (B2) permanently desync the two
-        -- sides, producing a phantom variance no physical count could clear.
-        SELECT pi.product_id, SUM(pi.quantity_received * COALESCE(NULLIF(pi.conversion_factor_snapshot, 0), 1)) as qty
-        FROM purchase_items pi
-        GROUP BY pi.product_id
-      ),
-      SalesTotals AS (
-        SELECT product_id, SUM(quantity_base) as qty
-        FROM transaction_items ti
-        JOIN transactions t ON ti.transaction_id = t.id
-        WHERE t.transaction_type = 'sale' AND t.is_voided = 0
-        GROUP BY product_id
-      ),
-      ReturnsTotals AS (
-        SELECT product_id, SUM(quantity_base) as qty
-        FROM transaction_items ti
-        JOIN transactions t ON ti.transaction_id = t.id
-        WHERE t.transaction_type = 'return' AND t.is_voided = 0
-        GROUP BY product_id
-      ),
-      AdjustmentsTotals AS (
-        SELECT product_id, 
-          SUM(-quantity_base) as qty
-        FROM inventory_adjustments
-        GROUP BY product_id
-      ),
-      ActualTotals AS (
-        SELECT product_id, SUM(quantity_base) as qty
-        FROM batches
-        GROUP BY product_id
-      )
-      SELECT
-        p.id as product_id,
-        p.name as product_name,
-        p.parent_unit as parent_unit,
-        p.child_unit as child_unit,
-        COALESCE(NULLIF(p.conversion_factor, 0), 1) as conversion_factor,
-        COALESCE(pt.qty, 0) as purchased,
-        COALESCE(st.qty, 0) as sold,
-        COALESCE(rt.qty, 0) as returned,
-        COALESCE(adt.qty, 0) as adjustments,
-        (COALESCE(pt.qty, 0) - COALESCE(st.qty, 0) + COALESCE(rt.qty, 0) + COALESCE(adt.qty, 0)) as expected_qty,
-        COALESCE(act.qty, 0) as actual_qty,
-        COALESCE(act.qty, 0) - (COALESCE(pt.qty, 0) - COALESCE(st.qty, 0) + COALESCE(rt.qty, 0) + COALESCE(adt.qty, 0)) as variance
-      FROM products p
-      LEFT JOIN PurchaseTotals pt ON p.id = pt.product_id
-      LEFT JOIN SalesTotals st ON p.id = st.product_id
-      LEFT JOIN ReturnsTotals rt ON p.id = rt.product_id
-      LEFT JOIN AdjustmentsTotals adt ON p.id = adt.product_id
-      LEFT JOIN ActualTotals act ON p.id = act.product_id
-      WHERE variance != 0
-      ORDER BY ABS(variance) DESC
-    `);
+    return await this.base.getAll(
+      `WITH ${LEDGER_SQL}
+       SELECT product_id, name AS product_name, parent_unit, child_unit, conversion_factor,
+              purchased_base AS purchased, sold_base AS sold, returned_base AS returned,
+              -adjusted_removed_base AS adjustments, expected_base AS expected_qty,
+              on_hand_base AS actual_qty, variance_base AS variance
+       FROM ledger WHERE variance_base <> 0
+       ORDER BY ABS(variance_base) DESC, product_id`
+    );
   }
 }

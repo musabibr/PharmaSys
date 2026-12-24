@@ -17,12 +17,11 @@ import {
   X,
 } from 'lucide-react';
 import type { Product, Category } from '@/api/types';
-import { api } from '@/api';
+import { api, localMessage } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
-import { formatQuantity } from '@/lib/utils';
+import { formatQuantity, unitLabel } from '@/lib/utils';
 import { usePermission } from '@/hooks/usePermission';
 import { useNavigate } from 'react-router-dom';
-import { BulkImportDialog } from './BulkImportDialog';
 import { ProductExportDialog } from './ProductExportDialog';
 import { ProductImportDialog } from './ProductImportDialog';
 import { useDebounce } from '@/hooks/useDebounce';
@@ -326,7 +325,7 @@ function BulkDeleteProductsDialog({
       if (result.errors && result.errors.length > 0) {
         for (const err of result.errors) {
           const product = toDelete.find((p) => p.id === err.id);
-          toast.error(`${product?.name ?? `#${err.id}`}: ${err.reason}`);
+          toast.error(`${product?.name ?? `#${err.id}`}: ${localMessage(err.reason)}`);
         }
       }
       setToDelete([]);
@@ -469,6 +468,9 @@ export function ProductsTab() {
   const { t } = useTranslation();
   const canManage = usePermission('inventory.products.manage');
   const canDelete = usePermission('inventory.products.delete');
+  const canImport = usePermission('inventory.products.bulk_import');
+  const canPrice = usePermission('inventory.batches.manage');
+  const canAddCategories = usePermission('inventory.categories.manage');
 
   // ── State ────────────────────────────────────────────────────────────────
   const [query, setQuery] = useState('');
@@ -490,8 +492,7 @@ export function ProductsTab() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
   const [categoryDialogOpen, setCategoryDialogOpen] = useState(false);
-  const [bulkImportOpen, setBulkImportOpen] = useState(false);
-  const [smartImportOpen, setSmartImportOpen] = useState(false);
+  const [importing, setImporting] = useState<'smart' | 'bulk' | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const navigate = useNavigate();
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
@@ -619,44 +620,56 @@ export function ProductsTab() {
           )}
         </div>
 
-        {canManage && (
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {canImport && (
             <Button size="sm" variant="default" onClick={() => navigate('/inventory/quick-entry')}>
               <PackagePlus className="me-1.5 h-4 w-4" />
               {t('Quick Stock Entry')}
             </Button>
+          )}
+          {canPrice && (
             <Button size="sm" variant="outline" onClick={() => navigate('/inventory/price-update')}>
               <TrendingUp className="me-1.5 h-4 w-4" />
               {t('Bulk Price Update')}
             </Button>
+          )}
+          {canAddCategories && (
             <Button size="sm" variant="outline" onClick={() => setCategoryDialogOpen(true)}>
               <FolderPlus className="me-1.5 h-4 w-4" />
               {t('Add Category')}
             </Button>
+          )}
+          {canManage && (
             <Button size="sm" variant="outline" onClick={() => setExportOpen(true)}>
               <Download className="me-1.5 h-4 w-4" />
               {t('Export Excel')}
             </Button>
-            <Button size="sm" variant="outline" onClick={() => setSmartImportOpen(true)}>
-              <Upload className="me-1.5 h-4 w-4" />
-              {t('Smart Import')}
-            </Button>
-            <Button data-tour="inv-bulk-import" size="sm" variant="outline" onClick={() => setBulkImportOpen(true)}>
-              <Upload className="me-1.5 h-4 w-4" />
-              {t('Bulk Import')}
-            </Button>
-            {canDelete && (
-              <Button size="sm" variant="destructive" onClick={() => setBulkDeleteOpen(true)}>
-                <Trash2 className="me-1.5 h-4 w-4" />
-                {t('Bulk Delete')}
+          )}
+          {canImport && (
+            <>
+              <Button size="sm" variant="outline" onClick={() => setImporting('smart')}>
+                <Upload className="me-1.5 h-4 w-4" />
+                {t('Smart Import')}
               </Button>
-            )}
+              <Button data-tour="inv-bulk-import" size="sm" variant="outline" onClick={() => setImporting('bulk')}>
+                <Upload className="me-1.5 h-4 w-4" />
+                {t('Bulk Import')}
+              </Button>
+            </>
+          )}
+          {canDelete && (
+            <Button size="sm" variant="destructive" onClick={() => setBulkDeleteOpen(true)}>
+              <Trash2 className="me-1.5 h-4 w-4" />
+              {t('Bulk Delete')}
+            </Button>
+          )}
+          {canManage && (
             <Button data-tour="inv-add-product" size="sm" onClick={handleAddProduct}>
               <Plus className="me-1.5 h-4 w-4" />
               {t('Add Product')}
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* ── Search & Filter ─────────────────────────────────────────────── */}
@@ -744,8 +757,8 @@ export function ProductsTab() {
                   <TableCell>{product.category_name || '\u2014'}</TableCell>
                   <TableCell className="text-sm">
                     {product.conversion_factor > 1
-                      ? `${product.parent_unit} = ${product.conversion_factor} ${product.child_unit}`
-                      : product.parent_unit}
+                      ? `${unitLabel(product.parent_unit)} = ${product.conversion_factor} ${unitLabel(product.child_unit)}`
+                      : unitLabel(product.parent_unit)}
                   </TableCell>
                   <TableCell>
                     <StockBadge
@@ -824,22 +837,14 @@ export function ProductsTab() {
         onCreated={handleCategoryCreated}
       />
 
-      <BulkImportDialog
-        open={bulkImportOpen}
-        onOpenChange={setBulkImportOpen}
-        onImported={() => fetchProducts()}
-      />
-
       <ProductExportDialog
         open={exportOpen}
         onOpenChange={setExportOpen}
       />
 
-      <ProductImportDialog
-        open={smartImportOpen}
-        onOpenChange={setSmartImportOpen}
-        onImported={() => fetchProducts()}
-      />
+      {importing && (
+        <ProductImportDialog withOptions={importing === 'smart'} onClose={() => setImporting(null)} onImported={() => fetchProducts()} />
+      )}
 
       <BulkDeleteProductsDialog
         open={bulkDeleteOpen}

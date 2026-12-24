@@ -4,7 +4,7 @@ import type { Supplier, Purchase, PurchasePayment, CreatePurchaseInput } from '@
 import {
   createMockPurchaseRepo, createMockSupplierRepo,
   createMockExpenseRepo, createMockShiftRepo, createMockBaseRepo,
-  createMockBus, createMockProductRepo, createMockCategoryRepo,
+  createMockBus,
   runResult, sampleShift,
 } from '../../helpers/mocks';
 
@@ -45,16 +45,14 @@ function createService() {
   const shiftRepo    = createMockShiftRepo();
   const base         = createMockBaseRepo();
   const bus          = createMockBus();
-  const productRepo  = createMockProductRepo();
-  const categoryRepo = createMockCategoryRepo();
 
   const svc = new PurchaseService(
     purchaseRepo as any, supplierRepo as any,
     base as any, bus,
-    productRepo as any, categoryRepo as any,
+    {} as any, {} as any, // products and goods: covered by tests/integration/goods-in.test.ts
   );
 
-  return { svc, purchaseRepo, supplierRepo, expenseRepo, shiftRepo, base, bus, productRepo, categoryRepo };
+  return { svc, purchaseRepo, supplierRepo, expenseRepo, shiftRepo, base, bus };
 }
 
 // ─── Valid purchase input (debt-tracking only, no items) ─────────────────────
@@ -188,7 +186,7 @@ describe('PurchaseService', () => {
 
   describe('createPurchase', () => {
     it('creates purchase with installments', async () => {
-      const { svc, purchaseRepo, supplierRepo, base, bus } = createService();
+      const { svc, purchaseRepo, supplierRepo, bus } = createService();
 
       supplierRepo.getById.mockResolvedValue(sampleSupplier);
       purchaseRepo.insert.mockResolvedValue(1);
@@ -209,7 +207,7 @@ describe('PurchaseService', () => {
     });
 
     it('creates purchase paid in full with expense', async () => {
-      const { svc, purchaseRepo, supplierRepo, expenseRepo, shiftRepo, base } = createService();
+      const { svc, purchaseRepo, supplierRepo, expenseRepo, shiftRepo } = createService();
 
       supplierRepo.getById.mockResolvedValue(sampleSupplier);
       purchaseRepo.insert.mockResolvedValue(1);
@@ -223,7 +221,7 @@ describe('PurchaseService', () => {
         payment_plan: { type: 'full', payment_method: 'cash' },
       });
 
-      const result = await svc.createPurchase(input, 1);
+      await svc.createPurchase(input, 1);
 
       // Supplier payments should NOT create expenses (capital outflow, not operational expense)
       expect(expenseRepo.create).not.toHaveBeenCalled();
@@ -276,7 +274,7 @@ describe('PurchaseService', () => {
 
   describe('markPaymentPaid', () => {
     it('marks payment as paid, creates expense, updates totals', async () => {
-      const { svc, purchaseRepo, expenseRepo, shiftRepo, base, bus } = createService();
+      const { svc, purchaseRepo, expenseRepo, shiftRepo, bus } = createService();
 
       purchaseRepo.getPaymentById.mockResolvedValue(samplePayment);
       purchaseRepo.getById.mockResolvedValue(samplePurchase);

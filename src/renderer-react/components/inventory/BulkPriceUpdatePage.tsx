@@ -3,14 +3,14 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  Search, Loader2, TrendingUp, ArrowUp, ArrowDown, ArrowLeft, ArrowRight,
+  Search, Loader2, TrendingUp, ArrowUp, ArrowDown, ArrowLeft,
   Calculator, AlertTriangle, RefreshCw,
 } from 'lucide-react';
 import type { Product, BulkPriceUpdatePreviewRow } from '@/api/types';
 import { api } from '@/api';
 import { loadProducts } from '@/stores/products.store';
 import { formatCurrency, unitLabel } from '@/lib/utils';
-import { useSettingsStore } from '@/stores/settings.store';
+import { useNumberSetting } from '@/stores/settings.store';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -59,13 +59,10 @@ function marginPct(cost: number, sell: number): number | null {
 }
 
 export function BulkPriceUpdatePage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const confirm = useConfirm();
-  const isRtl = i18n.dir() === 'rtl';
-  const BackIcon = isRtl ? ArrowRight : ArrowLeft;
-  const getSetting = useSettingsStore((s) => s.getSetting);
-  const defaultMarkup = Number(getSetting('default_markup_percent', '20')) || 20;
+  const defaultMarkup = useNumberSetting('default_markup_percent');
 
   // Formula controls
   const [mode, setMode] = useState<'markup_over_cost' | 'increase_current'>('markup_over_cost');
@@ -234,7 +231,7 @@ export function BulkPriceUpdatePage() {
       {/* Header */}
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="ghost" size="icon" onClick={() => navigate('/inventory')} title={t('Back to Inventory')}>
-          <BackIcon className="h-5 w-5" />
+          <ArrowLeft className="h-5 w-5" />
         </Button>
         <div className="flex-1 min-w-48">
           <h1 className="text-2xl font-bold flex items-center gap-2">
@@ -390,7 +387,7 @@ export function BulkPriceUpdatePage() {
                           <TableCell>
                             <div className="font-medium">{r.name}</div>
                             <div className="text-xs text-muted-foreground">
-                              {[r.category, r.cf > 1 ? `1 ${unitLabel(r.parentUnit, t)} = ${r.cf} ${unitLabel(r.childUnit, t)}` : null]
+                              {[r.category, r.cf > 1 ? `1 ${unitLabel(r.parentUnit)} = ${r.cf} ${unitLabel(r.childUnit)}` : null]
                                 .filter(Boolean).join(' · ')}
                             </div>
                           </TableCell>
@@ -398,7 +395,7 @@ export function BulkPriceUpdatePage() {
                           <TableCell className="text-end tabular-nums text-muted-foreground">
                             {formatCurrency(r.currentSell)}
                             {r.cf > 1 && r.currentSellChild > 0 && (
-                              <div className="text-xs">{formatCurrency(r.currentSellChild)}/{unitLabel(r.childUnit, t)}</div>
+                              <div className="text-xs">{formatCurrency(r.currentSellChild)}/{unitLabel(r.childUnit)}</div>
                             )}
                           </TableCell>
                           <TableCell className={`text-end tabular-nums ${marginColor(curMargin)}`}>

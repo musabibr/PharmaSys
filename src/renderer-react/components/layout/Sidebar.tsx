@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '@/stores/auth.store';
 import { useUiStore } from '@/stores/ui.store';
 import { useShiftStore } from '@/stores/shift.store';
-import { resolvePermissions, hasAnyPermission } from '@/lib/permissions';
+import { INVENTORY_PAGE, resolvePermissions, hasAnyPermission } from '@/lib/permissions';
 import type { PermissionKey } from '@/lib/permissions';
 import {
   Tooltip,
@@ -33,6 +33,7 @@ import {
   ArrowLeftRight,
   type LucideIcon,
 } from 'lucide-react';
+import { ROLE_LABELS } from '@/lib/labels';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -69,26 +70,23 @@ function useNavSections(): NavSection[] {
   const canCashFlow         = hasPerm('reports.cash_flow');
   const canProfitLoss       = hasPerm('reports.profit_loss');
   const canStockLedger      = hasPerm('inventory.stock_ledger');
+  const canDashboard        = hasPerm('reports.dashboard');
 
   return [
     {
       title: 'MAIN',
       items: [
-        { label: 'Dashboard', icon: LayoutDashboard, path: '/' },
+        { label: 'Dashboard', icon: LayoutDashboard, path: '/', visible: canDashboard },
         { label: 'Point of Sale', icon: ShoppingCart, path: '/pos', visible: canSales },
       ],
-      visible: () => true,
+      visible: () => canDashboard || canSales,
     },
     {
       title: 'INVENTORY',
       items: [
         { label: 'Inventory', icon: Package, path: '/inventory' },
       ],
-      visible: () => hasAnyPerm([
-        'inventory.products.view', 'inventory.batches.view',
-        'inventory.categories.view', 'inventory.valuation',
-        'inventory.expiry_alerts', 'inventory.low_stock',
-      ]),
+      visible: () => hasAnyPerm(INVENTORY_PAGE),
     },
     {
       title: 'FINANCE',
@@ -123,6 +121,11 @@ function useNavSections(): NavSection[] {
   ];
 }
 
+/** Where the user starts: the first page in the sidebar, if they have any. */
+export function useFirstPage(): string | undefined {
+  return useNavSections().filter((s) => s.visible()).flatMap((s) => s.items).find((item) => item.visible !== false)?.path;
+}
+
 // ─── Nav item ─────────────────────────────────────────────────────────────────
 
 function SidebarNavItem({
@@ -146,8 +149,8 @@ function SidebarNavItem({
       className={cn(
         'sb-nav-item group relative flex w-full items-center transition-all duration-150',
         collapsed
-          ? 'justify-center rounded-md p-3'
-          : 'gap-3.5 rounded-md px-4 py-2.5',
+          ? 'sb-nav-closed justify-center rounded-md py-3'
+          : 'sb-nav-open gap-3.5 rounded-md px-4 py-2.5',
         isActive
           ? 'sb-nav-active'
           : 'sb-nav-idle'
@@ -210,7 +213,7 @@ function SidebarSection({
     <div className={cn(!isFirst && 'mt-3')}>
       {/* Section title */}
       {!collapsed && !isFirst && (
-        <div className="mb-1.5 px-4 pt-3">
+        <div className="sb-section-head mb-1.5 px-4 pt-3">
           <span className="sb-section-title text-[10px] font-black uppercase tracking-[0.22em]">
             {t(section.title)}
           </span>
@@ -241,9 +244,10 @@ export function Sidebar() {
   const { t, i18n } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
-  const { currentUser } = useAuthStore();
-  const { sidebarCollapsed, toggleSidebar } = useUiStore();
-  const { currentShift } = useShiftStore();
+  const currentUser = useAuthStore((s) => s.currentUser);
+  const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
+  const toggleSidebar = useUiStore((s) => s.toggleSidebar);
+  const currentShift = useShiftStore((s) => s.currentShift);
 
   const sections = useNavSections();
   const isRtl = i18n.dir() === 'rtl';
@@ -256,10 +260,7 @@ export function Sidebar() {
   const displayName = currentUser?.full_name || currentUser?.username || '';
   const visibleSections = sections.filter((s) => s.visible());
 
-  const roleLabel =
-    currentUser?.role === 'admin' ? 'Administrator' :
-    currentUser?.role === 'pharmacist' ? 'Pharmacist' :
-    currentUser?.role === 'cashier' ? 'Cashier' : '';
+  const roleLabel = currentUser ? ROLE_LABELS[currentUser.role] : '';
 
   return (
     <aside
@@ -271,7 +272,7 @@ export function Sidebar() {
       {/* ── Brand header ──────────────────────────────────────────────── */}
       <div className={cn(
         'flex shrink-0 items-center',
-        sidebarCollapsed ? 'h-20 justify-center' : 'h-20 justify-between px-5'
+        sidebarCollapsed ? 'h-20 justify-center' : 'sb-brand h-20 justify-between px-5'
       )}>
         <div className="flex items-center gap-3 overflow-hidden">
           {/* Logo — flat Bauhaus block */}
@@ -280,7 +281,7 @@ export function Sidebar() {
           </div>
           {!sidebarCollapsed && (
             <div className="flex flex-col">
-              <span className="text-[17px] font-black leading-tight tracking-[-0.02em] uppercase text-sidebar-foreground">
+              <span className="sb-brand-name text-[17px] font-black leading-tight tracking-[-0.02em] uppercase text-sidebar-foreground">
                 {t('PharmaSys')}
               </span>
               <span className="sb-subtitle text-[9px] font-bold uppercase tracking-[0.16em]">

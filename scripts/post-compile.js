@@ -6,11 +6,6 @@ const fs = require('fs');
 const path = require('path');
 
 const copies = [
-  // License activation preload (plain JS, loaded via __dirname in main.ts)
-  {
-    from: 'src/platform/electron/license-preload.js',
-    to: 'dist-ts/platform/electron/license-preload.js',
-  },
   // License activation HTML screen
   {
     from: 'src/platform/electron/license-screen',

@@ -14,8 +14,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { formatQuantity } from '@/lib/utils';
-import { printHtml } from '@/lib/print';
+import { formatQuantity, unitLabel } from '@/lib/utils';
+import { html, printHtml } from '@/lib/print';
 import { DataPagination } from '@/components/ui/data-pagination';
 import { Button } from '@/components/ui/button';
 
@@ -129,26 +129,25 @@ export function ReorderTab() {
   const handlePrint = () => {
     if (allItems.length === 0) return;
     const urgencyBadge = (item: ReorderRecommendation) => {
-      const days = daysLeft(item);
       const u = urgencyLevel(item);
       const cls = u === 'critical' ? 'badge badge-red' : u === 'low' ? 'badge badge-yellow' : 'badge badge-green';
       const label = u === 'critical' ? t('Critical') : u === 'low' ? t('Low') : t('Monitor');
-      return `<span class="${cls}">${label}</span>`;
+      return html`<span class="${cls}">${label}</span>`;
     };
     const rows = allItems.map((item) => {
       const days = daysLeft(item);
-      return `<tr>
+      return html`<tr>
         <td>${item.name}</td>
         <td class="num">${formatQuantity(item.current_stock_base, item.parent_unit, item.child_unit, item.conversion_factor)}</td>
-        <td class="num">${item.min_stock_level} ${item.parent_unit}</td>
-        <td class="num">${item.daily_velocity_base.toFixed(1)} ${item.child_unit}/${t('day')}</td>
+        <td class="num">${item.min_stock_level} ${unitLabel(item.parent_unit)}</td>
+        <td class="num">${item.daily_velocity_base.toFixed(1)} ${unitLabel(item.child_unit || item.parent_unit)}/${t('day')}</td>
         <td class="num">${days === null ? t('No sales') : days.toFixed(1)}</td>
-        <td class="num">${item.recommended_order} ${item.parent_unit}</td>
+        <td class="num">${item.recommended_order} ${unitLabel(item.parent_unit)}</td>
         <td style="text-align:center">${urgencyBadge(item)}</td>
       </tr>`;
-    }).join('');
+    });
 
-    const html = `
+    const printout = html`
       <div class="header">
         <h2>${t('Reorder Report')}</h2>
         <p>${new Date().toLocaleDateString()}</p>
@@ -168,7 +167,7 @@ export function ReorderTab() {
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>`;
-    printHtml(html);
+    printHtml(printout);
   };
 
   // --- Loading state ---
@@ -288,16 +287,16 @@ export function ReorderTab() {
                       )}
                     </TableCell>
                     <TableCell className="hidden lg:table-cell text-end tabular-nums">
-                      {item.min_stock_level} {item.parent_unit}
+                      {item.min_stock_level} {unitLabel(item.parent_unit)}
                     </TableCell>
                     <TableCell className="text-end tabular-nums">
-                      {item.daily_velocity_base.toFixed(1)} {item.child_unit}/{t('day')}
+                      {item.daily_velocity_base.toFixed(1)} {unitLabel(item.child_unit || item.parent_unit)}/{t('day')}
                     </TableCell>
                     <TableCell className="text-end tabular-nums">
                       {days === null ? t('No sales') : days.toFixed(1)}
                     </TableCell>
                     <TableCell className="text-end tabular-nums">
-                      {item.recommended_order} {item.parent_unit}
+                      {item.recommended_order} {unitLabel(item.parent_unit)}
                     </TableCell>
                     <TableCell className="text-center">
                       <Badge variant={badgeVariant[urgency]}>

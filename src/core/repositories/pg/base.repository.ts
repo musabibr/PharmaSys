@@ -33,7 +33,7 @@ export class PgBaseRepository implements IBaseRepository {
    */
   private _txClient: PoolClient | null = null;
 
-  /** Callbacks queued via runAfterCommit() while a transaction is open. */
+  /** Callbacks queued via atCommit() while a transaction is open. */
   private _postCommitQueue: Array<() => void | Promise<void>> = [];
 
   constructor(private readonly pool: Pool) {}
@@ -298,7 +298,7 @@ export class PgBaseRepository implements IBaseRepository {
    * racing its remaining writes for COMMIT. Runs immediately if no
    * transaction is open.
    */
-  runAfterCommit(cb: () => void | Promise<void>): void {
+  atCommit(cb: () => void | Promise<void>): void {
     if (!this._txClient) {
       cb();
       return;

@@ -26,7 +26,21 @@ export class ValidationError extends AppError {
   }
 }
 
-/** 401 — Not authenticated */
+/** 400 — An invoice's total is far from what its lines add up to. Can be confirmed (force_confirm_mismatch). */
+export class TotalMismatchError extends AppError {
+  constructor(message: string) {
+    super(message, 400, 'TOTAL_MISMATCH');
+  }
+}
+
+/** 401 — Nobody is logged in, or no longer. Clients go back to the login page. */
+export class SessionExpiredError extends AppError {
+  constructor() {
+    super('Your session has ended. Please log in again.', 401, 'SESSION_EXPIRED');
+  }
+}
+
+/** 401 — Wrong username or password */
 export class AuthenticationError extends AppError {
   constructor(message = 'Authentication required') {
     super(message, 401, 'AUTHENTICATION_ERROR');
@@ -59,16 +73,6 @@ export class NotFoundError extends AppError {
 export class ConflictError extends AppError {
   constructor(message: string) {
     super(message, 409, 'CONFLICT');
-  }
-}
-
-/** 423 — Account locked */
-export class AccountLockedError extends AppError {
-  public readonly lockedUntil?: string;
-
-  constructor(message: string, lockedUntil?: string) {
-    super(message, 423, 'ACCOUNT_LOCKED');
-    this.lockedUntil = lockedUntil;
   }
 }
 

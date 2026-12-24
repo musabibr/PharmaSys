@@ -93,8 +93,16 @@ describe('SettingsService', () => {
       'return_window_shifts', 'return_window_days', 'void_window_hours',
     ])('accepts allowed key: %s', async (key) => {
       const { svc, repo } = createService();
-      await expect(svc.set(key, 'test')).resolves.not.toThrow();
-      expect(repo.set).toHaveBeenCalledWith(key, 'test');
+      await expect(svc.set(key, '7')).resolves.not.toThrow();
+      expect(repo.set).toHaveBeenCalledWith(key, '7');
+    });
+
+    it('refuses a number setting outside its limits', async () => {
+      const { svc, repo } = createService();
+      for (const value of ['', 'abc', '0', '101', '2.5']) {
+        await expect(svc.set('account_lockout_attempts', value, 1)).rejects.toThrow('from 1 to 100');
+      }
+      expect(repo.set).not.toHaveBeenCalled();
     });
 
     it('stores rounding rules only when every rule can be applied', async () => {

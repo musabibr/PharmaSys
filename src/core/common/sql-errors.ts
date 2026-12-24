@@ -18,7 +18,7 @@
  * this generalises that approach so every constraint gets the same treatment.
  */
 
-import { ValidationError, ConflictError } from '../types/errors';
+import { ValidationError, ConflictError, InternalError } from '../types/errors';
 
 /** index/constraint fragment → the ValidationError it should surface as. */
 interface ConstraintRule {
@@ -86,6 +86,14 @@ function isUniqueViolation(message: string): boolean {
  *   catch (err) { throw translateSqlError(err); }
  */
 export function translateSqlError(err: unknown): unknown {
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  if (code === 'SQLITE_FULL' || code === 'ENOSPC') {
+    return new InternalError('The disk is full, so nothing was saved. Free some space and try again.');
+  }
+  if (code === 'SQLITE_BUSY' || code === 'SQLITE_LOCKED') {
+    return new InternalError('Another program is using the database, so nothing was saved. Close it and try again.');
+  }
+
   const message = err instanceof Error ? err.message : String(err ?? '');
   if (!message || !isUniqueViolation(message)) return err;
 

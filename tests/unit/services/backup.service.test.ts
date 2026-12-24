@@ -1,14 +1,14 @@
 import { BackupService } from '@core/services/backup.service';
-import { createMockBackupRepo, createMockAuditRepo, createMockBus } from '../../helpers/mocks';
+import { createMockBackupRepo, createMockBus } from '../../helpers/mocks';
 
 const sampleEntry = { filename: 'backup-2026.db', size: 1024, createdAt: '2026-01-01' };
 
 function createService() {
   const backupRepo = createMockBackupRepo();
-  const auditRepo  = createMockAuditRepo();
   const bus        = createMockBus();
-  const svc        = new BackupService(backupRepo as any, auditRepo as any, bus);
-  return { svc, backupRepo, auditRepo, bus };
+  const migrate    = jest.fn().mockResolvedValue(undefined);
+  const svc        = new BackupService(backupRepo as any, bus, migrate);
+  return { svc, backupRepo, bus, migrate };
 }
 
 describe('BackupService', () => {
@@ -69,10 +69,11 @@ describe('BackupService', () => {
   // restore
   // ═══════════════════════════════════════════════════════════════════════════
   describe('restore', () => {
-    it('restores a valid backup file', async () => {
-      const { svc, backupRepo } = createService();
+    it('restores a valid backup file and brings it up to date', async () => {
+      const { svc, backupRepo, migrate } = createService();
       await svc.restore('backup-2026.db', 1);
       expect(backupRepo.restore).toHaveBeenCalledWith('backup-2026.db');
+      expect(migrate).toHaveBeenCalled();
     });
 
     it('emits RESTORE_BACKUP event', async () => {

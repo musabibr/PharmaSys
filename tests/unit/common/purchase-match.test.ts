@@ -1,9 +1,10 @@
 import {
-  unitKey, sameUnit, unitsDiffer, guessCountsIn, toReceivingUnits, markupPct, priceFromMarkup,
+  unitKey, sameUnit, unitsDiffer, keptUnits, namedUnit, guessCountsIn, toReceivingUnits, markupPct,
   suggestSellChoice, suggestRescale, stockAfter, priceInUnits, invoiceHasUnits,
-  pickForExisting, pickForNew, evaluatePick, lineBasis,
+  pickForExisting, pickForNew, evaluatePick, lineBasis, restateLine, productFinder,
   type InvoiceLine, type ProductNow, type PriceRules,
 } from '@core/common/purchase-match';
+import { priceFromMarkup } from '@core/common/batch-prices';
 import { BUILT_IN_ROUNDING_RULES } from '@core/common/price-rounding';
 
 const box10 = { parentUnit: 'Box', childUnit: 'Strip', convFactor: 10 };
@@ -17,6 +18,25 @@ describe('purchase match decisions', () => {
     expect(sameUnit('', '')).toBe(false);
     expect(unitsDiffer({ parentUnit: 'box', childUnit: '', convFactor: 7 }, { parentUnit: 'Box', childUnit: '', convFactor: 1 })).toBe(false);
     expect(unitsDiffer(box10, { ...box10, convFactor: 3 })).toBe(true);
+  });
+
+  it('has one name for a box', () => {
+    expect(['Box', 'boxes', 'صندوق', 'صناديق', 'علبة'].map(unitKey)).toEqual(Array(5).fill('box'));
+    expect(keptUnits('علبة', 'Strip')).toEqual({ parentUnit: 'Box', childUnit: 'Strip' });
+    expect(keptUnits('Carton', ' العلب ')).toEqual({ parentUnit: 'Carton', childUnit: 'Box' });
+    // Two units can't share a name: "1 box + 3 box" would say nothing.
+    expect(keptUnits('صندوق', 'علبة')).toEqual({ parentUnit: 'صندوق', childUnit: 'Pack' });
+    expect(keptUnits('كرتونة', 'شريط')).toEqual({ parentUnit: 'كرتونة', childUnit: 'شريط' });
+  });
+
+  it('tells a carton from the boxes in it', () => {
+    const carton = { parentUnit: 'Carton', childUnit: 'Box', convFactor: 10 };
+    expect(namedUnit('box', carton)).toBe('child');
+    expect(namedUnit('Carton', carton)).toBe('parent');
+    expect(namedUnit('boxes', carton)).toBe('parent');
+    expect(namedUnit('strip', carton)).toBeNull();
+    // Read as cartons, 20 boxes would come into stock as 200.
+    expect(guessCountsIn({ unit: 'Box', cost: 600 }, carton, 6000)).toEqual({ countsIn: 'child', reason: 'unit-name' });
   });
 
   it('reads which unit the invoice counts: by name, then by price, else packs', () => {
@@ -147,5 +167,62 @@ describe('a matched line, decided and worked out', () => {
     expect(typed).toMatchObject({ priceSource: 'custom', childSource: 'custom' });
     expect(evaluatePick(l, typed, null, rules)).toMatchObject({ sellPrice: 9000, sellPriceChild: 950, unitsChange: false, stockAfter: null });
     expect(lineBasis(l)).not.toBe(lineBasis({ ...l, quantity: 6 }));
+  });
+});
+
+describe('a line restated in the product\'s units', () => {
+  const box3 = { parentUnit: 'Box', childUnit: 'Strip', convFactor: 3 };
+  const line = { quantity: 2, cost: 10000, sellPrice: 12000, sellPriceChild: 1300 };
+
+  it('stays as it is in the same units, however they are spelled', () => {
+    expect(restateLine(line, box10, box10)).toEqual(line);
+    expect(restateLine(line, { parentUnit: 'boxes', childUnit: 'strips', convFactor: 10 }, box10)).toEqual(line);
+  });
+
+  it('goes through the small unit when the packs differ', () => {
+    // 20 strips in boxes of 3; a strip costs and sells for the same as before.
+    expect(restateLine(line, box10, box3)).toEqual({ quantity: 6.666667, cost: 3000, sellPrice: 3600, sellPriceChild: 1300 });
+    // The product is the strip itself.
+    expect(restateLine(line, box10, { parentUnit: 'Strip', childUnit: '', convFactor: 1 })).toEqual({ quantity: 20, cost: 1000, sellPrice: 1200, sellPriceChild: 0 });
+  });
+
+  it('turns single strips into packs', () => {
+    expect(restateLine({ quantity: 6, cost: 1000, sellPrice: 1200, sellPriceChild: 0 }, { parentUnit: 'Strip', childUnit: '', convFactor: 1 }, box3))
+      .toEqual({ quantity: 2, cost: 3000, sellPrice: 3600, sellPriceChild: 1200 });
+  });
+
+  it('takes units with nothing in common one for one, without their small-unit price', () => {
+    expect(restateLine(line, { parentUnit: 'Unit', childUnit: '', convFactor: 1 }, box3)).toEqual({ ...line, sellPriceChild: 0 });
+    expect(restateLine(line, box10, { parentUnit: 'Box', childUnit: 'Tablet', convFactor: 100 })).toEqual({ ...line, sellPriceChild: 0 });
+  });
+});
+
+describe('finding the product an invoice line is', () => {
+  const products = [
+    { id: 1, name: 'Panadol', barcode: null },
+    { id: 2, name: 'Panadol Extra', barcode: '622100' },
+    { id: 3, name: 'Panadol Extra Night', barcode: '' },
+    { id: 4, name: 'Zinc', barcode: '622400' },
+  ];
+  const { exact, closest } = productFinder(products);
+
+  it('goes by barcode first, like the server', () => {
+    expect(exact({ name: 'Panadol', barcode: ' 622400 ' })?.id).toBe(4);
+    expect(closest({ name: 'Something else', barcode: '622100' })?.id).toBe(2);
+  });
+
+  it('then by name, whatever the case and spaces', () => {
+    expect(exact({ name: '  panadol   EXTRA ' })?.id).toBe(2);
+    expect(exact({ name: 'Panadol Extra 500' })).toBeUndefined();
+    expect(exact({ name: '', barcode: '' })).toBeUndefined(); // products without a barcode are not "the same"
+  });
+
+  it('then takes the closest of the names that contain one another, not the first', () => {
+    expect(closest({ name: 'Panadol Extra 500mg' })?.id).toBe(2);
+    expect(closest({ name: 'Panadol 500' })?.id).toBe(1);
+    expect(closest({ name: 'Extra Night' })?.id).toBe(3);
+    expect(closest({ name: 'Zinc syrup' })?.id).toBe(4);
+    expect(closest({ name: 'Cataflam' })).toBeUndefined();
+    expect(closest({ name: ' ' })).toBeUndefined();
   });
 });

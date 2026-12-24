@@ -28,22 +28,6 @@ export type AdjustmentType = 'damage' | 'expiry' | 'correction';
 
 export type RecurringAmountType = 'monthly' | 'daily';
 
-// ─── Auth Context ───
-
-export interface UserPermissions {
-  perm_finance: boolean;
-  perm_inventory: boolean;
-  perm_reports: boolean;
-}
-
-export interface AuthContext {
-  userId: number;
-  username: string;
-  role: UserRole;
-  permissions: UserPermissions;
-  tenantId?: string; // Multi-tenancy prep
-}
-
 // ─── User ───
 
 export interface User {
@@ -130,6 +114,8 @@ export interface Batch {
   selling_price_child: number | null;
   selling_price_parent_override: number;
   selling_price_child_override: number;
+  /** When its price was set by hand; new deliveries then leave it alone (D2). */
+  price_manually_set_at?: string | null;
   status: BatchStatus;
   version: number;
   created_at: string;
@@ -282,10 +268,21 @@ export interface CycleCount {
   started_at: string | null;
   completed_at: string | null;
   notes: string | null;
+  /** Whether completing it booked the differences; null while open, and unknown for counts of earlier versions. */
+  adjusted: number | null;
   created_at: string;
   created_by_username?: string;
   assigned_to_username?: string;
   items?: CycleCountItem[];
+}
+
+/** A stock count in the list: how far it got and what it found, valued at cost. */
+export interface CycleCountSummary extends CycleCount {
+  products: number;
+  counted: number;
+  differences: number;
+  shortage_value: number;
+  overage_value: number;
 }
 
 export interface CycleCountItem {
@@ -293,15 +290,108 @@ export interface CycleCountItem {
   cycle_count_id: number;
   product_id: number;
   batch_id: number | null;
+  /** Stock when the count was started. */
   expected_quantity: number;
   counted_quantity: number | null;
+  /**
+   * What was in stock when it was counted; the variance is measured against
+   * this. While the count is open it follows the records: an invoice of that
+   * time that is corrected today counts as it is now.
+   */
+  system_quantity: number | null;
   variance: number | null;
+  /** 'verified': the stock was set to what was counted. */
   status: 'pending' | 'counted' | 'verified';
+  counted_by: number | null;
+  /**
+   * When the shelf was counted: when it was entered, or the time on a paper
+   * list. Still 'pending' although it is set? The pack size has changed since,
+   * so the product has to be counted again.
+   */
+  counted_at: string | null;
+  /** When it was typed in. Null for a product that finishing the count set to 0. */
+  entered_at: string | null;
+  /** Units that came in (or, negative, went out) between the entries: those that were added up, or the last and the one it replaced. */
+  moved_between: number | null;
+  /** The variance somebody looked at again and found right. */
+  confirmed_variance: number | null;
+  /** What a base unit cost when it was counted; null for counts of earlier versions. */
+  unit_cost: number | null;
   product_name?: string;
+  generic_name?: string | null;
+  barcode?: string | null;
   batch_number?: string;
   parent_unit?: string;
   child_unit?: string;
   conversion_factor?: number;
+  counted_by_username?: string | null;
+  /** Stock on hand now, and how much of it is expired or in quarantine. */
+  stock_now?: number;
+  unsellable_now?: number;
+  /** Whether there is a batch that found stock can go to. */
+  has_batch?: number;
+  /**
+   * In an open count, where there is a variance: units that came in after it was
+   * counted (a delivery, a cancelled sale), were reported as damaged, or were
+   * taken out by hand.
+   */
+  received_since?: number;
+  damaged_since?: number;
+  corrected_since?: number;
+  /** In an open count: a finished one that has counted the product later than this. This entry no longer counts. */
+  later_count?: string | null;
+  /** 1 in a finished count that has set the stock, when this difference was not booked. */
+  left_out?: number;
+}
+
+/** How an entry of a stock count is meant. */
+export interface CountEntry {
+  /** Comes on top of what is there already: the product was found in another place too. */
+  add?: boolean;
+  /** Replaces the one the user knows of (its `entered_at`, null for none), but not a later one by someone else. */
+  known?: string | null;
+  /** When the shelf was counted (YYYY-MM-DD HH:MM), for entries from a paper list. Else now. */
+  at?: string | null;
+}
+
+/** How a stock count is finished. */
+export interface FinishCount {
+  /** Set the stock to what was counted. Else the count is only kept on record. */
+  adjust: boolean;
+  /** Products nobody counted keep their stock, or are not there. Has to be said when there are any. */
+  uncounted?: 'keep' | 'zero';
+  /** Rows that keep their stock although they were counted. */
+  leave_out?: number[];
+}
+
+/** Changing or deleting what an invoice brought in: products whose stock stays, because they were counted since. */
+export interface StockKept {
+  stock_kept: string[];
+}
+
+/** A product as the start of a stock count needs it. */
+export interface CountableProduct {
+  id: number;
+  name: string;
+  generic_name: string | null;
+  barcode: string | null;
+  category_name: string | null;
+  parent_unit: string;
+  child_unit: string;
+  conversion_factor: number;
+  /** Everything not sold out, also what is expired or in quarantine. */
+  on_hand: number;
+  last_counted_at: string | null;
+  /** The open count it is in: a product is only counted in one at a time. */
+  open_count_id: number | null;
+}
+
+export interface CreateCycleCountInput {
+  name: string;
+  notes?: string | null;
+  assigned_to?: number | null;
+  /** What to count. With a list, also an empty one, the count starts at once. */
+  product_ids?: number[];
 }
 
 export interface Expense {
@@ -460,6 +550,10 @@ export interface InventoryAdjustment {
   /** Set when this adjustment reverses an earlier one (B6) — replaces the
    *  old sign-based heuristic and string-matched "already reversed" check. */
   reverses_adjustment_id?: number | null;
+  /** The stock count that booked it, or that keeps the stock as it is although an invoice from before was corrected. */
+  cycle_count_id?: number | null;
+  /** Booked because the invoice line that brought in this batch was corrected or deleted. */
+  corrects_batch_id?: number | null;
   // Joined fields
   product_name?: string;
   batch_number?: string;
@@ -582,7 +676,8 @@ export interface CreateBatchInput {
   quantity_base: number;
   cost_per_parent: number;
   cost_per_child?: number;
-  selling_price_parent: number;
+  /** Left out or 0: the cost plus the usual markup. */
+  selling_price_parent?: number;
   selling_price_child?: number;
   selling_price_parent_override?: number;
   cost_per_child_override?: number;
@@ -590,6 +685,8 @@ export interface CreateBatchInput {
   /** B7: a batch created with an already-past/-today expiry must start in
    *  quarantine, not active — the caller computes this against expiry_date. */
   status?: BatchStatus;
+  /** Its price also goes to batches whose price was set by hand. */
+  replace_own_prices?: boolean;
 }
 
 export interface UpdateBatchInput {
@@ -614,9 +711,12 @@ export interface UpdateBatchInput {
 
 export interface CreateTransactionInput {
   transaction_type: TransactionType;
+  /** Sum of the lines after their own discounts. */
   subtotal: number;
+  /** Discount on the whole sale only; line discounts are already in the lines. */
   discount_amount?: number;
   tax_amount?: number;
+  /** What the till showed. A sale that doesn't add up to it is refused. */
   total_amount: number;
   payment_method: PaymentMethod;
   bank_name?: string;
@@ -638,7 +738,7 @@ export interface CreateTransactionItemInput {
   batch_id?: number; // Optional — FIFO auto-selects if not provided
   quantity: number; // Display units (not base)
   unit_type: UnitType;
-  unit_price: number;
+  unit_price?: number; // Optional — the batch's own price if not provided
   discount_percent?: number;
 }
 
@@ -669,11 +769,8 @@ export interface CreateCashDropInput {
   reason?: string;
 }
 
-export interface BulkCreateProductInput {
-  /** When set, add stock to this exact existing product (Quick Stock Entry) instead
-   *  of matching by barcode/name. Also triggers selling-price propagation to the
-   *  product's other active batches, keeping its shelf price consistent. */
-  product_id?: number;
+/** A product as an invoice line, a file or quick entry describes it. */
+export interface ProductDetails {
   name: string;
   generic_name?: string;
   usage_instructions?: string;
@@ -683,15 +780,37 @@ export interface BulkCreateProductInput {
   child_unit?: string;
   conversion_factor?: number;
   min_stock_level?: number;
+}
+
+export interface BulkCreateProductInput extends ProductDetails {
+  /** This existing product, instead of the one with the row's barcode or name. */
+  product_id?: number;
+  /** For an existing product: replace its generic name, instructions, minimum stock and price with the row's. */
+  update?: boolean;
+  /** The product's other batches keep their prices, instead of taking the one of these goods. */
+  keep_other_prices?: boolean;
   batch_number?: string;
-  expiry_date: string;
-  quantity_base: number;
-  cost_per_parent: number;
+  expiry_date?: string;
+  /** In small units. 0 or left out: the product only. */
+  quantity_base?: number;
+  cost_per_parent?: number;
   /** Optional explicit small-unit cost; derived from the parent cost when omitted. */
   cost_per_child?: number;
-  selling_price_parent: number;
+  /** Left out or 0: as much as now, or the cost plus the usual markup (see usualPrices). */
+  selling_price_parent?: number;
   /** Optional explicit small-unit price; derived from the parent price when omitted. */
   selling_price_child?: number;
+}
+
+/** What became of a row, in the order the rows were sent. */
+export interface ImportedRow {
+  success: boolean;
+  name: string;
+  /** The product it went to. */
+  id?: number;
+  /** Whether there was no such product before. */
+  created?: boolean;
+  error?: string;
 }
 
 // ─── Bulk Price Update ───
@@ -1038,6 +1157,8 @@ export interface PurchaseItem {
   batch_number: string | null;
   notes: string | null;
   created_at: string;
+  /** Pack size when the line was received; the product's own can change later. */
+  conversion_factor_snapshot: number;
   // Joined fields
   product_name?: string;
   parent_unit?: string;
@@ -1120,26 +1241,29 @@ export interface UpdatePurchaseInput {
 export interface CreatePurchaseItemInput {
   product_id?: number;
   barcode?: string;
-  /** Generic (scientific) name and category from the invoice: an existing product takes them only when it has none. */
+  /** Details from the invoice: an existing product takes them only when it has none. */
   generic_name?: string;
+  usage_instructions?: string;
   category_name?: string;
-  new_product?: {
-    name: string;
-    generic_name?: string;
-    usage_instructions?: string;
-    category_name?: string;
-    barcode?: string;
-    parent_unit?: string;
-    child_unit?: string;
-    conversion_factor?: number;
-    min_stock_level?: number;
-  };
+  new_product?: ProductDetails;
   quantity: number;             // in parent units
   cost_per_parent: number;
   selling_price_parent: number;
   selling_price_child?: number;
   expiry_date: string;
   batch_number?: string;
+  /** The product's other batches keep their prices. */
+  keep_other_prices?: boolean;
+  /**
+   * The units the quantity, cost and prices above are given in (product_id
+   * lines; new_product has its own). Where the product's differ, the line is
+   * restated in the product's.
+   */
+  line_units?: {
+    parent_unit: string;
+    child_unit?: string | null;
+    conversion_factor?: number;
+  };
   /**
    * Match step: give the matched product (product_id) the invoice's units
    * before this line is received. `rescale_stock` says what existing stock
@@ -1195,11 +1319,6 @@ export interface EnrichedPendingItem extends PurchasePendingItem {
   invoice_reference: string | null;
   supplier_name: string | null;
   supplier_id: number | null;
-}
-
-export interface MergePurchasesInput {
-  targetId: number;
-  sourceIds: number[];
 }
 
 export interface CreatePurchaseInput {

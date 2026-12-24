@@ -2,13 +2,14 @@ import { useState, useCallback, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { api } from '@/api';
+import { api, localMessage } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
 import type { Product, Batch, ProductMovements, AuditEntry } from '@/api/types';
 import { formatCurrency, formatCost, formatDate, formatQuantity, unitLabel, displayInvoiceId } from '@/lib/utils';
-import { actionLabel, actionBadgeVariant, summarizeFieldNames } from '@/lib/audit';
+import { actionLabel, actionBadgeVariant, summarizeFieldNames, onlyProduct } from '@/lib/audit';
+import { ADJUSTMENT_LABELS, BATCH_STATUS_LABELS } from '@/lib/labels';
 import { AuditDetailDialog } from '@/components/admin/AuditDetailDialog';
-import { usePermission, useIsAdmin } from '@/hooks/usePermission';
+import { useAnyPermission, usePermission, useIsAdmin } from '@/hooks/usePermission';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { ProductForm } from './ProductForm';
 import { BatchForm } from './BatchForm';
@@ -30,6 +31,7 @@ import {
   ArrowLeft, Pencil, Plus, DollarSign, Power, PowerOff, Loader2,
   AlertTriangle, Trash2, ShieldAlert,
 } from 'lucide-react';
+import { packPrice } from '../../../core/common/batch-prices';
 
 // ---------------------------------------------------------------------------
 // Update-prices-by-product — small scoped dialog for the "Price updates"
@@ -97,12 +99,12 @@ function UpdatePricesDialog({
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label>{t('Selling price')} ({unitLabel(product.parent_unit, t)})</Label>
+            <Label>{t('Selling price')} ({unitLabel(product.parent_unit)})</Label>
             <Input type="number" min={1} value={parentPrice} onChange={(e) => setParentPrice(e.target.value)} autoFocus />
           </div>
           {hasChildUnit && (
             <div className="space-y-1.5">
-              <Label>{t('Selling price')} ({unitLabel(product.child_unit, t)}) <span className="text-muted-foreground">({t('optional — derived if blank')})</span></Label>
+              <Label>{t('Selling price')} ({unitLabel(product.child_unit)}) <span className="text-muted-foreground">({t('optional — derived if blank')})</span></Label>
               <Input type="number" min={0} value={childPrice} onChange={(e) => setChildPrice(e.target.value)} />
             </div>
           )}
@@ -136,7 +138,7 @@ export function ProductProfilePage() {
   const canManageProducts = usePermission('inventory.products.manage');
   const canDeleteProduct = usePermission('inventory.products.delete');
   const canManageBatches = usePermission('inventory.batches.manage');
-  const canReportDamage = usePermission('inventory.batches.damage');
+  const canReportDamage = useAnyPermission(['inventory.batches.damage', 'inventory.batches.adjust']);
 
   const [product, setProduct] = useState<Product | null>(null);
   const [loadingProduct, setLoadingProduct] = useState(true);
@@ -155,45 +157,32 @@ export function ProductProfilePage() {
   const [detailEntry, setDetailEntry] = useState<AuditEntry | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
 
-  const loadProduct = useCallback(async () => {
+  /** Any change here can touch the price, the stock, the movements and the history. */
+  const refresh = useCallback(async () => {
     if (!id) return;
-    setLoadingProduct(true);
-    try { setProduct(await api.products.getById(id)); }
-    catch { toast.error(t('Failed to load product')); setProduct(null); }
-    finally { setLoadingProduct(false); }
-  }, [id, t]);
+    await Promise.all([
+      api.products.getById(id).then(setProduct)
+        .catch(() => { toast.error(t('Failed to load product')); setProduct(null); })
+        .finally(() => setLoadingProduct(false)),
+      api.batches.getByProduct(id).then(setBatches)
+        .catch(() => setBatches([]))
+        .finally(() => setLoadingBatches(false)),
+      api.reports.productMovements(id).then(setMovements)
+        .catch(() => setMovements({ purchases: [], sales: [], adjustments: [] }))
+        .finally(() => setLoadingMovements(false)),
+      isAdmin && api.audit.getProductHistory(id).then((entries) => setHistory(entries.map((e) => onlyProduct(e, id))))
+        .catch(() => setHistory([]))
+        .finally(() => setLoadingHistory(false)),
+    ]);
+  }, [id, isAdmin, t]);
 
-  const loadBatches = useCallback(async () => {
-    if (!id) return;
-    setLoadingBatches(true);
-    try { setBatches(await api.batches.getByProduct(id)); }
-    catch { setBatches([]); }
-    finally { setLoadingBatches(false); }
-  }, [id]);
+  useEffect(() => {
+    setLoadingProduct(true); setLoadingBatches(true); setLoadingMovements(true); setLoadingHistory(true);
+    refresh();
+  }, [refresh]);
 
-  const loadMovements = useCallback(async () => {
-    if (!id) return;
-    setLoadingMovements(true);
-    try { setMovements(await api.reports.productMovements(id)); }
-    catch { setMovements({ purchases: [], sales: [], adjustments: [] }); }
-    finally { setLoadingMovements(false); }
-  }, [id]);
-
-  const loadHistory = useCallback(async () => {
-    if (!id || !isAdmin) return;
-    setLoadingHistory(true);
-    try { setHistory(await api.audit.getProductHistory(id)); }
-    catch { setHistory([]); }
-    finally { setLoadingHistory(false); }
-  }, [id, isAdmin]);
-
-  useEffect(() => { loadProduct(); }, [loadProduct]);
-  useEffect(() => { loadBatches(); }, [loadBatches]);
-  useEffect(() => { loadMovements(); }, [loadMovements]);
-  useEffect(() => { loadHistory(); }, [loadHistory]);
-
-  const pUnit = unitLabel(product?.parent_unit, t);
-  const cUnit = unitLabel(product?.child_unit, t);
+  const pUnit = unitLabel(product?.parent_unit);
+  const cUnit = unitLabel(product?.child_unit);
   const cf = product?.conversion_factor ?? 1;
   const qtyBase = (base: number) => formatQuantity(base, pUnit, cUnit, cf);
   const totalStock = batches.filter(b => b.status === 'active').reduce((s, b) => s + b.quantity_base, 0);
@@ -213,7 +202,7 @@ export function ProductProfilePage() {
       await api.products.delete(product.id);
       invalidateProducts();
       toast.success(t('Product deactivated'));
-      loadProduct();
+      refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('Failed to deactivate product'));
     }
@@ -225,7 +214,7 @@ export function ProductProfilePage() {
       await api.products.update(product.id, { is_active: 1 });
       invalidateProducts();
       toast.success(t('Product reactivated'));
-      loadProduct();
+      refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('Failed to reactivate product'));
     }
@@ -247,12 +236,13 @@ export function ProductProfilePage() {
       confirmLabel: t('Delete'),
     });
     if (!ok) return;
-    const result = await api.batches.bulkDelete([batch.id]);
-    if (result.deleted.length > 0) {
+    try {
+      const result = await api.batches.bulkDelete([batch.id]);
+      if (result.deleted.length === 0) throw new Error(localMessage(result.errors[0]?.reason ?? ''));
       toast.success(t('Batch deleted'));
-      loadBatches();
-    } else {
-      toast.error(result.errors[0]?.reason || t('Failed to delete batch'));
+      refresh();
+    } catch (err) {
+      toast.error((err as Error).message || t('Failed to delete batch'));
     }
   }
 
@@ -400,10 +390,10 @@ export function ProductProfilePage() {
                     <TableCell>{formatDate(b.expiry_date)}</TableCell>
                     <TableCell className="text-end tabular-nums">{qtyBase(b.quantity_base)}</TableCell>
                     <TableCell className="text-end tabular-nums">{formatCost(b.cost_per_parent)}</TableCell>
-                    <TableCell className="text-end tabular-nums">{formatCurrency(b.selling_price_parent_override || b.selling_price_parent || 0)}</TableCell>
+                    <TableCell className="text-end tabular-nums">{formatCurrency(packPrice(b))}</TableCell>
                     <TableCell>
                       <Badge variant={b.status === 'active' ? 'success' : b.status === 'quarantine' ? 'warning' : 'secondary'}>
-                        {t(b.status.charAt(0).toUpperCase() + b.status.slice(1))}
+                        {t(BATCH_STATUS_LABELS[b.status])}
                       </Badge>
                     </TableCell>
                     <TableCell className="text-end">
@@ -527,7 +517,7 @@ export function ProductProfilePage() {
                   return (
                     <TableRow key={i}>
                       <TableCell>{formatDate(a.created_at.slice(0, 10))}</TableCell>
-                      <TableCell>{a.reason?.trim() || t(a.type.charAt(0).toUpperCase() + a.type.slice(1))}</TableCell>
+                      <TableCell>{localMessage(a.reason?.trim() ?? '') || t(ADJUSTMENT_LABELS[a.type])}</TableCell>
                       <TableCell>{a.username ?? '—'}</TableCell>
                       <TableCell className={`text-end tabular-nums font-medium ${removed ? 'text-destructive' : 'text-emerald-600'}`}>
                         {removed ? '−' : '+'}{qtyBase(Math.abs(a.quantity_base))}
@@ -566,7 +556,7 @@ export function ProductProfilePage() {
                         {h.batch_number && <span className="ms-1 text-xs text-muted-foreground">({h.batch_number})</span>}
                       </TableCell>
                       <TableCell className="max-w-[360px] truncate text-xs text-muted-foreground" title={t('Click to see full before/after values')}>
-                        {summarizeFieldNames(h.old_values, h.new_values) || '—'}
+                        {summarizeFieldNames(h, t) || '—'}
                       </TableCell>
                       <TableCell className="text-sm">{h.username || '—'}</TableCell>
                     </TableRow>
@@ -583,19 +573,11 @@ export function ProductProfilePage() {
         open={productFormOpen}
         onOpenChange={setProductFormOpen}
         product={product}
-        onSaved={loadProduct}
+        onSaved={refresh}
       />
-      <BatchForm
-        open={batchFormOpen}
-        onOpenChange={setBatchFormOpen}
-        productId={product.id}
-        productName={product.name}
-        parentUnit={pUnit}
-        childUnit={cUnit}
-        conversionFactor={cf}
-        batch={editingBatch}
-        onSaved={loadBatches}
-      />
+      {batchFormOpen && (
+        <BatchForm product={product} batch={editingBatch} onClose={() => setBatchFormOpen(false)} onSaved={refresh} />
+      )}
       <DamageReportForm
         open={!!damageBatch}
         onOpenChange={(o) => { if (!o) setDamageBatch(null); }}
@@ -604,13 +586,13 @@ export function ProductProfilePage() {
         parentUnit={pUnit}
         childUnit={cUnit}
         conversionFactor={cf}
-        onSaved={() => { loadBatches(); loadMovements(); }}
+        onSaved={refresh}
       />
       <UpdatePricesDialog
         open={priceDialogOpen}
         onOpenChange={setPriceDialogOpen}
         product={product}
-        onSaved={() => { loadProduct(); loadBatches(); }}
+        onSaved={refresh}
       />
       <AuditDetailDialog open={detailOpen} onOpenChange={setDetailOpen} entry={detailEntry} />
     </div>

@@ -2,18 +2,25 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Search, Plus, Trash2, Check, Loader2, PackagePlus, ArrowLeft, ArrowRight } from 'lucide-react';
+import { Search, Plus, Trash2, Check, Loader2, PackagePlus, ArrowLeft } from 'lucide-react';
 import type { Product } from '@/api/types';
-import { api } from '@/api';
+import { api, localMessage } from '@/api';
 import { loadProducts } from '@/stores/products.store';
 import { formatCurrency, formatQuantity, unitLabel, parseCost } from '@/lib/utils';
-import { useSettingsStore } from '@/stores/settings.store';
+import { nextBatchNumber } from '@/lib/batch-number';
+import { useNumberSetting } from '@/stores/settings.store';
 import { Input } from '@/components/ui/input';
+import { UnitInput } from '@/components/ui/unit-input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
+import { ExpiryInput } from '@/components/ui/expiry-input';
 import { QtyInput } from '@/components/ui/qty-input';
+import { isExpired } from '../../../core/common/expiry';
+import { lineTotal } from '../../../core/common/purchase-lines';
+import { MarginNote, MarkupInput } from './PriceFields';
+import { priceInput, typedPricesOf, typePrice, workOutPrices, type PriceField, type TypedPrices } from './price-entry';
 
 interface QuickRow {
   _key: string;
@@ -30,13 +37,7 @@ interface QuickRow {
   minStock: number;
   currentStockBase: number; // existing products: stock on hand, for context
   qtyBase: number;
-  cost: number;            // per parent unit
-  costSmall: number;        // per small unit
-  costSmallTouched: boolean;
-  sell: number;             // per parent unit (0 → backend applies default markup)
-  sellTouched: boolean;
-  sellSmall: number;        // per small unit
-  sellSmallTouched: boolean;
+  prices: TypedPrices;
   expiry: string;
   batchNumber: string;
 }
@@ -44,30 +45,10 @@ interface QuickRow {
 let _seq = 0;
 const newKey = () => `qse-${Date.now()}-${_seq++}`;
 
-/** Default batch number, same convention as BatchForm / the product form: BN-YYYYMMDD-XXX */
-let _batchSeq = 0;
-function generateBatchNumber(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  _batchSeq = (_batchSeq % 999) + 1;
-  return `BN-${y}${m}${day}-${String(_batchSeq).padStart(3, '0')}`;
-}
-
-function todayStr(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-
 export function QuickStockEntryPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const navigate = useNavigate();
-  const isRtl = i18n.dir() === 'rtl';
-  const BackIcon = isRtl ? ArrowRight : ArrowLeft;
-  const getSetting = useSettingsStore((s) => s.getSetting);
-  const defaultMarkup = Number(getSetting('default_markup_percent', '20')) || 20;
+  const defaultMarkup = useNumberSetting('default_markup_percent');
 
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
@@ -115,17 +96,13 @@ export function QuickStockEntryPage() {
       minStock: p.min_stock_level ?? 0,
       currentStockBase: p.total_stock_base ?? 0,
       qtyBase: 0,
-      cost: 0,
-      costSmall: 0,
-      costSmallTouched: false,
       // Prefill with the product's current effective prices so a plain restock
       // keeps the shelf price unless the user changes it.
-      sell: p.selling_price ?? 0,
-      sellTouched: (p.selling_price ?? 0) > 0,
-      sellSmall: p.selling_price_child ?? 0,
-      sellSmallTouched: (p.selling_price_child ?? 0) > 0,
+      prices: typedPricesOf({
+        cost_per_parent: 0, selling_price_parent: p.selling_price, selling_price_child: p.selling_price_child,
+      }, cf),
       expiry: '',
-      batchNumber: generateBatchNumber(),
+      batchNumber: nextBatchNumber(),
     }]);
     setQuery('');
     setSearchOpen(false);
@@ -148,38 +125,22 @@ export function QuickStockEntryPage() {
       minStock: 0,
       currentStockBase: 0,
       qtyBase: 0,
-      cost: 0,
-      costSmall: 0,
-      costSmallTouched: false,
-      sell: 0,
-      sellTouched: false,
-      sellSmall: 0,
-      sellSmallTouched: false,
+      prices: {},
       expiry: '',
-      batchNumber: generateBatchNumber(),
+      batchNumber: nextBatchNumber(),
     }]);
     setQuery('');
     setSearchOpen(false);
     searchRef.current?.focus();
   }
 
-  /** Update a row and re-derive untouched prices: cost → sell (markup) and both small-unit values (floor division). */
   function update(key: string, patch: Partial<QuickRow>) {
-    setRows((prev) => prev.map((r) => {
-      if (r._key !== key) return r;
-      const next = { ...r, ...patch };
-      const cf = next.cf > 1 ? next.cf : 1;
-      if (patch.cost !== undefined && !next.sellTouched) {
-        next.sell = next.cost > 0 ? Math.round(next.cost * (1 + defaultMarkup / 100)) : 0;
-      }
-      if ((patch.cost !== undefined || patch.cf !== undefined) && !next.costSmallTouched) {
-        next.costSmall = next.cost > 0 && cf > 1 ? Math.floor((next.cost / cf) * 1000) / 1000 : 0;
-      }
-      if ((patch.cost !== undefined || patch.sell !== undefined || patch.cf !== undefined) && !next.sellSmallTouched) {
-        next.sellSmall = next.sell > 0 && cf > 1 ? Math.floor(next.sell / cf) : 0;
-      }
-      return next;
-    }));
+    setRows((prev) => prev.map((r) => (r._key === key ? { ...r, ...patch } : r)));
+  }
+
+  /** What was typed for a row and what the other prices work out to. */
+  function pricesOf(r: QuickRow) {
+    return workOutPrices(r.prices, { packSize: r.cf, markup: defaultMarkup });
   }
 
   function removeRow(key: string) {
@@ -192,17 +153,15 @@ export function QuickStockEntryPage() {
     if (r.isNew && r.cf > 1 && !r.childUnit.trim()) return t('Small unit is required when conversion factor > 1');
     if (r.qtyBase > 0) {
       if (!r.expiry) return t('Expiry date is required for stock');
-      if (r.expiry <= todayStr()) return t('Expiry date must be in the future');
-      if (r.cost <= 0) return t('Cost is required for stock');
+      if (isExpired(r.expiry)) return t('Expiry date is in the past');
+      if (!r.prices.cost) return t('Cost is required for stock');
     }
     return null;
   }
 
   const firstError = rows.map(rowError).find(Boolean) ?? null;
   const canSave = rows.length > 0 && !firstError && !saving;
-  const grandTotal = rows.reduce(
-    (sum, r) => sum + Math.round((r.cost * r.qtyBase) / (r.cf > 1 ? r.cf : 1)), 0,
-  );
+  const grandTotal = rows.reduce((sum, r) => sum + lineTotal(r.qtyBase / r.cf, r.prices.cost ?? 0), 0);
 
   async function handleSave() {
     if (rows.length === 0) return;
@@ -224,13 +183,10 @@ export function QuickStockEntryPage() {
         batch_number: r.batchNumber.trim() || undefined,
         expiry_date: r.expiry,
         quantity_base: r.qtyBase,
-        cost_per_parent: r.cost,
-        cost_per_child: r.cf > 1 && r.costSmall > 0 ? r.costSmall : undefined,
-        selling_price_parent: r.sell, // 0 → backend applies default markup
-        selling_price_child: r.cf > 1 && r.sellSmall > 0 ? r.sellSmall : undefined,
+        ...priceInput(pricesOf(r), r.cf),
       }));
 
-      const results = await api.products.bulkCreate(items as unknown[]);
+      const results = await api.products.bulkCreate(items);
       const ok = results.filter((x) => x.success).length;
       const failed = results.length - ok;
 
@@ -240,7 +196,7 @@ export function QuickStockEntryPage() {
       if (failed > 0) {
         const firstFail = results.find((x) => !x.success);
         toast.error(t('{{count}} row(s) failed', { count: failed })
-          + (firstFail?.error ? `: ${firstFail.error}` : ''));
+          + (firstFail?.error ? `: ${localMessage(firstFail.error)}` : ''));
       }
       if (ok > 0) {
         // Keep only the failed rows so they can be corrected and retried.
@@ -262,7 +218,7 @@ export function QuickStockEntryPage() {
       {/* Header */}
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="ghost" size="icon" onClick={() => navigate('/inventory')} title={t('Back to Inventory')}>
-          <BackIcon className="h-5 w-5" />
+          <ArrowLeft className="h-5 w-5" />
         </Button>
         <div className="flex-1 min-w-48">
           <h1 className="text-2xl font-bold flex items-center gap-2">
@@ -361,8 +317,10 @@ export function QuickStockEntryPage() {
         ) : rows.map((r) => {
           const err = rowError(r);
           const hasSmall = r.cf > 1;
-          const pUnit = unitLabel(r.parentUnit, t, t('unit'));
-          const cUnit = unitLabel(r.childUnit, t, t('unit'));
+          const { cost, price, unitCost, unitPrice } = pricesOf(r);
+          const enter = (field: PriceField, amount: number) => update(r._key, { prices: typePrice(r.prices, field, amount, r.cf) });
+          const pUnit = unitLabel(r.parentUnit, 'unit');
+          const cUnit = unitLabel(r.childUnit, 'unit');
           // Don't repeat the generic name when it's already part of the product name.
           const showGeneric = !!r.genericName
             && !r.productName.toLowerCase().includes(r.genericName.toLowerCase());
@@ -440,14 +398,14 @@ export function QuickStockEntryPage() {
                     <>
                       <div className="space-y-1">
                         <Label className="text-xs text-muted-foreground">{t('Base Unit')}</Label>
-                        <Input value={r.parentUnit}
-                          onChange={(e) => update(r._key, { parentUnit: e.target.value })}
+                        <UnitInput value={r.parentUnit}
+                          onChange={(unit) => update(r._key, { parentUnit: unit })}
                           className="h-8 w-24" placeholder={t('Box')} />
                       </div>
                       <div className="space-y-1">
                         <Label className="text-xs text-muted-foreground">{t('Small Unit')}</Label>
-                        <Input value={r.childUnit}
-                          onChange={(e) => update(r._key, { childUnit: e.target.value, ...(e.target.value ? {} : { cf: 1 }) })}
+                        <UnitInput value={r.childUnit}
+                          onChange={(unit) => update(r._key, { childUnit: unit, ...(unit ? {} : { cf: 1 }) })}
                           className="h-8 w-24" placeholder={t('Optional')} />
                       </div>
                       <div className="space-y-1">
@@ -483,43 +441,33 @@ export function QuickStockEntryPage() {
                   <div className="flex flex-wrap items-end gap-2 border-s ps-4">
                   <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">{t('Cost')}/{pUnit}</Label>
-                    <Input type="number" min={0} step={0.001} value={r.cost || ''}
-                      onChange={(e) => update(r._key, { cost: parseCost(e.target.value) })}
+                    <Input type="number" min={0} step={0.001} value={cost || ''}
+                      onChange={(e) => enter('cost', Math.max(0, parseCost(e.target.value)))}
                       className="h-8 w-24" placeholder="0" />
                   </div>
                   {hasSmall && (
                     <div className="space-y-1">
                       <Label className="text-xs text-muted-foreground">{t('Cost')}/{cUnit}</Label>
-                      <Input type="number" min={0} step={0.001} value={r.costSmall || ''}
-                        onChange={(e) => update(r._key, { costSmall: parseCost(e.target.value), costSmallTouched: true })}
+                      <Input type="number" min={0} step={0.001} value={unitCost || ''}
+                        onChange={(e) => enter('unitCost', Math.max(0, parseCost(e.target.value)))}
                         className="h-8 w-24" placeholder={t('auto')} />
                     </div>
                   )}
                   <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">{t('Margin')} %</Label>
-                    {/* Typing a margin sets the base sell price from the cost. */}
-                    <Input type="number"
-                      className="h-8 w-20 text-end"
-                      value={r.cost > 0 && r.sell > 0 ? Math.round(((r.sell - r.cost) / r.cost) * 100) : ''}
-                      disabled={r.cost <= 0}
-                      placeholder="%"
-                      onChange={(e) => {
-                        const m = Number(e.target.value);
-                        if (!Number.isFinite(m) || r.cost <= 0) return;
-                        update(r._key, { sell: Math.max(0, Math.round(r.cost * (1 + m / 100))), sellTouched: true });
-                      }} />
+                    <MarkupInput className="h-8 w-20 text-end" cost={cost} price={price} onPrice={(p) => enter('price', p)} />
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">{t('Sell')}/{pUnit}</Label>
-                    <Input type="number" min={0} value={r.sell || ''}
-                      onChange={(e) => update(r._key, { sell: Math.round(Number(e.target.value) || 0), sellTouched: true })}
+                    <Input type="number" min={0} value={price || ''}
+                      onChange={(e) => enter('price', Math.max(0, Math.round(Number(e.target.value) || 0)))}
                       className="h-8 w-24" placeholder={t('auto')} />
                   </div>
                   {hasSmall && (
                     <div className="space-y-1">
                       <Label className="text-xs text-muted-foreground">{t('Sell')}/{cUnit}</Label>
-                      <Input type="number" min={0} value={r.sellSmall || ''}
-                        onChange={(e) => update(r._key, { sellSmall: Math.round(Number(e.target.value) || 0), sellSmallTouched: true })}
+                      <Input type="number" min={0} value={unitPrice || ''}
+                        onChange={(e) => enter('unitPrice', Math.max(0, Math.round(Number(e.target.value) || 0)))}
                         className="h-8 w-24" placeholder={t('auto')} />
                     </div>
                   )}
@@ -527,9 +475,7 @@ export function QuickStockEntryPage() {
                   <div className="flex flex-wrap items-end gap-2 border-s ps-4">
                   <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">{t('Expiry Date')}</Label>
-                    <Input type="date" value={r.expiry}
-                      onChange={(e) => update(r._key, { expiry: e.target.value })}
-                      className="h-8 w-40" />
+                    <ExpiryInput value={r.expiry} onChange={(expiry) => update(r._key, { expiry })} className="h-8 w-24" aria-label={t('Expiry Date')} />
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">{t('Batch #')}</Label>
@@ -541,26 +487,17 @@ export function QuickStockEntryPage() {
                 </div>
 
                 {/* Summary line: quantity, margin, line total */}
-                {(r.qtyBase > 0 || r.cost > 0) && (
+                {(r.qtyBase > 0 || cost > 0) && (
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
                     {r.qtyBase > 0 && (
                       <span className="text-muted-foreground">
                         {t('Total')}: {formatQuantity(r.qtyBase, pUnit, cUnit, r.cf)}
                       </span>
                     )}
-                    {r.cost > 0 && r.sell > 0 && (() => {
-                      const marginPct = Math.round(((r.sell - r.cost) / r.cost) * 100);
-                      const color = marginPct >= defaultMarkup ? 'text-green-600'
-                        : marginPct >= defaultMarkup / 2 ? 'text-yellow-600' : 'text-destructive';
-                      return (
-                        <span className={color}>
-                          {t('Margin')}: {marginPct}% ({formatCurrency(r.sell - r.cost)})
-                        </span>
-                      );
-                    })()}
-                    {r.qtyBase > 0 && r.cost > 0 && (
+                    {cost > 0 && price > 0 && <MarginNote cost={cost} price={price} usual={defaultMarkup} />}
+                    {r.qtyBase > 0 && cost > 0 && (
                       <span className="font-medium">
-                        {t('Line Total')}: {formatCurrency(Math.round((r.cost * r.qtyBase) / (r.cf > 1 ? r.cf : 1)))}
+                        {t('Line Total')}: {formatCurrency(lineTotal(r.qtyBase / r.cf, cost))}
                       </span>
                     )}
                   </div>

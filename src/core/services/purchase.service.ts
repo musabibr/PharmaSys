@@ -1,7 +1,5 @@
 import type { PurchaseRepository } from '../repositories/sql/purchase.repository';
 import type { SupplierRepository } from '../repositories/sql/supplier.repository';
-import type { ProductRepository } from '../repositories/sql/product.repository';
-import type { CategoryRepository } from '../repositories/sql/category.repository';
 import type { BaseRepository } from '../repositories/sql/base.repository';
 import type { EventBus } from '../events/event-bus';
 import type {
@@ -12,13 +10,20 @@ import type {
   UpdatePurchaseInput, ExpensePaymentMethod,
   PaymentAdjustmentStrategy, PurchasePendingItem, EnrichedPendingItem,
   SupplierProductFilters, SupplierProductRecord,
-  ProductSupplierRecord, PurchaseMatchContext,
+  ProductDetails, UpdateProductInput, ProductSupplierRecord, PurchaseMatchContext,
+  PurchasePaymentStatus, StockKept,
 } from '../types/models';
+import type { BatchService } from './batch.service';
+import type { ProductService, ReceivingProduct } from './product.service';
 import { Validate } from '../common/validation';
 import { Money } from '../common/money';
-import { normalizeExpiry, NO_EXPIRY_SENTINEL, todayLocalISO } from '../common/expiry';
-import { NotFoundError, ValidationError, BusinessRuleError, InternalError } from '../types/errors';
+import { packPrice } from '../common/batch-prices';
+import { lineTotal, parkedLineTotal } from '../common/purchase-lines';
+import { restateLine } from '../common/purchase-match';
+import { isNoExpiry, todayLocalISO } from '../common/expiry';
+import { NotFoundError, ValidationError, BusinessRuleError, InternalError, TotalMismatchError } from '../types/errors';
 import { diffValues } from '../common/audit-diff';
+import { addDaysISO } from '../common/dates';
 
 /** How purchases reach the purchase orders they deliver, without depending on the order service. */
 export interface PurchaseOrderLinker {
@@ -28,23 +33,16 @@ export interface PurchaseOrderLinker {
   relink(purchaseId: number, purchaseOrderId: number): Promise<void>;
 }
 
-/** Gives an existing product new units (as editing the product does), inside the purchase's transaction. */
-export interface ProductUnitUpdater {
-  apply(productId: number, units: { parent_unit: string; child_unit: string; conversion_factor: number; rescale_stock: 'keep_units' | 'keep_packs' }, userId: number): Promise<void>;
-}
-
 export class PurchaseService {
   constructor(
     private readonly purchaseRepo: PurchaseRepository,
     private readonly supplierRepo: SupplierRepository,
     private readonly base:         BaseRepository,
     private readonly bus:          EventBus,
-    private readonly productRepo:  ProductRepository,
-    private readonly categoryRepo: CategoryRepository,
+    private readonly products:     ProductService,
+    private readonly batches:      BatchService,
     /** Matches invoices to purchase orders (L4). */
     private readonly orders?: PurchaseOrderLinker,
-    /** Applies the invoice's units to a matched product (Match step). */
-    private readonly productUnits?: ProductUnitUpdater,
   ) {}
 
   // ─── Supplier CRUD ───────────────────────────────────────────────────────────
@@ -190,9 +188,7 @@ export class PurchaseService {
     limit?: number,
   ): Promise<PaginatedResult<ProductSupplierRecord>> {
     Validate.id(productId, 'Product');
-    const product = await this.productRepo.getById(productId);
-    if (!product) throw new NotFoundError('Product', productId);
-
+    await this.products.getById(productId);
     return await this.purchaseRepo.getSuppliersByProduct(productId, page, limit);
   }
 
@@ -223,15 +219,12 @@ export class PurchaseService {
       data.total_amount = Money.round(Validate.nonNegativeNumber(data.total_amount, 'Total amount'));
     }
 
-    await this.purchaseRepo.update(id, data);
-
-    // If total_amount was changed, recalculate payment status
-    if (data.total_amount !== undefined) {
-      const paidTotal = await this.purchaseRepo.getPaidTotal(id);
-      const newStatus = paidTotal >= data.total_amount ? 'paid' as const
-        : paidTotal > 0 ? 'partial' as const : 'unpaid' as const;
-      await this.purchaseRepo.updateTotals(id, paidTotal, newStatus);
-    }
+    await this.base.inTransaction(async () => {
+      await this.purchaseRepo.update(id, data);
+      if (data.total_amount !== undefined && data.total_amount !== existing.total_amount) {
+        await this._applyTotal(id, data.total_amount);
+      }
+    });
 
     // Diff against the full before-state — the hardcoded 4-field oldValues
     // above missed total_amount/alert_days_before edits entirely (newValues
@@ -370,17 +363,7 @@ export class PurchaseService {
 
       // Insert new payments
       for (const p of newPayments) {
-        await this.purchaseRepo.insertPayment({
-          purchase_id: purchaseId,
-          due_date: p.due_date,
-          amount: Math.round(p.amount),
-          is_paid: 0,
-          paid_date: null,
-          payment_method: null,
-          reference_number: null,
-          expense_id: null,
-          paid_by_user_id: null,
-        });
+        await this._addInstalment(purchaseId, p.due_date, Math.round(p.amount));
       }
     });
 
@@ -395,7 +378,7 @@ export class PurchaseService {
 
   // ─── Delete Purchase ────────────────────────────────────────────────────────
 
-  async deletePurchase(id: number, userId: number, force = false): Promise<void> {
+  async deletePurchase(id: number, userId: number, force = false): Promise<StockKept> {
     Validate.id(id);
     const existing = await this.purchaseRepo.getById(id);
     if (!existing) throw new NotFoundError('Purchase', id);
@@ -410,16 +393,14 @@ export class PurchaseService {
       }
     }
 
-    // Collect batch IDs before deletion (CASCADE will remove purchase_items)
-    const batchIds = await this.purchaseRepo.getItemBatchIds(id);
-
+    const stock_kept: string[] = [];
     await this.base.inTransaction(async () => {
-      // Delete purchase (CASCADE removes items + payments)
+      // CASCADE removes the lines and payments with the purchase
+      const lines = await this.purchaseRepo.getItems(id);
       await this.purchaseRepo.delete(id);
-
-      // Clean up orphan batches (only those not referenced by any transaction)
-      for (const batchId of batchIds) {
-        await this.purchaseRepo.deleteBatchIfOrphan(batchId);
+      for (const line of lines) {
+        const changed = await this.batches.takeBack(line, `Purchase ${existing.purchase_number} deleted`, userId);
+        if (!changed && !stock_kept.includes(line.product_name!)) stock_kept.push(line.product_name!);
       }
     });
 
@@ -432,6 +413,7 @@ export class PurchaseService {
         supplier_name: existing.supplier_name,
       },
     });
+    return { stock_kept };
   }
 
   // ─── Add Items to Purchase ──────────────────────────────────────────────────
@@ -455,55 +437,13 @@ export class PurchaseService {
       if (purchase.purchase_order_id && this.orders) await this.orders.relink(purchaseId, purchase.purchase_order_id);
 
       // 2. Calculate additional total
-      const additionalTotal = items.reduce(
-        (sum, it) => sum + Money.round(it.quantity * it.cost_per_parent), 0
-      );
+      const additionalTotal = items.reduce((sum, it) => sum + lineTotal(it.quantity, it.cost_per_parent), 0);
       const newTotal = purchase.total_amount + additionalTotal;
 
-      // 3. Update total amount
-      await this.purchaseRepo.updateTotalAmount(purchaseId, newTotal);
+      // 3. The unpaid instalments and the payment status follow the new total
+      const { status: newStatus } = await this._applyTotal(purchaseId, newTotal);
 
-      // 4. Adjust installment schedule to cover the additional total
-      //    Without this, installments sum to less than purchase total → stuck at 'partial'
-      const unpaid = await this.purchaseRepo.getUnpaidPayments(purchaseId);
-      if (unpaid.length > 0) {
-        // Add the additional total to the last unpaid installment
-        const last = unpaid[unpaid.length - 1];
-        await this.purchaseRepo.updatePaymentAmount(last.id, last.amount + additionalTotal);
-      } else {
-        // All installments are already paid — create a new one for the additional amount
-        const today = new Date().toISOString().slice(0, 10);
-        const lastPayment = purchase.payments?.[purchase.payments.length - 1];
-        let dueDate = today;
-        if (lastPayment) {
-          const d = new Date(lastPayment.due_date + 'T00:00:00Z');
-          d.setUTCDate(d.getUTCDate() + 30);
-          dueDate = d.toISOString().slice(0, 10);
-        }
-        await this.purchaseRepo.insertPayment({
-          purchase_id: purchaseId,
-          due_date: dueDate,
-          amount: additionalTotal,
-          is_paid: 0,
-          paid_date: null,
-          payment_method: null,
-          reference_number: null,
-          expense_id: null,
-          paid_by_user_id: null,
-        });
-      }
-
-      // 5. Recalculate payment status using fresh total_paid from DB
-      const totalPaid = await this.purchaseRepo.getPaidTotal(purchaseId);
-      const newStatus = totalPaid >= newTotal
-        ? 'paid' as const
-        : totalPaid > 0
-          ? 'partial' as const
-          : 'unpaid' as const;
-
-      await this.purchaseRepo.updateTotals(purchaseId, totalPaid, newStatus);
-
-      // 6. Emit event
+      // 4. Emit event
       this.bus.emit('entity:mutated', {
         action: 'ADD_PURCHASE_ITEMS', table: 'purchase_items',
         recordId: purchaseId, userId,
@@ -515,7 +455,7 @@ export class PurchaseService {
         },
       });
 
-      // 7. Return updated purchase
+      // 5. Return updated purchase
       return (await this.purchaseRepo.getById(purchaseId))!;
     });
   }
@@ -537,25 +477,28 @@ export class PurchaseService {
     // Compute total: trust data.total_amount when provided (user may override the items sum
     // to match the supplier's invoice, e.g. when the invoice includes non-itemised fees).
     // Fall back to summing item costs only when total_amount is absent.
-    const hasItems = Array.isArray(data.items) && data.items.length > 0;
-    const itemsComputedTotal = hasItems
-      ? data.items!.reduce((sum, it) => sum + Money.round(it.quantity * it.cost_per_parent), 0)
-      : 0;
+    // Parked lines are on the invoice as well, so they count.
+    const items = Array.isArray(data.items) ? data.items : [];
+    const parkedItems = Array.isArray(data.pending_items) ? data.pending_items : [];
+    const hasItems = items.length > 0;
+    const hasLines = hasItems || parkedItems.length > 0;
+    const itemsComputedTotal =
+      items.reduce((sum, it) => sum + lineTotal(it.quantity, it.cost_per_parent), 0) +
+      parkedItems.reduce((sum, it) => sum + parkedLineTotal(it.raw_data), 0);
     const totalAmount = (data.total_amount && data.total_amount > 0)
       ? Money.round(data.total_amount)
-      : hasItems
+      : hasLines
         ? itemsComputedTotal
         : Money.round(Validate.positiveNumber(data.total_amount, 'Total amount'));
 
     let finalNotes = data.notes ?? null;
-    if (hasItems && data.total_amount && data.total_amount > 0) {
+    if (hasLines && data.total_amount && data.total_amount > 0) {
       const delta = Math.abs(totalAmount - itemsComputedTotal);
       const threshold = Math.max(0.05 * itemsComputedTotal, 100);
       if (delta > threshold) {
         if (!data.force_confirm_mismatch) {
-          throw new ValidationError(
-            `Purchase total (${Money.format(totalAmount)}) differs significantly from the sum of items (${Money.format(itemsComputedTotal)}). Please confirm if this is intentional.`,
-            'TOTAL_MISMATCH'
+          throw new TotalMismatchError(
+            `Purchase total (${Money.format(totalAmount)}) differs significantly from the sum of items (${Money.format(itemsComputedTotal)}). Please confirm if this is intentional.`
           );
         }
         const deltaText = `[Delta: ${totalAmount > itemsComputedTotal ? '+' : '-'}${Money.format(delta)}]`;
@@ -563,11 +506,8 @@ export class PurchaseService {
       }
     }
 
-    let supplierName: string | null = null;
-    if (data.supplier_id) {
-      const supplier = await this.supplierRepo.getById(data.supplier_id);
-      if (!supplier) throw new NotFoundError('Supplier', data.supplier_id);
-      supplierName = supplier.name;
+    if (data.supplier_id && !await this.supplierRepo.getById(data.supplier_id)) {
+      throw new NotFoundError('Supplier', data.supplier_id);
     }
 
     // Validate payment plan
@@ -581,12 +521,6 @@ export class PurchaseService {
     const isPaidInFull = data.payment_plan.type === 'full';
     const initialStatus = isPaidInFull ? 'paid' as const : 'unpaid' as const;
     const initialPaid = isPaidInFull ? totalAmount : 0;
-
-    // Build descriptive label for expenses
-    const invoiceLabel = data.invoice_reference
-      ? `Invoice #${data.invoice_reference}`
-      : purchaseNumber;
-    const supplierLabel = supplierName ? ` — ${supplierName}` : '';
 
     // Everything in one transaction
     return await this.base.inTransaction(async () => {
@@ -632,18 +566,7 @@ export class PurchaseService {
       } else if (data.payment_plan.installments) {
         const insertedPaymentIds: number[] = [];
         for (const inst of data.payment_plan.installments) {
-          const payId = await this.purchaseRepo.insertPayment({
-            purchase_id: purchaseId,
-            due_date: inst.due_date,
-            amount: inst.amount,
-            is_paid: 0,
-            paid_date: null,
-            payment_method: null,
-            reference_number: null,
-            expense_id: null,
-            paid_by_user_id: null,
-          });
-          insertedPaymentIds.push(payId);
+          insertedPaymentIds.push(await this._addInstalment(purchaseId, inst.due_date, inst.amount));
         }
 
         // Handle initial (upfront) payment atomically within the same transaction
@@ -693,11 +616,7 @@ export class PurchaseService {
             }
           }
 
-          // Update purchase totals
-          const newPaidTotal = await this.purchaseRepo.getPaidTotal(purchaseId);
-          const newStatus = newPaidTotal >= totalAmount ? 'paid' as const
-            : newPaidTotal > 0 ? 'partial' as const : 'unpaid' as const;
-          await this.purchaseRepo.updateTotals(purchaseId, newPaidTotal, newStatus);
+          await this._refreshPaid(purchaseId, totalAmount);
         }
       }
 
@@ -783,7 +702,7 @@ export class PurchaseService {
     }
 
     return await this.base.inTransaction(async () => {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = todayLocalISO();
 
       // 1. Mark payment as paid (no expense — supplier payments are capital outflow, not operational expense)
       await this.purchaseRepo.markPaymentPaid(
@@ -851,20 +770,7 @@ export class PurchaseService {
             if (unpaid.length > 0) {
               await this.purchaseRepo.updatePaymentAmount(unpaid[0].id, unpaid[0].amount + deficit);
             } else {
-              // No unpaid installments left — create a new one for the deficit
-              const dueDate = new Date(payment.due_date + 'T00:00:00Z');
-              dueDate.setUTCDate(dueDate.getUTCDate() + 30);
-              await this.purchaseRepo.insertPayment({
-                purchase_id: purchase.id,
-                due_date: dueDate.toISOString().slice(0, 10),
-                amount: deficit,
-                is_paid: 0,
-                paid_date: null,
-                payment_method: null,
-                reference_number: null,
-                expense_id: null,
-                paid_by_user_id: null,
-              });
+              await this._addInstalment(purchase.id, addDaysISO(payment.due_date, 30), deficit);
             }
           } else if (strategy === 'spread') {
             // Spread deficit equally among remaining unpaid installments
@@ -876,49 +782,16 @@ export class PurchaseService {
                 await this.purchaseRepo.updatePaymentAmount(unpaid[i].id, unpaid[i].amount + extra);
               }
             } else {
-              // No unpaid installments left — create a new one for the deficit
-              const dueDate = new Date(payment.due_date + 'T00:00:00Z');
-              dueDate.setUTCDate(dueDate.getUTCDate() + 30);
-              await this.purchaseRepo.insertPayment({
-                purchase_id: purchase.id,
-                due_date: dueDate.toISOString().slice(0, 10),
-                amount: deficit,
-                is_paid: 0,
-                paid_date: null,
-                payment_method: null,
-                reference_number: null,
-                expense_id: null,
-                paid_by_user_id: null,
-              });
+              await this._addInstalment(purchase.id, addDaysISO(payment.due_date, 30), deficit);
             }
           } else if (strategy === 'new_installment') {
-            // Create a new installment for the deficit
-            const dueDate = new Date(payment.due_date + 'T00:00:00Z');
-            dueDate.setUTCDate(dueDate.getUTCDate() + 30);
-            await this.purchaseRepo.insertPayment({
-              purchase_id: purchase.id,
-              due_date: dueDate.toISOString().slice(0, 10),
-              amount: deficit,
-              is_paid: 0,
-              paid_date: null,
-              payment_method: null,
-              reference_number: null,
-              expense_id: null,
-              paid_by_user_id: null,
-            });
+            await this._addInstalment(purchase.id, addDaysISO(payment.due_date, 30), deficit);
           }
         }
       }
 
       // 4. Recalculate totals
-      const totalPaid = await this.purchaseRepo.getPaidTotal(purchase.id);
-      const newStatus = totalPaid >= purchase.total_amount
-        ? 'paid' as const
-        : totalPaid > 0
-          ? 'partial' as const
-          : 'unpaid' as const;
-
-      await this.purchaseRepo.updateTotals(purchase.id, totalPaid, newStatus);
+      const { status: newStatus } = await this._refreshPaid(purchase.id, purchase.total_amount);
 
       // 5. Emit event (includes adjustment details for audit trail)
       this.bus.emit('entity:mutated', {
@@ -943,6 +816,81 @@ export class PurchaseService {
 
   // ─── Private Helpers ─────────────────────────────────────────────────────────
 
+  /** Schedule an unpaid instalment. Returns its id. */
+  private async _addInstalment(purchaseId: number, dueDate: string, amount: number): Promise<number> {
+    return await this.purchaseRepo.insertPayment({
+      purchase_id: purchaseId,
+      due_date: dueDate,
+      amount,
+      is_paid: 0,
+      paid_date: null,
+      payment_method: null,
+      reference_number: null,
+      expense_id: null,
+      paid_by_user_id: null,
+    });
+  }
+
+  /** Recalculate what was paid on an invoice, and its payment status. */
+  private async _refreshPaid(purchaseId: number, total: number): Promise<{ paid: number; status: PurchasePaymentStatus }> {
+    const paid = await this.purchaseRepo.getPaidTotal(purchaseId);
+    const status = paid >= total ? 'paid' : paid > 0 ? 'partial' : 'unpaid';
+    await this.purchaseRepo.updateTotals(purchaseId, paid, status);
+    return { paid, status };
+  }
+
+  /**
+   * Change an invoice's total and what follows from it: the unpaid instalments
+   * add up to what is still owed, or the invoice could never be paid off (or
+   * would be overpaid). The last instalments take the change; one that drops
+   * to 0 is removed.
+   */
+  private async _applyTotal(purchaseId: number, total: number): Promise<{ paid: number; status: PurchasePaymentStatus }> {
+    await this.purchaseRepo.updateTotalAmount(purchaseId, total);
+    const result = await this._refreshPaid(purchaseId, total);
+
+    const payments = await this.purchaseRepo.getPayments(purchaseId);
+    const unpaid = payments.filter((p) => !p.is_paid);
+    let change = Math.max(0, total - result.paid) - unpaid.reduce((sum, p) => sum + p.amount, 0);
+
+    if (change > 0 && unpaid.length === 0) {
+      // A month after the last one, but not already overdue.
+      const lastDue = payments[payments.length - 1]?.due_date;
+      const due = lastDue ? addDaysISO(lastDue, 30) : '';
+      await this._addInstalment(purchaseId, due > todayLocalISO() ? due : todayLocalISO(), change);
+      return result;
+    }
+    for (const payment of unpaid.reverse()) {
+      if (change === 0) break;
+      const amount = Math.max(0, payment.amount + change);
+      change -= amount - payment.amount;
+      if (amount === 0) await this.purchaseRepo.deletePayment(payment.id);
+      else await this.purchaseRepo.updatePaymentAmount(payment.id, amount);
+    }
+    return result;
+  }
+
+  /** A line restated in the units of the product it is received for (a box of 10 strips as boxes of 3). */
+  private static _inUnitsOf(
+    product: ReceivingProduct,
+    item: CreatePurchaseItemInput,
+    units: { parent_unit?: string; child_unit?: string | null; conversion_factor?: number } | undefined,
+  ): CreatePurchaseItemInput {
+    if (!units) return item;
+    const line = restateLine(
+      { quantity: item.quantity, cost: item.cost_per_parent, sellPrice: item.selling_price_parent, sellPriceChild: item.selling_price_child ?? 0 },
+      { parentUnit: units.parent_unit ?? '', childUnit: units.child_unit ?? '', convFactor: units.conversion_factor ?? 1 },
+      { parentUnit: product.parent_unit ?? '', childUnit: product.child_unit ?? '', convFactor: product.conversion_factor || 1 },
+    );
+    return {
+      ...item,
+      quantity: line.quantity,
+      cost_per_parent: line.cost,
+      selling_price_parent: line.sellPrice,
+      selling_price_child: line.sellPriceChild || undefined,
+    };
+  }
+
   /**
    * Process purchase items: create new products/batches or add batches to existing products.
    * Called inside the createPurchase transaction.
@@ -952,343 +900,70 @@ export class PurchaseService {
     items: CreatePurchaseItemInput[],
     userId: number,
   ): Promise<void> {
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-
-      if (item.quantity <= 0) {
-        throw new ValidationError(`Item quantity must be greater than 0 for "${item.new_product?.name || 'unknown item'}"`);
+    for (const [i, item] of items.entries()) {
+      if (!item.product_id && !item.new_product) {
+        throw new ValidationError(`Item ${i + 1} must have either product_id or new_product`, 'items');
       }
-      if (item.cost_per_parent <= 0) {
-        throw new ValidationError(`Item cost must be greater than 0 for "${item.new_product?.name || 'unknown item'}"`);
+      const { product, line } = item.product_id
+        ? await this._knownProduct(item.product_id, item, userId)
+        : await this._describedProduct(item.new_product!, item, userId);
+
+      if (!(item.quantity > 0)) {
+        throw new ValidationError(`Item quantity must be greater than 0 for "${product.name}"`);
       }
-
-      const lineTotal = Money.round(item.quantity * item.cost_per_parent);
-
-      if (item.product_id) {
-        // ── Existing product → create new batch ──
-        // Match step: the invoice's units, applied first so this line is
-        // received (and priced per small unit) in them.
-        if (item.product_units) {
-          if (!this.productUnits) throw new ValidationError('Changing a product\'s units is not available here', 'product_units');
-          const before = await this.productRepo.getById(item.product_id);
-          if (!before) throw new NotFoundError('Product', item.product_id);
-          await this.productUnits.apply(item.product_id, PurchaseService._productUnits(item.product_units, before.name), userId);
-        }
-        const product = await this.productRepo.getById(item.product_id);
-        if (!product) throw new NotFoundError('Product', item.product_id);
-        await this._fillProductDetails(product, item, userId);
-
-        // Update barcode on existing product if it has none and the invoice provides one.
-        // Skip if the barcode already belongs to another product — assigning a duplicate
-        // would break future barcode lookups (the wrong product would be matched).
-        if (item.barcode && !product.barcode) {
-          const barcodeOwner = await this.productRepo.findByBarcode(item.barcode);
-          if (!barcodeOwner) {
-            await this.base.run(
-              'UPDATE products SET barcode = ? WHERE id = ?',
-              [item.barcode, item.product_id]
-            );
-          }
-        }
-
-        const cf = product.conversion_factor || 1;
-        const batchId = await this._createBatch(item.product_id, cf, item);
-
-        // Propagate the new batch's selling price to all OTHER active batches of
-        // this product. Without this, POS sells from the oldest-expiry batch first
-        // (FIFO) — so a freshly raised price wouldn't take effect until the older
-        // stock was fully sold. Cost is intentionally NOT touched: per-batch cost
-        // is required for accurate margin and FIFO COGS.
-        await this._propagateSellingPrice(item.product_id, cf, batchId, item, userId);
-
-        await this.purchaseRepo.insertItem({
-          purchase_id: purchaseId,
-          product_id: item.product_id,
-          batch_id: batchId,
-          quantity_received: item.quantity,
-          cost_per_parent: Money.roundCost(item.cost_per_parent),
-          selling_price_parent: Money.round(item.selling_price_parent),
-          line_total: lineTotal,
-          expiry_date: item.expiry_date,
-          batch_number: item.batch_number ?? null,
-          conversion_factor_snapshot: cf,
-        });
-      } else if (item.new_product) {
-        // ── New product → find existing or create product + batch ──
-        const np = item.new_product;
-        Validate.requiredString(np.name, 'Product name');
-
-        // Match an existing active product first by barcode (hard identifier),
-        // then fall back to name-based match. Name fallback is REQUIRED because
-        // there is a partial UNIQUE INDEX on `LOWER(TRIM(name)) WHERE is_active = 1`
-        // (see migration.repository.ts:_migrateUniqueProductName). Without it, a
-        // new_product whose name collides with an existing active product would
-        // raise UNIQUE constraint and fail the whole purchase. Disambiguation by
-        // name is a UI-level concern handled in the import-flow Match step.
-        let existingProduct = np.barcode
-          ? await this.productRepo.findByBarcode(np.barcode)
-          : undefined;
-        // Track how the match was resolved so a name-based merge (exact normalized
-        // name collision, forced by the partial UNIQUE index on active product name)
-        // is recorded in the audit log instead of happening silently.
-        let matchedBy: 'barcode' | 'name' | null = existingProduct ? 'barcode' : null;
-        if (!existingProduct) {
-          existingProduct = await this.productRepo.findByName(np.name);
-          if (existingProduct) matchedBy = 'name';
-        }
-
-        let productId: number;
-
-        if (existingProduct) {
-          // Use existing product — just add a new batch
-          productId = existingProduct.id;
-          await this._fillProductDetails(existingProduct, np, userId);
-          // Update barcode if the existing product has none — but only if no other product
-          // already owns it, to avoid creating duplicate barcodes.
-          if (np.barcode && !existingProduct.barcode) {
-            const barcodeOwner = await this.productRepo.findByBarcode(np.barcode);
-            if (!barcodeOwner) {
-              await this.base.run(
-                'UPDATE products SET barcode = ? WHERE id = ?',
-                [np.barcode, productId]
-              );
-            }
-          }
-        } else {
-          // Resolve or create category
-          const categoryName = typeof np.category_name === 'string' ? np.category_name.trim() : '';
-          const categoryId = categoryName ? await this._categoryIdFor(categoryName) : null;
-
-          // Create product
-          const prodResult = await this.base.run(
-            `INSERT INTO products (name, generic_name, usage_instructions, category_id, barcode,
-             parent_unit, child_unit, conversion_factor, min_stock_level)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [
-              np.name,
-              np.generic_name ?? null,
-              np.usage_instructions ?? null,
-              categoryId,
-              np.barcode ?? null,
-              np.parent_unit ?? 'Unit',
-              np.child_unit ?? null,
-              np.conversion_factor ?? 1,
-              np.min_stock_level ?? 0,
-            ]
-          );
-          productId = prodResult.lastInsertRowid as number;
-        }
-
-        const cf = existingProduct ? (existingProduct.conversion_factor || 1) : (np.conversion_factor ?? 1);
-        const batchId = await this._createBatch(productId, cf, item);
-
-        // For barcode-matched existing products, propagate the new selling price
-        // to other active batches (same rationale as the existing-product path).
-        // For brand-new products there are no prior batches to update — skip.
-        if (existingProduct) {
-          await this._propagateSellingPrice(productId, cf, batchId, item, userId);
-        }
-
-        await this.purchaseRepo.insertItem({
-          purchase_id: purchaseId,
-          product_id: productId,
-          batch_id: batchId,
-          quantity_received: item.quantity,
-          cost_per_parent: Money.roundCost(item.cost_per_parent),
-          selling_price_parent: Money.round(item.selling_price_parent),
-          line_total: lineTotal,
-          expiry_date: item.expiry_date,
-          batch_number: item.batch_number ?? null,
-          conversion_factor_snapshot: cf,
-        });
-
-        // Emit product event
-        this.bus.emit('entity:mutated', {
-          action: existingProduct ? 'UPDATE_PRODUCT' : 'CREATE_PRODUCT', table: 'products',
-          recordId: productId, userId,
-          newValues: {
-            name: np.name,
-            source: 'purchase_import',
-            ...(matchedBy === 'name' ? { name_merged: true } : {}),
-          },
-        });
-      } else {
-        throw new ValidationError(
-          `Item ${i + 1} must have either product_id or new_product`,
-          'items'
-        );
+      if (!(item.cost_per_parent > 0)) {
+        throw new ValidationError(`Item cost must be greater than 0 for "${product.name}"`);
       }
-    }
-  }
+      Validate.nonNegativeNumber(item.selling_price_parent ?? 0, `Selling price of "${product.name}"`);
 
-  /**
-   * Update selling price on the product's other active batches so the most-recent
-   * purchase price takes effect immediately at POS, not only after older stock is
-   * sold (POS deducts FIFO from the oldest-expiry active batch).
-   *
-   * Updates BOTH the base column and the override column so the price change holds
-   * regardless of which one the read query prefers. Quarantine batches (set aside
-   * for damage/recall) are left alone. Cost is NOT updated — keeping per-batch cost
-   * is essential for accurate margin and FIFO COGS reporting.
-   */
-  private async _propagateSellingPrice(
-    productId: number,
-    conversionFactor: number,
-    excludeBatchId: number,
-    item: { selling_price_parent: number; selling_price_child?: number },
-    userId: number,
-  ): Promise<void> {
-    const sellParent = Money.round(item.selling_price_parent);
-    const sellChild  = item.selling_price_child && item.selling_price_child > 0
-      ? Money.round(item.selling_price_child)
-      : Money.divideToChild(sellParent, conversionFactor);
+      const packSize = product.conversion_factor || 1;
+      const batch = await this.batches.receive(product, {
+        ...line,
+        // Three boxes and five strips arrive as a fraction of a box.
+        quantity_base: Math.round(line.quantity * packSize),
+      }, userId, { keepOtherPrices: item.keep_other_prices });
 
-    // D2: capture what every affected batch's price WAS before overwriting
-    // it — without this the audit event carried only the new price, giving
-    // nothing to roll back to.
-    const affected = await this.base.getAll<{ id: number; selling_price_parent: number; selling_price_child: number | null }>(
-      `SELECT id, selling_price_parent, selling_price_child FROM batches
-       WHERE product_id = ? AND status = 'active' AND id != ?
-         AND price_manually_set_at IS NULL`,
-      [productId, excludeBatchId]
-    );
-    if (affected.length === 0) return;
-
-    const changes = await this.base.runAndGetChanges(
-      `UPDATE batches
-       SET selling_price_parent = ?,
-           selling_price_parent_override = ?,
-           selling_price_child = ?,
-           selling_price_child_override = ?,
-           version = version + 1,
-           updated_at = datetime('now', 'localtime')
-       WHERE product_id = ?
-         AND status = 'active'
-         AND id != ?
-         AND price_manually_set_at IS NULL`,
-      [sellParent, sellParent, sellChild, sellChild, productId, excludeBatchId]
-    );
-
-    if (changes > 0) {
-      // table/recordId identify a PRODUCT (every other active batch of that
-      // product is re-priced), not the single batch row that triggered it —
-      // table:'batches' here would attach this event to whichever batch
-      // happens to share the numeric id with the product once history is
-      // filtered by record_id (I1/I2).
-      this.bus.emit('entity:mutated', {
-        action: 'PROPAGATE_SELLING_PRICE', table: 'products',
-        recordId: productId, userId,
-        oldValues: {
-          batches: affected.map(b => ({ batch_id: b.id, selling_price_parent: b.selling_price_parent, selling_price_child: b.selling_price_child })),
-        },
-        newValues: {
-          selling_price_parent: sellParent,
-          selling_price_child: sellChild,
-          source_batch_id: excludeBatchId,
-          batches_updated: changes,
-        },
+      await this.purchaseRepo.insertItem({
+        purchase_id: purchaseId,
+        product_id: product.id,
+        batch_id: batch.id,
+        quantity_received: line.quantity,
+        cost_per_parent: batch.cost_per_parent,
+        selling_price_parent: packPrice(batch),
+        line_total: lineTotal(item.quantity, item.cost_per_parent),
+        expiry_date: isNoExpiry(batch.expiry_date) ? null : batch.expiry_date,
+        batch_number: batch.batch_number,
+        conversion_factor_snapshot: packSize,
       });
     }
   }
 
-  /** The category of that name, created when the pharmacy has none by that name yet. */
-  private async _categoryIdFor(name: string): Promise<number> {
-    const cleaned = Validate.requiredString(name, 'Category name', 100);
-    const existing = await this.categoryRepo.findByName(cleaned);
-    if (existing) return existing.id;
-    const created = await this.categoryRepo.create(cleaned);
-    return created.lastInsertRowid as number;
+  /** The product a line names by its number, in the units the invoice may give it, and the line in those units. */
+  private async _knownProduct(id: number, item: CreatePurchaseItemInput, userId: number) {
+    let product = await this.products.getForReceiving(id);
+    // Match step: the invoice's units, applied first so this line is received
+    // (and priced per small unit) in them.
+    if (item.product_units) {
+      product = await this.products.update(id, PurchaseService._productUnits(item.product_units, product.name), userId);
+    }
+    await this.products.complete(product, item, userId);
+    return { product, line: PurchaseService._inUnitsOf(product, item, item.line_units) };
   }
 
-  /**
-   * What an invoice line tells about a product that the product lacks: its
-   * generic (scientific) name and its category. What is already set is never
-   * overwritten — the product record stays the authority.
-   */
-  private async _fillProductDetails(
-    product: { id: number; generic_name?: string | null; category_id?: number | null },
-    details: { generic_name?: unknown; category_name?: unknown },
-    userId: number,
-  ): Promise<void> {
-    const generic = typeof details.generic_name === 'string' ? details.generic_name.trim().slice(0, 200) : '';
-    const category = typeof details.category_name === 'string' ? details.category_name.trim() : '';
-    const sets: string[] = [];
-    const params: unknown[] = [];
-    const oldValues: Record<string, unknown> = {};
-    const newValues: Record<string, unknown> = {};
-    if (generic && !String(product.generic_name ?? '').trim()) {
-      sets.push('generic_name = ?');
-      params.push(generic);
-      oldValues.generic_name = product.generic_name ?? null;
-      newValues.generic_name = generic;
-    }
-    if (category && !product.category_id) {
-      sets.push('category_id = ?');
-      params.push(await this._categoryIdFor(category));
-      oldValues.category_id = product.category_id ?? null;
-      newValues.category_name = category;
-    }
-    if (sets.length === 0) return;
-    await this.base.run(
-      `UPDATE products SET ${sets.join(', ')}, updated_at = datetime('now', 'localtime') WHERE id = ?`,
-      [...params, product.id]
-    );
+  /** The product a line describes. Telling apart products with nearly the same name is up to the Match step. */
+  private async _describedProduct(details: ProductDetails, item: CreatePurchaseItemInput, userId: number) {
+    const { product, matchedBy } = await this.products.findOrCreate({ ...details, parent_unit: details.parent_unit || 'Unit' }, userId);
     this.bus.emit('entity:mutated', {
-      action: 'UPDATE_PRODUCT', table: 'products',
-      recordId: product.id, userId, oldValues, newValues,
+      action: matchedBy ? 'UPDATE_PRODUCT' : 'CREATE_PRODUCT', table: 'products',
+      recordId: product.id, userId,
+      newValues: {
+        name: details.name,
+        source: 'purchase_import',
+        // By name alone: worth a trace, the product may be another one.
+        ...(matchedBy === 'name' ? { name_merged: true } : {}),
+      },
     });
-  }
-
-  /**
-   * Create a batch using direct SQL — same pattern as ProductRepository.bulkCreate.
-   * We're already inside a transaction so we use base.run() not runImmediate().
-   */
-  private async _createBatch(
-    productId: number,
-    conversionFactor: number,
-    item: { expiry_date: string; quantity: number; cost_per_parent: number;
-            selling_price_parent: number; selling_price_child?: number; batch_number?: string },
-  ): Promise<number> {
-    const costParent = Money.roundCost(item.cost_per_parent);
-    const sellParent = Money.round(item.selling_price_parent);
-    const costChild  = Money.costPerChild(costParent, conversionFactor);
-    const sellChild  = item.selling_price_child && item.selling_price_child > 0
-      ? Money.round(item.selling_price_child)
-      : Money.divideToChild(sellParent, conversionFactor);
-    // Round to whole base units: dual-unit entry (e.g. 3 box + 5 strip) arrives as a
-    // fractional parent quantity, so quantity * cf can carry float noise (5/3 × 3 = 5.0001).
-    const quantityBase = Math.round(item.quantity * conversionFactor);
-
-    // Bound the free-text batch number (length + trim); null when empty.
-    const batchNumber = Validate.optionalString(item.batch_number, 'Batch number', 60);
-
-    // Expiry is optional: normalize to end-of-month ISO when provided, else use
-    // the no-expiry sentinel (batches.expiry_date is NOT NULL).
-    const expiryDate = item.expiry_date && item.expiry_date.trim()
-      ? (normalizeExpiry(item.expiry_date) || NO_EXPIRY_SENTINEL)
-      : NO_EXPIRY_SENTINEL;
-
-    Validate.dateString(expiryDate, 'Expiry date');
-
-    // B7: importing an invoice for already-expired stock must not create a
-    // silently active/sellable batch — the INSERT used to omit the status
-    // column entirely, which defaults to 'active' at the schema level
-    // regardless of expiry. Matches BatchService.create's manual-entry path.
-    const status = expiryDate <= todayLocalISO() ? 'quarantine' : 'active';
-
-    const result = await this.base.run(
-      `INSERT INTO batches (product_id, batch_number, expiry_date, quantity_base,
-       cost_per_parent, cost_per_child, cost_per_child_override,
-       selling_price_parent, selling_price_child,
-       selling_price_parent_override, selling_price_child_override, status, version)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-      [
-        productId, batchNumber, expiryDate,
-        quantityBase, costParent, costChild, costChild,
-        sellParent, sellChild, sellParent, sellChild, status,
-      ]
-    );
-    return result.lastInsertRowid as number;
+    return { product, line: matchedBy ? PurchaseService._inUnitsOf(product, item, details) : item };
   }
 
   private _validatePaymentPlan(data: CreatePurchaseInput, totalAmount?: number): void {
@@ -1345,6 +1020,14 @@ export class PurchaseService {
     data: { amount?: number; due_date?: string; payment_method?: string; reference_number?: string | null },
     userId: number
   ): Promise<PurchasePayment> {
+    return await this.base.inTransaction(() => this._updatePayment(paymentId, data, userId));
+  }
+
+  private async _updatePayment(
+    paymentId: number,
+    data: { amount?: number; due_date?: string; payment_method?: string; reference_number?: string | null },
+    userId: number
+  ): Promise<PurchasePayment> {
     const payment = await this.purchaseRepo.getPaymentById(paymentId);
     if (!payment) throw new NotFoundError('Payment', paymentId);
 
@@ -1365,14 +1048,8 @@ export class PurchaseService {
 
     await this.purchaseRepo.updatePayment(paymentId, updateData);
 
-    // Recalculate purchase totals
     const purchase = await this.purchaseRepo.getById(payment.purchase_id);
-    if (purchase) {
-      const newPaidTotal = await this.purchaseRepo.getPaidTotal(purchase.id);
-      const newStatus = newPaidTotal >= purchase.total_amount ? 'paid' as const
-        : newPaidTotal > 0 ? 'partial' as const : 'unpaid' as const;
-      await this.purchaseRepo.updateTotals(purchase.id, newPaidTotal, newStatus);
-    }
+    if (purchase) await this._refreshPaid(purchase.id, purchase.total_amount);
 
     // This emit previously had no oldValues at all — a payment amount/due-date
     // edit was unrecoverable in the audit log.
@@ -1393,6 +1070,10 @@ export class PurchaseService {
   }
 
   async deletePayment(paymentId: number, userId: number): Promise<void> {
+    await this.base.inTransaction(() => this._deletePayment(paymentId, userId));
+  }
+
+  private async _deletePayment(paymentId: number, userId: number): Promise<void> {
     const payment = await this.purchaseRepo.getPaymentById(paymentId);
     if (!payment) throw new NotFoundError('Payment', paymentId);
 
@@ -1404,14 +1085,8 @@ export class PurchaseService {
 
     await this.purchaseRepo.deletePayment(paymentId);
 
-    // Recalculate purchase totals
     const purchase = await this.purchaseRepo.getById(payment.purchase_id);
-    if (purchase) {
-      const newPaidTotal = await this.purchaseRepo.getPaidTotal(purchase.id);
-      const newStatus = newPaidTotal >= purchase.total_amount ? 'paid' as const
-        : newPaidTotal > 0 ? 'partial' as const : 'unpaid' as const;
-      await this.purchaseRepo.updateTotals(purchase.id, newPaidTotal, newStatus);
-    }
+    if (purchase) await this._refreshPaid(purchase.id, purchase.total_amount);
 
     this.bus.emit('entity:mutated', {
       action: 'DELETE_PAYMENT', table: 'purchase_payments',
@@ -1420,6 +1095,10 @@ export class PurchaseService {
   }
 
   async unmarkPaymentPaid(paymentId: number, userId: number): Promise<PurchasePayment> {
+    return await this.base.inTransaction(() => this._unmarkPaymentPaid(paymentId, userId));
+  }
+
+  private async _unmarkPaymentPaid(paymentId: number, userId: number): Promise<PurchasePayment> {
     const payment = await this.purchaseRepo.getPaymentById(paymentId);
     if (!payment) throw new NotFoundError('Payment', paymentId);
     if (!payment.is_paid) throw new ValidationError('Payment is already unpaid', 'payment');
@@ -1433,14 +1112,8 @@ export class PurchaseService {
       reference_number: null,
     });
 
-    // Recalculate purchase totals
     const purchase = await this.purchaseRepo.getById(payment.purchase_id);
-    if (purchase) {
-      const newPaidTotal = await this.purchaseRepo.getPaidTotal(purchase.id);
-      const newStatus = newPaidTotal >= purchase.total_amount ? 'paid' as const
-        : newPaidTotal > 0 ? 'partial' as const : 'unpaid' as const;
-      await this.purchaseRepo.updateTotals(purchase.id, newPaidTotal, newStatus);
-    }
+    if (purchase) await this._refreshPaid(purchase.id, purchase.total_amount);
 
     this.bus.emit('entity:mutated', {
       action: 'UPDATE_PURCHASE', table: 'purchase_payments',
@@ -1459,106 +1132,57 @@ export class PurchaseService {
     itemId: number,
     data: { quantity_received?: number; cost_per_parent?: number; selling_price_parent?: number },
     userId: number
-  ): Promise<PurchaseItem> {
+  ): Promise<PurchaseItem & StockKept> {
     const item = await this.purchaseRepo.getItemById(itemId);
     if (!item) throw new NotFoundError('PurchaseItem', itemId);
 
-    const updateData: Record<string, unknown> = {};
+    const updateData: { quantity_received?: number; cost_per_parent?: number; selling_price_parent?: number; line_total?: number } = {};
     if (data.quantity_received !== undefined) updateData.quantity_received = Validate.positiveInteger(data.quantity_received, 'Quantity');
     if (data.cost_per_parent !== undefined && data.cost_per_parent !== item.cost_per_parent) {
-      if (item.batch_id) {
-        const batchInfo = await this.base.getOne<{ txn_count: number; adj_count: number }>(
-          `SELECT
-             (SELECT COUNT(*) FROM transaction_items WHERE batch_id = ?) as txn_count,
-             (SELECT COUNT(*) FROM inventory_adjustments WHERE batch_id = ?) as adj_count
-           FROM batches WHERE id = ?`,
-          [item.batch_id, item.batch_id, item.batch_id]
-        );
-        if (batchInfo && (batchInfo.txn_count > 0 || batchInfo.adj_count > 0)) {
-          throw new BusinessRuleError('Cannot edit cost of a purchase item whose batch has transaction or adjustment history');
-        }
+      const history = item.batch_id ? await this.batches.getBatchDeleteInfo(item.batch_id) : undefined;
+      if (history && (history.txn_count > 0 || history.adj_count > 0)) {
+        throw new BusinessRuleError('Cannot edit cost of a purchase item whose batch has transaction or adjustment history');
       }
       updateData.cost_per_parent = Money.roundCost(Validate.positiveNumber(data.cost_per_parent, 'Cost'));
     }
-    if (data.selling_price_parent !== undefined) updateData.selling_price_parent = Money.round(data.selling_price_parent);
+    if (data.selling_price_parent !== undefined && data.selling_price_parent !== item.selling_price_parent) {
+      updateData.selling_price_parent = Money.round(Validate.positiveNumber(data.selling_price_parent, 'Selling price'));
+    }
 
     // Recalculate line_total
-    const qty = (updateData.quantity_received ?? item.quantity_received) as number;
-    const cost = (updateData.cost_per_parent ?? item.cost_per_parent) as number;
-    const oldLineTotal = item.line_total ?? Money.round(item.quantity_received * item.cost_per_parent);
-    const newLineTotal = Money.round(qty * cost);
+    const qty = updateData.quantity_received ?? item.quantity_received;
+    const cost = updateData.cost_per_parent ?? item.cost_per_parent;
+    const oldLineTotal = item.line_total ?? lineTotal(item.quantity_received, item.cost_per_parent);
+    const newLineTotal = lineTotal(qty, cost);
     updateData.line_total = newLineTotal;
 
     // Wrap all writes (item, batch, purchase totals) in a single transaction so a
     // partial failure can't leave the purchase total inconsistent with its items.
+    const stock_kept: string[] = [];
     await this.base.inTransaction(async () => {
       await this.purchaseRepo.updateItem(itemId, updateData);
 
-      // Update associated batch if it exists
-      // BUG 3 FIX: Update _override fields (POS uses override > 0 ? override : base)
       if (item.batch_id) {
-        const product = await this.productRepo.getById(item.product_id);
-        const cf = product?.conversion_factor ?? 1;
-        const sets: string[] = [];
-        const params: unknown[] = [];
-        if (data.cost_per_parent !== undefined) {
-          sets.push('cost_per_parent = ?');
-          params.push(updateData.cost_per_parent);
-          // Recalculate child cost from parent cost using CF
-          if (cf > 1) {
-            const childCost = Money.costPerChild(updateData.cost_per_parent as number, cf);
-            sets.push('cost_per_child = ?', 'cost_per_child_override = ?');
-            params.push(childCost, childCost);
-          }
+        const batch = await this.batches.getById(item.batch_id);
+        // The pack size is the one the line was received in, as in the stock ledger.
+        const packSize = item.conversion_factor_snapshot || 1;
+        if (packSize !== (batch.conversion_factor || 1) && (updateData.cost_per_parent !== undefined || updateData.selling_price_parent !== undefined)) {
+          throw new BusinessRuleError(`The pack size of "${item.product_name}" has changed since this delivery. Change the price or cost on the batch instead.`);
         }
-        if (data.selling_price_parent !== undefined) {
-          sets.push('selling_price_parent = ?', 'selling_price_parent_override = ?');
-          params.push(updateData.selling_price_parent, updateData.selling_price_parent);
-          // Recalculate child selling price from parent price using CF
-          if (cf > 1) {
-            const childSell = Money.divideToChild(updateData.selling_price_parent as number, cf);
-            sets.push('selling_price_child = ?', 'selling_price_child_override = ?');
-            params.push(childSell, childSell);
-          }
-        }
-        if (data.quantity_received !== undefined) {
-          // INTEGRITY FIX: apply the DELTA in base units, never reset to qty*cf — resetting
-          // would wipe out units already sold/adjusted from this batch and inflate stock
-          // (system shows more than actual). Re-derive status from the resulting quantity.
-          const deltaBase = (qty - item.quantity_received) * cf;
-          if (deltaBase !== 0) {
-            const b = await this.base.getOne<{ quantity_base: number; status: string }>(
-              'SELECT quantity_base, status FROM batches WHERE id = ?', [item.batch_id]
-            );
-            if (b) {
-              const newQty = Math.max(0, b.quantity_base + deltaBase);
-              const newStatus = newQty === 0 ? 'sold_out'
-                : (b.status === 'sold_out' ? 'active' : b.status);
-              sets.push('quantity_base = ?', 'status = ?');
-              params.push(newQty, newStatus);
-            }
-          }
-        }
-        if (sets.length > 0) {
-          await this.base.run(
-            `UPDATE batches SET ${sets.join(', ')}, version = version + 1, updated_at = datetime('now', 'localtime') WHERE id = ?`,
-            [...params, item.batch_id]
-          );
-        }
+        // Only the difference, so what was sold or adjusted since stays gone.
+        const changed = await this.batches.correctReceived(item.batch_id, {
+          received: { from: Math.round(item.quantity_received * packSize), to: Math.round(qty * packSize) },
+          cost_per_parent: updateData.cost_per_parent,
+          selling_price_parent: updateData.selling_price_parent,
+        }, userId);
+        if (!changed) stock_kept.push(item.product_name!);
       }
 
       // BUG 6 FIX: Use delta to preserve pending item cost in total
-      // BUG 5 FIX: Also recalculate payment status
       const purchase = await this.purchaseRepo.getById(item.purchase_id);
       if (purchase) {
         const delta = newLineTotal - oldLineTotal;
-        const newTotal = Math.max(0, purchase.total_amount + delta);
-        await this.purchaseRepo.updateTotalAmount(purchase.id, newTotal);
-
-        const paidTotal = await this.purchaseRepo.getPaidTotal(purchase.id);
-        const newStatus = paidTotal >= newTotal ? 'paid' as const
-          : paidTotal > 0 ? 'partial' as const : 'unpaid' as const;
-        await this.purchaseRepo.updateTotals(purchase.id, paidTotal, newStatus);
+        if (delta !== 0) await this._applyTotal(purchase.id, Math.max(0, purchase.total_amount + delta));
       }
     });
 
@@ -1577,65 +1201,29 @@ export class PurchaseService {
 
     const updated = await this.purchaseRepo.getItemById(itemId);
     if (!updated) throw new InternalError('Failed to retrieve updated item');
-    return updated;
+    return { ...updated, stock_kept };
   }
 
-  async deletePurchaseItem(itemId: number, userId: number): Promise<void> {
+  async deletePurchaseItem(itemId: number, userId: number): Promise<StockKept> {
     const item = await this.purchaseRepo.getItemById(itemId);
     if (!item) throw new NotFoundError('PurchaseItem', itemId);
 
     const itemLineTotal = item.line_total ?? Money.round(item.quantity_received * item.cost_per_parent);
-    const batchId = item.batch_id;
 
     // Wrap item removal, batch cleanup, adjustment insert and total recalculation in a
     // single transaction so a mid-sequence failure can't leave the purchase inconsistent.
+    const stock_kept: string[] = [];
     await this.base.inTransaction(async () => {
       // BUG 1 FIX: Delete item FIRST (removes purchase_items FK to batch),
       // THEN handle batch cleanup safely
       await this.purchaseRepo.deleteItem(itemId);
 
-      if (batchId) {
-        // Try safe delete: only if no transaction_items or inventory_adjustments reference it
-        const canDelete = await this.base.getOne<{ cnt: number }>(
-          `SELECT (
-             (SELECT COUNT(*) FROM transaction_items WHERE batch_id = ?) +
-             (SELECT COUNT(*) FROM inventory_adjustments WHERE batch_id = ?)
-           ) as cnt`,
-          [batchId, batchId]
-        );
-        if ((canDelete?.cnt ?? 0) === 0) {
-          await this.base.run('DELETE FROM batches WHERE id = ?', [batchId]);
-        } else {
-          // Soft-delete: zero out stock, mark sold_out, increment version for optimistic locking
-          const batchRow = await this.base.getOne<{ quantity_base: number; product_id: number }>(
-            'SELECT quantity_base, product_id FROM batches WHERE id = ?', [batchId]
-          );
-          await this.base.run(
-            `UPDATE batches SET quantity_base = 0, status = 'sold_out', version = version + 1, updated_at = datetime('now', 'localtime') WHERE id = ?`,
-            [batchId]
-          );
-          // Create adjustment record so reconciliation stays balanced
-          if (batchRow && batchRow.quantity_base > 0) {
-            await this.base.run(
-              `INSERT INTO inventory_adjustments (product_id, batch_id, quantity_base, reason, type, user_id, created_at)
-               VALUES (?, ?, ?, ?, 'correction', ?, datetime('now', 'localtime'))`,
-              [batchRow.product_id, batchId, batchRow.quantity_base, 'Purchase item deleted — stock removed', userId]
-            );
-          }
-        }
-      }
+      if (!(await this.batches.takeBack(item, 'Invoice line deleted', userId))) stock_kept.push(item.product_name!);
 
       // BUG 9 FIX: Use delta, not full recalc (preserves pending item cost)
-      // BUG 5 FIX: Also recalculate payment status
       const purchase = await this.purchaseRepo.getById(item.purchase_id);
       if (purchase) {
-        const newTotal = Math.max(0, purchase.total_amount - itemLineTotal);
-        await this.purchaseRepo.updateTotalAmount(purchase.id, newTotal);
-
-        const paidTotal = await this.purchaseRepo.getPaidTotal(purchase.id);
-        const newStatus = paidTotal >= newTotal ? 'paid' as const
-          : paidTotal > 0 ? 'partial' as const : 'unpaid' as const;
-        await this.purchaseRepo.updateTotals(purchase.id, paidTotal, newStatus);
+        await this._applyTotal(purchase.id, Math.max(0, purchase.total_amount - itemLineTotal));
       }
     });
 
@@ -1643,6 +1231,7 @@ export class PurchaseService {
       action: 'DELETE_PURCHASE_ITEM', table: 'purchase_items',
       recordId: itemId, userId,
     });
+    return { stock_kept };
   }
 
   // ─── Pending Items ──────────────────────────────────────────────────────
@@ -1729,7 +1318,7 @@ export class PurchaseService {
       const cf = Number(r.conversion_factor) || 1;
       const current = Number(r.current_price) > 0;
       const lastCost = r.last_cost_per_base !== null && Number(r.last_cost_per_base) > 0
-        ? Math.round(Number(r.last_cost_per_base) * cf * 1000) / 1000
+        ? Money.roundCost(Number(r.last_cost_per_base) * cf)
         : r.last_batch_cost !== null && Number(r.last_batch_cost) > 0 ? Number(r.last_batch_cost) : null;
       return {
         product_id: r.product_id,
@@ -1750,14 +1339,14 @@ export class PurchaseService {
   }
 
   /** The invoice's units for a matched product (Match step), checked before anything is written. */
-  private static _productUnits(units: NonNullable<CreatePurchaseItemInput['product_units']>, label: string) {
+  private static _productUnits(units: NonNullable<CreatePurchaseItemInput['product_units']>, label: string): UpdateProductInput {
     const parent = Validate.requiredString(units.parent_unit, `Base unit for "${label}"`, 30);
     const child = Validate.optionalString(units.child_unit, `Small unit for "${label}"`, 30);
     const cf = child ? Validate.positiveInteger(units.conversion_factor, `Conversion factor for "${label}"`) : 1;
     const rescale = units.rescale_stock === undefined || units.rescale_stock === null
       ? 'keep_units' as const
       : Validate.enum(units.rescale_stock, ['keep_units', 'keep_packs'] as const, 'Existing stock');
-    return { parent_unit: parent, child_unit: child ?? '', conversion_factor: cf, rescale_stock: rescale };
+    return { parent_unit: parent, child_unit: child ?? '', conversion_factor: cf, rescaleStock: rescale };
   }
 
   async mergePurchases(targetId: number, sourceIds: number[], userId: number): Promise<Purchase> {
@@ -1810,11 +1399,7 @@ export class PurchaseService {
       await this.purchaseRepo.updateTotalAmount(targetId, newTotal);
       if (orderId && this.orders) await this.orders.relink(targetId, orderId);
 
-      // Recalculate paid totals and status
-      const newPaidTotal = await this.purchaseRepo.getPaidTotal(targetId);
-      const newStatus = newPaidTotal >= newTotal ? 'paid' as const
-        : newPaidTotal > 0 ? 'partial' as const : 'unpaid' as const;
-      await this.purchaseRepo.updateTotals(targetId, newPaidTotal, newStatus);
+      await this._refreshPaid(targetId, newTotal);
 
       this.bus.emit('entity:mutated', {
         action: 'MERGE_PURCHASES', table: 'purchases',

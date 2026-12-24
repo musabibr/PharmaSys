@@ -13,6 +13,6 @@ export function registerAuditHandlers(router: IpcRouter, services: ServiceContai
 
   router.handle('audit:purge', async (_user, olderThanDays: number) => {
     await services.audit.purgeOlderThan(olderThanDays);
-    return { ok: true };
+    return { success: true };
   }, { adminOnly: true });
 }

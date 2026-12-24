@@ -8,8 +8,8 @@ import type {
 } from '@/api/types';
 import { usePermission } from '@/hooks/usePermission';
 import { useDebounce } from '@/hooks/useDebounce';
-import { cn, formatCost, formatCurrency, formatDate } from '@/lib/utils';
-import { escapeHtml, printHtml } from '@/lib/print';
+import { cn, formatCost, formatCurrency, formatDate, unitLabel } from '@/lib/utils';
+import { html, printHtml } from '@/lib/print';
 import { toLocalISODate } from '../../../core/common/dates';
 import { usePrompt } from '@/components/ui/prompt-dialog';
 import { Badge } from '@/components/ui/badge';
@@ -23,6 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { PurchaseOrderDialog } from './PurchaseOrderDialog';
+import { orderMessage } from './order-message';
 
 const ALL = '__all__';
 const PAGE_SIZE = 20;
@@ -191,10 +192,10 @@ export function PurchaseOrderDetailDialog({ orderId, onOpenChange, onChanged, on
   const [detail, setDetail] = useState<PurchaseOrderDetail | null>(null);
   const [busy, setBusy] = useState<null | 'send' | 'close' | 'receive'>(null);
   const [editOpen, setEditOpen] = useState(false);
-  const [shareText, setShareText] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    setShareText(null);
+    setMessage(null);
     if (!orderId) { setDetail(null); return; }
     let cancelled = false;
     api.purchaseOrders.getById(orderId)
@@ -211,7 +212,7 @@ export function PurchaseOrderDetailDialog({ orderId, onOpenChange, onChanged, on
     try {
       const sent = await api.purchaseOrders.send(detail.id);
       changed(sent);
-      setShareText(sent.share_text);
+      setMessage(orderMessage(sent, t));
       toast.success(t('Order marked as sent'));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('Failed to send the order'));
@@ -266,9 +267,9 @@ export function PurchaseOrderDetailDialog({ orderId, onOpenChange, onChanged, on
 
   const copyShare = async () => {
     if (!detail) return;
+    const text = orderMessage(detail, t);
+    setMessage(text);
     try {
-      const text = shareText ?? await api.purchaseOrders.shareText(detail.id);
-      setShareText(text);
       await navigator.clipboard.writeText(text);
       toast.success(t('Copied — paste it into WhatsApp or SMS'));
     } catch {
@@ -278,16 +279,16 @@ export function PurchaseOrderDetailDialog({ orderId, onOpenChange, onChanged, on
 
   const print = () => {
     if (!detail) return;
-    const rows = detail.items.map((i, n) => `<tr><td>${n + 1}</td><td>${escapeHtml(i.product_name ?? '')}</td>
-      <td class="num">${escapeHtml(`${i.quantity} ${i.parent_unit ?? ''}`)}</td>
-      <td class="num">${i.expected_cost_parent === null ? '' : escapeHtml(formatCost(i.expected_cost_parent))}</td></tr>`).join('');
-    printHtml(`<div class="header"><h2>${escapeHtml(t('Purchase order'))} ${escapeHtml(detail.po_number)}</h2>
-      <span>${escapeHtml(formatDate(detail.order_date))}</span></div>
-      <p>${escapeHtml(t('Supplier'))}: <strong>${escapeHtml(detail.supplier_name ?? '')}</strong>
-      ${detail.expected_date ? ` · ${escapeHtml(t('Expected delivery'))}: ${escapeHtml(formatDate(detail.expected_date))}` : ''}</p>
-      <table><thead><tr><th>#</th><th>${escapeHtml(t('Product'))}</th><th>${escapeHtml(t('Quantity'))}</th><th>${escapeHtml(t('Expected cost'))}</th></tr></thead>
+    const rows = detail.items.map((i, n) => html`<tr><td>${n + 1}</td><td>${i.product_name ?? ''}</td>
+      <td class="num">${i.quantity} ${unitLabel(i.parent_unit)}</td>
+      <td class="num">${i.expected_cost_parent === null ? '' : formatCost(i.expected_cost_parent)}</td></tr>`);
+    printHtml(html`<div class="header"><h2>${t('Purchase order')} ${detail.po_number}</h2>
+      <span>${formatDate(detail.order_date)}</span></div>
+      <p>${t('Supplier')}: <strong>${detail.supplier_name ?? ''}</strong>
+      ${detail.expected_date ? ` · ${t('Expected delivery')}: ${formatDate(detail.expected_date)}` : ''}</p>
+      <table><thead><tr><th>#</th><th>${t('Product')}</th><th>${t('Quantity')}</th><th>${t('Expected cost')}</th></tr></thead>
       <tbody>${rows}</tbody></table>
-      ${detail.notes ? `<p>${escapeHtml(detail.notes)}</p>` : ''}`);
+      ${detail.notes ? html`<p>${detail.notes}</p>` : ''}`);
   };
 
   const discrepancyLabel = (kind: 'short' | 'over' | 'cost') =>
@@ -337,7 +338,7 @@ export function PurchaseOrderDetailDialog({ orderId, onOpenChange, onChanged, on
               )}
             </div>
 
-            {shareText && <Textarea readOnly rows={Math.min(10, shareText.split('\n').length)} value={shareText} className="font-mono text-xs" onFocus={e => e.currentTarget.select()} />}
+            {message && <Textarea readOnly dir="auto" rows={Math.min(10, message.split('\n').length)} value={message} className="text-xs" onFocus={e => e.currentTarget.select()} />}
 
             {detail.close_reason && (
               <p className="rounded-md border bg-muted/40 p-2 text-sm">
@@ -367,7 +368,7 @@ export function PurchaseOrderDetailDialog({ orderId, onOpenChange, onChanged, on
                   return (
                     <TableRow key={i.id}>
                       <TableCell className="font-medium">{i.product_name}</TableCell>
-                      <TableCell className="text-end tabular-nums">{i.quantity} {i.parent_unit ?? ''}</TableCell>
+                      <TableCell className="text-end tabular-nums">{i.quantity} {unitLabel(i.parent_unit)}</TableCell>
                       <TableCell className={cn('text-end tabular-nums', received > i.quantity && 'text-amber-600', received > 0 && received < i.quantity && 'text-muted-foreground')}>{received}</TableCell>
                       <TableCell className="text-end tabular-nums">{i.expected_cost_parent === null ? '—' : formatCost(i.expected_cost_parent)}</TableCell>
                       <TableCell className="text-end tabular-nums">{i.invoiced_cost_parent == null ? '—' : formatCost(i.invoiced_cost_parent)}</TableCell>

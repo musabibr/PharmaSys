@@ -11,13 +11,16 @@ interface AuthState {
   currentUser: User | null;
   isAuthenticated: boolean;
   isFirstLaunch: boolean;
-  isDev: boolean;
   isLoading: boolean;
+  /** The session ended by itself. The page waits under a password prompt (SessionLock). */
+  locked: 'expired' | 'idle' | null;
 
   login: (username: string, password: string) => Promise<User>;
   completeLogin: () => void;
   logout: () => Promise<void>;
-  setUser: (user: User | null) => void;
+  endSession: (reason: 'expired' | 'idle') => void;
+  /** Carry on after endSession(), as the same user. */
+  unlock: (password: string) => Promise<void>;
   checkSession: () => Promise<void>;
   loadAppInfo: () => Promise<void>;
 
@@ -28,27 +31,31 @@ interface AuthState {
   isAdmin: () => boolean;
 }
 
+async function signIn(username: string, password: string): Promise<User> {
+  const result = await api.auth.login(username, password);
+  if ('error' in result) {
+    throw new Error(result.error);
+  }
+  // IPC returns { success, user } or raw User — extract the user object
+  return ('user' in result ? result.user : result) as User;
+}
+
 export const useAuthStore = create<AuthState>((set, get) => ({
   currentUser: null,
   isAuthenticated: false,
   isFirstLaunch: false,
-  isDev: false,
   isLoading: true,
+  locked: null,
 
   login: async (username: string, password: string) => {
-    const result = await api.auth.login(username, password);
-    if ('error' in result) {
-      throw new Error(result.error);
-    }
-    // IPC returns { success, user } or raw User — extract the user object
-    const user = ('user' in result ? result.user : result) as User;
-    // If must_change_password is set, store user but DON'T set isAuthenticated yet.
-    // LoginPage will show the password-change dialog and call completeLogin() after.
-    if (user.must_change_password === 1) {
-      set({ currentUser: user, isAuthenticated: false });
-    } else {
-      set({ currentUser: user, isAuthenticated: true });
-    }
+    const user = await signIn(username, password);
+    useCartStore.getState().clear();
+    set({
+      currentUser: user, locked: null,
+      // With a password they were given, LoginPage first asks for a new one
+      // and then calls completeLogin().
+      isAuthenticated: user.must_change_password !== 1,
+    });
     return user;
   },
 
@@ -57,21 +64,30 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (user) set({ isAuthenticated: true });
   },
 
+  // Settings are global (not per-user) and stay loaded: resetting them would
+  // change language and direction and take the focus from the login page.
   logout: async () => {
-    await api.auth.logout();
     useCartStore.getState().clear();
     useShiftStore.getState().reset();
-    // Settings are global (not per-user) — don't reset on logout.
-    // Resetting causes language/direction change → re-render cascade → focus loss.
-    // Defensive — the header DropdownMenu that called logout may unmount mid-close
-    // and leave pointer-events: none on body, freezing inputs on LoginPage.
-    document.body.style.pointerEvents = '';
-    document.body.removeAttribute('data-scroll-locked');
-    set({ currentUser: null, isAuthenticated: false });
+    set({ currentUser: null, isAuthenticated: false, locked: null });
+    // The server may be gone, or have ended the session itself.
+    await api.auth.logout().catch(() => {});
   },
 
-  setUser: (user) => {
-    set({ currentUser: user, isAuthenticated: !!user });
+  endSession: (reason) => {
+    const { currentUser, isAuthenticated, locked } = get();
+    if (!currentUser || locked) return;
+    // Without a page to keep: the login page, waiting for a new password
+    set(isAuthenticated ? { locked: reason } : { currentUser: null });
+    if (reason === 'idle') api.auth.logout().catch(() => {});
+  },
+
+  unlock: async (password) => {
+    const user = await signIn(get().currentUser!.username, password);
+    // Given a new password in the meantime, which only the login page can replace
+    if (user.must_change_password === 1) return await get().logout();
+    set({ currentUser: user, locked: null });
+    await useShiftStore.getState().loadCurrentShift();
   },
 
   checkSession: async () => {
@@ -92,7 +108,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   loadAppInfo: async () => {
     try {
       const info = await api.app.info();
-      set({ isFirstLaunch: info.isFirstLaunch, isDev: info.isDev });
+      set({ isFirstLaunch: info.isFirstLaunch });
     } catch {
       // Ignore
     }

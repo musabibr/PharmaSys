@@ -1,4 +1,6 @@
 import type { BaseRepository } from './base.repository';
+import { containsText } from './search';
+import { packPriceSql, unitPriceSql } from './price-sql';
 import type { IPurchaseRepository } from '../../types/repositories';
 import type {
   Purchase, PurchaseItem, PurchasePayment, PurchaseFilters,
@@ -9,6 +11,7 @@ import type {
 } from '../../types/models';
 import { PAGINATION } from '../../common/constants';
 import { TODAY_SQL } from '../../common/expiry';
+import { nextNumber } from './next-number';
 
 /** Raw row behind PurchaseMatchContext. */
 export interface PurchaseMatchContextRow {
@@ -41,9 +44,9 @@ export class PurchaseRepository implements IPurchaseRepository {
     if (filters.payment_status_exclude) { conditions.push("p.payment_status != ?"); params.push(filters.payment_status_exclude); }
     if (filters.has_pending === true) { conditions.push("(SELECT COUNT(*) FROM purchase_pending_items ppi WHERE ppi.purchase_id = p.id) > 0"); }
     if (filters.search) {
-      const q = `%${String(filters.search).slice(0, 100)}%`;
-      conditions.push(`(p.purchase_number LIKE ? OR p.invoice_reference LIKE ? OR s.name LIKE ?)`);
-      params.push(q, q, q);
+      const match = containsText(['p.purchase_number', 'p.invoice_reference', 's.name'], filters.search);
+      conditions.push(match.sql);
+      params.push(...match.params);
     }
 
     const page  = Math.max(1, filters.page ?? 1);
@@ -70,7 +73,7 @@ export class PurchaseRepository implements IPurchaseRepository {
        LEFT JOIN suppliers s ON p.supplier_id = s.id
        JOIN users u ON p.user_id = u.id
        ${where}
-       ORDER BY p.created_at DESC
+       ORDER BY p.created_at DESC, p.id DESC
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );
@@ -125,19 +128,16 @@ export class PurchaseRepository implements IPurchaseRepository {
   async getMatchContext(productIds: readonly number[]): Promise<PurchaseMatchContextRow[]> {
     if (productIds.length === 0) return [];
     const marks = productIds.map(() => '?').join(',');
-    const price = (col: 'parent' | 'child') => col === 'parent'
-      ? 'CASE WHEN b.selling_price_parent_override > 0 THEN b.selling_price_parent_override ELSE b.selling_price_parent END'
-      : 'CASE WHEN b.selling_price_child_override > 0 THEN b.selling_price_child_override ELSE b.selling_price_child END';
     const sellable = `b.product_id = p.id AND b.status = 'active' AND b.quantity_base > 0 AND b.expiry_date >= ${TODAY_SQL}`;
     const lastLine = 'FROM purchase_items pi JOIN purchases pu ON pu.id = pi.purchase_id WHERE pi.product_id = p.id ORDER BY pu.purchase_date DESC, pi.id DESC LIMIT 1';
     return await this.base.getAll<PurchaseMatchContextRow>(
       `SELECT p.id AS product_id, p.parent_unit, p.child_unit,
               COALESCE(NULLIF(p.conversion_factor, 0), 1) AS conversion_factor,
               COALESCE((SELECT SUM(b.quantity_base) FROM batches b WHERE b.product_id = p.id AND b.quantity_base > 0), 0) AS stock_base,
-              (SELECT ${price('parent')} FROM batches b WHERE ${sellable} ORDER BY b.expiry_date ASC, b.id ASC LIMIT 1) AS current_price,
-              (SELECT ${price('child')} FROM batches b WHERE ${sellable} ORDER BY b.expiry_date ASC, b.id ASC LIMIT 1) AS current_price_child,
-              (SELECT ${price('parent')} FROM batches b WHERE b.product_id = p.id ORDER BY b.created_at DESC, b.id DESC LIMIT 1) AS last_price,
-              (SELECT ${price('child')} FROM batches b WHERE b.product_id = p.id ORDER BY b.created_at DESC, b.id DESC LIMIT 1) AS last_price_child,
+              (SELECT ${packPriceSql('b')} FROM batches b WHERE ${sellable} ORDER BY b.expiry_date ASC, b.id ASC LIMIT 1) AS current_price,
+              (SELECT ${unitPriceSql('b')} FROM batches b WHERE ${sellable} ORDER BY b.expiry_date ASC, b.id ASC LIMIT 1) AS current_price_child,
+              (SELECT ${packPriceSql('b')} FROM batches b WHERE b.product_id = p.id ORDER BY b.created_at DESC, b.id DESC LIMIT 1) AS last_price,
+              (SELECT ${unitPriceSql('b')} FROM batches b WHERE b.product_id = p.id ORDER BY b.created_at DESC, b.id DESC LIMIT 1) AS last_price_child,
               (SELECT b.cost_per_parent FROM batches b WHERE b.product_id = p.id ORDER BY b.created_at DESC, b.id DESC LIMIT 1) AS last_batch_cost,
               (SELECT pi.cost_per_parent * 1.0 / COALESCE(NULLIF(pi.conversion_factor_snapshot, 0), 1) ${lastLine}) AS last_cost_per_base,
               (SELECT pu.purchase_date ${lastLine}) AS last_cost_date,
@@ -165,7 +165,7 @@ export class PurchaseRepository implements IPurchaseRepository {
        FROM purchase_payments pp
        LEFT JOIN users u ON pp.paid_by_user_id = u.id
        WHERE pp.purchase_id = ?
-       ORDER BY pp.due_date`,
+       ORDER BY pp.due_date, pp.id`,
       [purchaseId]
     );
   }
@@ -455,52 +455,7 @@ export class PurchaseRepository implements IPurchaseRepository {
   }
 
   async getNextNumber(datePrefix: string): Promise<string> {
-    const like = `PUR-${datePrefix}-%`;
-    const last = await this.base.getOne<{ purchase_number: string }>(
-      `SELECT purchase_number FROM purchases
-       WHERE purchase_number LIKE ? ORDER BY id DESC LIMIT 1`,
-      [like]
-    );
-    if (last) {
-      const parts = last.purchase_number.split('-');
-      const seq = parseInt(parts[parts.length - 1] ?? '0', 10) + 1;
-      return `PUR-${datePrefix}-${String(seq).padStart(3, '0')}`;
-    }
-    return `PUR-${datePrefix}-001`;
-  }
-
-  async getItemBatchIds(purchaseId: number): Promise<number[]> {
-    const rows = await this.base.getAll<{ batch_id: number }>(
-      `SELECT batch_id FROM purchase_items WHERE purchase_id = ? AND batch_id IS NOT NULL`,
-      [purchaseId]
-    );
-    return rows.map(r => r.batch_id);
-  }
-
-  async deleteBatchIfOrphan(batchId: number): Promise<void> {
-    // Check ALL FK references before deleting:
-    // - transaction_items (sales/returns)
-    // - inventory_adjustments (damage/expiry reports)
-    // purchase_items are already CASCADE-deleted when this runs inside deletePurchase.
-    const refs = await this.base.getOne<{ cnt: number }>(
-      `SELECT (
-         (SELECT COUNT(*) FROM transaction_items WHERE batch_id = ?) +
-         (SELECT COUNT(*) FROM inventory_adjustments WHERE batch_id = ?)
-       ) as cnt`,
-      [batchId, batchId]
-    );
-    if ((refs?.cnt ?? 0) === 0) {
-      await this.base.runImmediate(
-        `DELETE FROM batches WHERE id = ?`,
-        [batchId]
-      );
-    } else {
-      // Can't delete — soft-delete instead (zero stock, mark sold_out)
-      await this.base.runImmediate(
-        `UPDATE batches SET quantity_base = 0, status = 'sold_out', updated_at = datetime('now', 'localtime') WHERE id = ?`,
-        [batchId]
-      );
-    }
+    return nextNumber(this.base, 'purchases', `PUR-${datePrefix}`, 3);
   }
 
   async getAgingPayments(): Promise<AgingPayment[]> {
@@ -513,14 +468,14 @@ export class PurchaseRepository implements IPurchaseRepository {
          pu.invoice_reference,
          pp.due_date,
          pp.amount,
-         CAST(JULIANDAY('now', 'localtime') - JULIANDAY(pp.due_date) AS INTEGER) as days_overdue,
+         CAST(JULIANDAY(${TODAY_SQL}) - JULIANDAY(pp.due_date) AS INTEGER) as days_overdue,
          pu.purchase_date
        FROM purchase_payments pp
        JOIN purchases pu ON pp.purchase_id = pu.id
        LEFT JOIN suppliers s ON pu.supplier_id = s.id
        WHERE pp.is_paid = 0
-         AND pp.due_date < DATE('now')
-       ORDER BY pp.due_date ASC`
+         AND pp.due_date < ${TODAY_SQL}
+       ORDER BY pp.due_date ASC, pp.id ASC`
     );
   }
 
@@ -529,7 +484,7 @@ export class PurchaseRepository implements IPurchaseRepository {
       `SELECT COUNT(*) as count, COALESCE(SUM(pp.amount), 0) as total
        FROM purchase_payments pp
        WHERE pp.is_paid = 0
-         AND pp.due_date < DATE('now')`
+         AND pp.due_date < ${TODAY_SQL}`
     );
     return row ?? { count: 0, total: 0 };
   }
@@ -544,14 +499,14 @@ export class PurchaseRepository implements IPurchaseRepository {
          pu.invoice_reference,
          pp.due_date,
          pp.amount,
-         CAST(JULIANDAY(pp.due_date) - JULIANDAY('now', 'localtime') AS INTEGER) as days_until_due
+         CAST(JULIANDAY(pp.due_date) - JULIANDAY(${TODAY_SQL}) AS INTEGER) as days_until_due
        FROM purchase_payments pp
        JOIN purchases pu ON pp.purchase_id = pu.id
        LEFT JOIN suppliers s ON pu.supplier_id = s.id
        WHERE pp.is_paid = 0
-         AND pp.due_date >= DATE('now')
-         AND JULIANDAY(pp.due_date) - JULIANDAY('now', 'localtime') <= pu.alert_days_before
-       ORDER BY pp.due_date ASC`
+         AND pp.due_date >= ${TODAY_SQL}
+         AND JULIANDAY(pp.due_date) - JULIANDAY(${TODAY_SQL}) <= pu.alert_days_before
+       ORDER BY pp.due_date ASC, pp.id ASC`
     );
   }
 
@@ -561,8 +516,8 @@ export class PurchaseRepository implements IPurchaseRepository {
        FROM purchase_payments pp
        JOIN purchases pu ON pp.purchase_id = pu.id
        WHERE pp.is_paid = 0
-         AND pp.due_date >= DATE('now')
-         AND JULIANDAY(pp.due_date) - JULIANDAY('now', 'localtime') <= pu.alert_days_before`
+         AND pp.due_date >= ${TODAY_SQL}
+         AND JULIANDAY(pp.due_date) - JULIANDAY(${TODAY_SQL}) <= pu.alert_days_before`
     );
     return row ?? { count: 0, total: 0 };
   }
@@ -640,9 +595,9 @@ export class PurchaseRepository implements IPurchaseRepository {
     const params: unknown[] = [];
     if (filters.supplier_id) { conditions.push('p.supplier_id = ?'); params.push(filters.supplier_id); }
     if (filters.search) {
-      const q = `%${String(filters.search).slice(0, 100)}%`;
-      conditions.push('(ppi.raw_data LIKE ? OR p.purchase_number LIKE ? OR p.invoice_reference LIKE ? OR s.name LIKE ?)');
-      params.push(q, q, q, q);
+      const match = containsText(['ppi.raw_data', 'p.purchase_number', 'p.invoice_reference', 's.name'], filters.search);
+      conditions.push(match.sql);
+      params.push(...match.params);
     }
     const page  = Math.max(1, filters.page  ?? 1);
     const limit = Math.min(100, Math.max(5, filters.limit ?? 20));
@@ -659,7 +614,7 @@ export class PurchaseRepository implements IPurchaseRepository {
        JOIN purchases p ON ppi.purchase_id = p.id
        LEFT JOIN suppliers s ON p.supplier_id = s.id
        ${where}
-       ORDER BY ppi.created_at DESC
+       ORDER BY ppi.created_at DESC, ppi.id DESC
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );
@@ -684,10 +639,9 @@ export class PurchaseRepository implements IPurchaseRepository {
     }
 
     if (filters.search) {
-      const escaped = String(filters.search).replace(/[%_\\]/g, '\\$&').slice(0, 100);
-      const like = `%${escaped}%`;
-      conditions.push("(p.name LIKE ? OR p.generic_name LIKE ? OR p.barcode LIKE ?)");
-      params.push(like, like, like);
+      const match = containsText(['p.name', 'p.generic_name', 'p.barcode'], filters.search);
+      conditions.push(match.sql);
+      params.push(...match.params);
     }
 
     if (filters.min_cost != null && Number.isFinite(filters.min_cost)) {
@@ -699,6 +653,12 @@ export class PurchaseRepository implements IPurchaseRepository {
       params.push(Math.round(filters.max_cost));
     }
 
+    const SALES_OF_PRODUCT = `transaction_items ti CROSS JOIN transactions t ON t.id = ti.transaction_id
+      WHERE ti.product_id = p.id AND t.is_voided = 0 AND t.transaction_type = 'sale'`;
+
+    // Stock is counted in small units, the minimum in boxes.
+    const lowStock = 'COALESCE(cs.stock, 0) > 0 AND cs.stock < p.min_stock_level * COALESCE(NULLIF(p.conversion_factor, 0), 1)';
+
     // Stock-status filter — applied as HAVING/WHERE on derived columns
     switch (filters.stock_status) {
       case 'in_stock':
@@ -708,7 +668,7 @@ export class PurchaseRepository implements IPurchaseRepository {
         conditions.push('COALESCE(cs.stock, 0) = 0');
         break;
       case 'low_stock':
-        conditions.push('COALESCE(cs.stock, 0) > 0 AND COALESCE(cs.stock, 0) < p.min_stock_level');
+        conditions.push(lowStock);
         break;
       case 'expired':
         // Product has stock in expired-only batches: lifetime-stock > active-stock
@@ -727,7 +687,7 @@ export class PurchaseRepository implements IPurchaseRepository {
         conditions.push('COALESCE(cs.stock, 0) = 0');
         break;
       case 'low_stock':
-        conditions.push('COALESCE(cs.stock, 0) > 0 AND COALESCE(cs.stock, 0) < p.min_stock_level');
+        conditions.push(lowStock);
         break;
       case 'never_reordered':
         conditions.push('COALESCE(sl.cnt, 0) = 1');
@@ -742,14 +702,15 @@ export class PurchaseRepository implements IPurchaseRepository {
         conditions.push('lc.cost_per_parent IS NOT NULL AND pc.cost_per_parent IS NOT NULL AND pc.cost_per_parent > 0 AND lc.cost_per_parent < pc.cost_per_parent');
         break;
       case 'slow_movers':
-        conditions.push("COALESCE(cs.stock, 0) > 0 AND (ls.last_sale_date IS NULL OR ls.last_sale_date < datetime('now', '-90 days'))");
+        conditions.push(`COALESCE(cs.stock, 0) > 0 AND NOT EXISTS (
+          SELECT 1 FROM ${SALES_OF_PRODUCT} AND t.created_at >= datetime('now', 'localtime', '-90 days'))`);
         break;
       case 'best_margin':
         // Margin > 30% — surfaces products where this supplier's last cost gives a healthy markup
         conditions.push("COALESCE(lc.cost_per_parent, 0) > 0 AND COALESCE(fs.price, 0) > 0 AND ((COALESCE(fs.price, 0) - COALESCE(lc.cost_per_parent, 0)) * 100.0 / COALESCE(lc.cost_per_parent, 1)) >= 30");
         break;
       case 'approaching_expiry':
-        conditions.push("bme.expiry IS NOT NULL AND bme.expiry <= date('now', '+90 days')");
+        conditions.push("bme.expiry IS NOT NULL AND bme.expiry <= date('now', 'localtime', '+90 days')");
         break;
       default:
         break;
@@ -777,7 +738,7 @@ export class PurchaseRepository implements IPurchaseRepository {
     // Three placeholders for the supplier_id (used in 3 different CTEs).
     const cteBlock = `
       WITH supplier_window AS (
-        SELECT pi.product_id, pi.cost_per_parent, pi.quantity_received, pi.line_total, pu.purchase_date
+        SELECT pi.id, pi.product_id, pi.cost_per_parent, pi.quantity_received, pi.line_total, pu.purchase_date
         FROM purchase_items pi
         JOIN purchases pu ON pu.id = pi.purchase_id
         WHERE pu.supplier_id = ?
@@ -803,7 +764,7 @@ export class PurchaseRepository implements IPurchaseRepository {
       ),
       costs_ranked AS (
         SELECT product_id, cost_per_parent, purchase_date,
-               ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY purchase_date DESC, ROWID DESC) as rn
+               ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY purchase_date DESC, id DESC) as rn
         FROM supplier_window
       ),
       last_cost AS (SELECT product_id, cost_per_parent FROM costs_ranked WHERE rn = 1),
@@ -814,13 +775,6 @@ export class PurchaseRepository implements IPurchaseRepository {
         JOIN purchases pu ON pu.id = pi.purchase_id
         WHERE pu.supplier_id IS NOT NULL
         GROUP BY pi.product_id
-      ),
-      last_sale AS (
-        SELECT ti.product_id, MAX(t.created_at) as last_sale_date
-        FROM transaction_items ti
-        JOIN transactions t ON t.id = ti.transaction_id
-        WHERE t.is_voided = 0 AND t.transaction_type = 'sale'
-        GROUP BY ti.product_id
       ),
       current_stock AS (
         SELECT product_id, SUM(quantity_base) as stock
@@ -838,14 +792,23 @@ export class PurchaseRepository implements IPurchaseRepository {
       ),
       fifo_sell AS (
         SELECT b.product_id,
-               MAX(CASE WHEN b.selling_price_parent_override > 0
-                        THEN b.selling_price_parent_override
-                        ELSE b.selling_price_parent END) as price
+               MAX(${packPriceSql('b')}) as price
         FROM batches b
         WHERE b.status = 'active' AND b.quantity_base > 0 AND b.expiry_date >= ${TODAY_SQL}
         GROUP BY b.product_id
       )
     `;
+
+    const products = `FROM products p
+      JOIN window_aggs wa ON wa.product_id = p.id
+      LEFT JOIN supplier_lifetime sl ON sl.product_id = p.id
+      LEFT JOIN last_cost lc ON lc.product_id = p.id
+      LEFT JOIN prev_cost pc ON pc.product_id = p.id
+      LEFT JOIN supplier_count_per_product scp ON scp.product_id = p.id
+      LEFT JOIN current_stock cs ON cs.product_id = p.id
+      LEFT JOIN batch_min_expiry bme ON bme.product_id = p.id
+      LEFT JOIN fifo_sell fs ON fs.product_id = p.id
+      ${where}`;
 
     // Three supplier_id substitutions for: supplier_window, supplier_lifetime, batch_min_expiry
     const cteParams: unknown[] = [supplierId, startDate, endDate, supplierId, supplierId];
@@ -853,17 +816,7 @@ export class PurchaseRepository implements IPurchaseRepository {
     // --- Count query ---
     const countSql = `${cteBlock}
       SELECT COUNT(*) as count
-      FROM products p
-      JOIN window_aggs wa ON wa.product_id = p.id
-      LEFT JOIN supplier_lifetime sl ON sl.product_id = p.id
-      LEFT JOIN last_cost lc ON lc.product_id = p.id
-      LEFT JOIN prev_cost pc ON pc.product_id = p.id
-      LEFT JOIN supplier_count_per_product scp ON scp.product_id = p.id
-      LEFT JOIN last_sale ls ON ls.product_id = p.id
-      LEFT JOIN current_stock cs ON cs.product_id = p.id
-      LEFT JOIN batch_min_expiry bme ON bme.product_id = p.id
-      LEFT JOIN fifo_sell fs ON fs.product_id = p.id
-      ${where}`;
+      ${products}`;
 
     const countRow = await this.base.getOne<{ count: number }>(countSql, [...cteParams, ...params]);
     const total = countRow?.count ?? 0;
@@ -880,21 +833,11 @@ export class PurchaseRepository implements IPurchaseRepository {
         COALESCE(sl.cnt, 0) as purchase_count_total,
         COALESCE(scp.cnt, 0) as supplier_count,
         COALESCE(cs.stock, 0) as current_stock,
-        ls.last_sale_date,
+        (SELECT MAX(t.created_at) FROM ${SALES_OF_PRODUCT}) as last_sale_date,
         bme.expiry as batch_min_expiry,
         COALESCE(fs.price, 0) as current_sell_price
-      FROM products p
-      JOIN window_aggs wa ON wa.product_id = p.id
-      LEFT JOIN supplier_lifetime sl ON sl.product_id = p.id
-      LEFT JOIN last_cost lc ON lc.product_id = p.id
-      LEFT JOIN prev_cost pc ON pc.product_id = p.id
-      LEFT JOIN supplier_count_per_product scp ON scp.product_id = p.id
-      LEFT JOIN last_sale ls ON ls.product_id = p.id
-      LEFT JOIN current_stock cs ON cs.product_id = p.id
-      LEFT JOIN batch_min_expiry bme ON bme.product_id = p.id
-      LEFT JOIN fifo_sell fs ON fs.product_id = p.id
-      ${where}
-      ORDER BY ${orderBy}
+      ${products}
+      ORDER BY ${orderBy}, p.id
       LIMIT ? OFFSET ?`;
 
     const data = await this.base.getAll<SupplierProductRecord>(
@@ -972,7 +915,7 @@ export class PurchaseRepository implements IPurchaseRepository {
       JOIN suppliers s ON s.id = sa.supplier_id
       LEFT JOIN last_cost lc ON lc.supplier_id = sa.supplier_id
       LEFT JOIN prev_cost pc ON pc.supplier_id = sa.supplier_id
-      ORDER BY sa.last_purchase_date DESC
+      ORDER BY sa.last_purchase_date DESC, sa.supplier_id
       LIMIT ? OFFSET ?`;
 
     const data = await this.base.getAll<ProductSupplierRecord>(

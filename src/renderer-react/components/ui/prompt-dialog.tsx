@@ -66,7 +66,7 @@ export function PromptProvider({ children }: { children: React.ReactNode }) {
               onChange={(e) => setValue(e.target.value)}
               placeholder={opts.placeholder}
             />
-            <DialogFooter className="mt-4 gap-2 sm:gap-0">
+            <DialogFooter className="mt-4">
               <Button type="button" variant="outline" onClick={() => settle(null)}>
                 {opts.cancelLabel || t('Cancel')}
               </Button>

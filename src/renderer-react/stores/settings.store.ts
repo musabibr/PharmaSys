@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { api } from '@/api';
+import { numberSetting, type NumberSetting } from '../../core/common/number-settings';
 
 /**
  * The backend returns Setting[] ({key, value, updated_at}[]), but the store
@@ -24,8 +25,6 @@ interface SettingsState {
   loadSettings: () => Promise<void>;
   getSetting: (key: string, fallback?: string) => string;
   setSetting: (key: string, value: string) => Promise<void>;
-  getCurrencySymbol: () => string;
-  getLanguage: () => string;
   getBankConfig: () => Array<{ id: string; name: string; account_number: string; enabled: boolean }>;
   reset: () => void;
 }
@@ -50,10 +49,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set({ settings: { ...get().settings, [key]: value } });
   },
 
-  getCurrencySymbol: () => get().settings['currency'] || get().settings['currency_symbol'] || 'SDG',
-
-  getLanguage: () => get().settings['language'] || 'en',
-
   getBankConfig: () => {
     const DEFAULT_BANKS = [
       { id: 'bok', name: 'BOK', account_number: '', enabled: true },
@@ -70,3 +65,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   reset: () => set({ settings: {}, isLoaded: false }),
 }));
+
+/** A number from Settings, or its default. */
+export function useNumberSetting(key: NumberSetting): number {
+  return useSettingsStore((s) => numberSetting(key, s.settings[key]));
+}

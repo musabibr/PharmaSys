@@ -3,13 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/auth.store';
 import { api } from '@/api';
-import type { DeviceMode } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
 import {
   Dialog,
   DialogContent,
@@ -25,8 +22,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Settings, Monitor, Server, Wifi, Loader2, RefreshCw, CheckCircle2, XCircle, Search, WifiOff, Eye, EyeOff } from 'lucide-react';
-import type { DiscoveredServer } from '@/api/types';
+import { Settings, Monitor, Server, WifiOff, Eye, EyeOff } from 'lucide-react';
+import { DeviceSetupForm } from '@/components/setup/DeviceSetupForm';
 import { useConnectionStatus } from '@/hooks/useConnectionStatus';
 
 // ─── Forgot-password flow steps ──────────────────────────────────────────────
@@ -87,7 +84,13 @@ const SECURITY_QUESTIONS = [
 
 export function LoginPage() {
   const { t } = useTranslation();
-  const { login, completeLogin, isFirstLaunch } = useAuthStore();
+  const login = useAuthStore((s) => s.login);
+  const completeLogin = useAuthStore((s) => s.completeLogin);
+  const isFirstLaunch = useAuthStore((s) => s.isFirstLaunch);
+  const loadAppInfo = useAuthStore((s) => s.loadAppInfo);
+
+  // Not only when the app starts: the first administrator may just have left
+  useEffect(() => { void loadAppInfo(); }, [loadAppInfo]);
 
   // Login form state
   const [username, setUsername] = useState('');
@@ -111,19 +114,7 @@ export function LoginPage() {
   const [showPasswordChange, setShowPasswordChange] = useState(false);
   const [pwChange, setPwChange] = useState<PasswordChangeState>(initialPasswordChangeState);
 
-  // Device setup dialog
   const [showDeviceSetup, setShowDeviceSetup] = useState(false);
-  const [deviceLoading, setDeviceLoading] = useState(false);
-  const [deviceSaving, setDeviceSaving] = useState(false);
-  const [deviceTesting, setDeviceTesting] = useState(false);
-  const [deviceTestResult, setDeviceTestResult] = useState<'success' | 'fail' | null>(null);
-  const [deviceMode, setDeviceMode] = useState<DeviceMode>('standalone');
-  const [deviceHost, setDeviceHost] = useState('');
-  const [devicePort, setDevicePort] = useState(3001);
-  const [deviceLanIp, setDeviceLanIp] = useState('');
-  const [deviceAllIps, setDeviceAllIps] = useState<Array<{ name: string; address: string }>>([]);
-  const [deviceScanning, setDeviceScanning] = useState(false);
-  const [deviceDiscovered, setDeviceDiscovered] = useState<DiscoveredServer[]>([]);
 
   // Connection status for server/client mode indicator
   const conn = useConnectionStatus();
@@ -148,7 +139,11 @@ export function LoginPage() {
   useEffect(() => {
     if (!showForgot) {
       window.focus();
-      const timer = setTimeout(() => usernameRef.current?.focus(), 150);
+      const timer = setTimeout(() => {
+        // Not if the user was quicker: the password they are typing would
+        // end up in the username field, for everyone to read.
+        if (!(document.activeElement instanceof HTMLInputElement)) usernameRef.current?.focus();
+      }, 150);
       return () => clearTimeout(timer);
     }
   }, [showForgot]);
@@ -160,93 +155,6 @@ export function LoginPage() {
       else if (forgot.step === 3) forgotNewPasswordRef.current?.focus();
     }
   }, [showForgot, forgot.step]);
-
-  // ── Device setup handlers ───────────────────────────────────────────────
-
-  const openDeviceSetup = async () => {
-    setShowDeviceSetup(true);
-    setDeviceLoading(true);
-    setDeviceTestResult(null);
-    try {
-      const config = await api.device.getConfig();
-      setDeviceMode(config.mode);
-      setDeviceHost(config.serverHost);
-      setDevicePort(config.serverPort);
-      setDeviceLanIp(config.lanIp || '');
-      setDeviceAllIps(config.allLanIps || []);
-    } catch {
-      toast.error(t('Failed to load device configuration'));
-    } finally {
-      setDeviceLoading(false);
-    }
-  };
-
-  const handleDeviceTestConnection = async () => {
-    if (!deviceHost) {
-      toast.error(t('Enter server IP address first'));
-      return;
-    }
-    setDeviceTesting(true);
-    setDeviceTestResult(null);
-    try {
-      const url = `http://${deviceHost}:${devicePort}/health`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
-      const json = await res.json();
-      if (json.status === 'ok') {
-        setDeviceTestResult('success');
-        toast.success(t('Connection successful'));
-      } else {
-        setDeviceTestResult('fail');
-        toast.error(t('Server responded but status is not ok'));
-      }
-    } catch {
-      setDeviceTestResult('fail');
-      toast.error(t('Cannot connect to server'));
-    } finally {
-      setDeviceTesting(false);
-    }
-  };
-
-  const handleDeviceScan = async () => {
-    setDeviceScanning(true);
-    setDeviceDiscovered([]);
-    try {
-      const found = await api.discovery.scan();
-      setDeviceDiscovered(found);
-      if (found.length === 0) {
-        toast.info(t('No servers found on your network'));
-      }
-    } catch {
-      toast.error(t('Discovery not available'));
-    } finally {
-      setDeviceScanning(false);
-    }
-  };
-
-  const handleDeviceSave = async () => {
-    if (deviceMode === 'client' && !deviceHost) {
-      toast.error(t('Server IP address is required for client mode'));
-      return;
-    }
-    setDeviceSaving(true);
-    try {
-      const result = await api.device.saveConfig({
-        mode: deviceMode,
-        serverHost: deviceHost,
-        serverPort: devicePort,
-      });
-      if (result?.success) {
-        toast.success(t('Device configuration saved. Restart the application to apply changes.'));
-        setShowDeviceSetup(false);
-      } else {
-        toast.error(t('Failed to save configuration'));
-      }
-    } catch {
-      toast.error(t('Failed to save configuration'));
-    } finally {
-      setDeviceSaving(false);
-    }
-  };
 
   // ── Login handler ────────────────────────────────────────────────────────
 
@@ -864,252 +772,7 @@ export function LoginPage() {
             {t('Configure how this device connects to the PharmaSys database')}
           </DialogDescription>
         </DialogHeader>
-
-        {deviceLoading ? (
-          <div className="flex items-center justify-center p-8">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {/* Mode Selection */}
-            <div className="space-y-3">
-              {/* Standalone */}
-              <label
-                className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
-                  deviceMode === 'standalone' ? 'border-primary bg-primary/5' : 'hover:bg-muted/50'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="deviceMode"
-                  value="standalone"
-                  checked={deviceMode === 'standalone'}
-                  onChange={() => setDeviceMode('standalone')}
-                  className="mt-1"
-                />
-                <div className="flex-1">
-                  <div className="flex items-center gap-2">
-                    <Monitor className="h-4 w-4" />
-                    <span className="text-sm font-medium">{t('Standalone')}</span>
-                    <Badge variant="secondary" className="text-xs">{t('Default')}</Badge>
-                  </div>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    {t('Single device with local database. No network required.')}
-                  </p>
-                </div>
-              </label>
-
-              {/* Server */}
-              <label
-                className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
-                  deviceMode === 'server' ? 'border-primary bg-primary/5' : 'hover:bg-muted/50'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="deviceMode"
-                  value="server"
-                  checked={deviceMode === 'server'}
-                  onChange={() => setDeviceMode('server')}
-                  className="mt-1"
-                />
-                <div className="flex-1">
-                  <div className="flex items-center gap-2">
-                    <Server className="h-4 w-4" />
-                    <span className="text-sm font-medium">{t('Server')}</span>
-                  </div>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    {t('Main device with local database. Other devices connect to this one over LAN.')}
-                  </p>
-                </div>
-              </label>
-
-              {/* Client */}
-              <label
-                className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
-                  deviceMode === 'client' ? 'border-primary bg-primary/5' : 'hover:bg-muted/50'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="deviceMode"
-                  value="client"
-                  checked={deviceMode === 'client'}
-                  onChange={() => setDeviceMode('client')}
-                  className="mt-1"
-                />
-                <div className="flex-1">
-                  <div className="flex items-center gap-2">
-                    <Wifi className="h-4 w-4" />
-                    <span className="text-sm font-medium">{t('Client')}</span>
-                  </div>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    {t('Connects to a server device over LAN. No local database.')}
-                  </p>
-                </div>
-              </label>
-            </div>
-
-            {/* Server mode info */}
-            {deviceMode === 'server' && (
-              <>
-                <Separator />
-                <div className="space-y-2">
-                  <p className="text-sm font-medium">{t('Server Information')}</p>
-                  {deviceAllIps.length > 0 ? (
-                    <div className="space-y-1.5">
-                      <span className="text-xs text-muted-foreground">{t('Available IP Addresses')}</span>
-                      {deviceAllIps.map((ip) => (
-                        <div key={ip.address} className="flex items-center justify-between rounded-lg bg-muted/50 p-2">
-                          <div className="flex items-center gap-2">
-                            <code className="rounded bg-background px-2 py-0.5 font-mono text-sm font-semibold">
-                              {ip.address}
-                            </code>
-                            <span className="text-xs text-muted-foreground">({ip.name})</span>
-                          </div>
-                          {ip.address === deviceLanIp && (
-                            <Badge variant="default" className="text-[10px] px-1.5 py-0">{t('Recommended')}</Badge>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="flex items-center justify-between rounded-lg bg-muted/50 p-2.5">
-                      <span className="text-sm">{t('LAN IP Address')}</span>
-                      <code className="rounded bg-background px-2 py-0.5 font-mono text-sm">
-                        {deviceLanIp || '...'}
-                      </code>
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between rounded-lg bg-muted/50 p-2.5">
-                    <span className="text-sm">{t('Port')}</span>
-                    <code className="rounded bg-background px-2 py-0.5 font-mono text-sm">
-                      {devicePort}
-                    </code>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {t('Client devices should connect to')}{' '}
-                    <code className="font-mono text-foreground">{deviceLanIp}:{devicePort}</code>
-                  </p>
-                </div>
-              </>
-            )}
-
-            {/* Client mode config */}
-            {deviceMode === 'client' && (
-              <>
-                <Separator />
-                <div className="space-y-3">
-                  <p className="text-sm font-medium">{t('Server Connection')}</p>
-
-                  {/* Scan for Servers */}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={handleDeviceScan}
-                    disabled={deviceScanning}
-                    className="w-full"
-                  >
-                    {deviceScanning ? (
-                      <Loader2 className="me-2 h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Search className="me-2 h-3.5 w-3.5" />
-                    )}
-                    {deviceScanning ? t('Searching...') : t('Scan for Servers')}
-                  </Button>
-
-                  {deviceDiscovered.length > 0 && (
-                    <div className="space-y-1.5">
-                      {deviceDiscovered.map((server) => (
-                        <button
-                          key={`${server.ip}:${server.port}`}
-                          type="button"
-                          onClick={() => {
-                            setDeviceHost(server.ip);
-                            setDevicePort(server.port);
-                            setDeviceTestResult(null);
-                          }}
-                          className="flex w-full items-center gap-2 rounded-lg border border-border p-2 text-start transition-colors hover:border-primary hover:bg-primary/5"
-                        >
-                          <Wifi className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-                          <div className="flex-1">
-                            <p className="text-xs font-medium">{server.name}</p>
-                            <p className="text-[10px] text-muted-foreground">{server.ip}:{server.port}</p>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-3 gap-3">
-                    <div className="col-span-2 space-y-1.5">
-                      <Label htmlFor="device-host" className="text-xs">{t('Server IP Address')}</Label>
-                      <Input
-                        id="device-host"
-                        placeholder="192.168.137.1"
-                        value={deviceHost}
-                        onChange={(e) => {
-                          setDeviceHost(e.target.value);
-                          setDeviceTestResult(null);
-                        }}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="device-port" className="text-xs">{t('Port')}</Label>
-                      <Input
-                        id="device-port"
-                        type="number"
-                        value={devicePort}
-                        onChange={(e) => {
-                          setDevicePort(Number(e.target.value) || 3001);
-                          setDeviceTestResult(null);
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={handleDeviceTestConnection}
-                      disabled={deviceTesting || !deviceHost}
-                    >
-                      {deviceTesting ? (
-                        <Loader2 className="me-2 h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <RefreshCw className="me-2 h-3.5 w-3.5" />
-                      )}
-                      {t('Test Connection')}
-                    </Button>
-
-                    {deviceTestResult === 'success' && (
-                      <span className="flex items-center gap-1 text-xs text-green-600">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        {t('Connected')}
-                      </span>
-                    )}
-                    {deviceTestResult === 'fail' && (
-                      <span className="flex items-center gap-1 text-xs text-destructive">
-                        <XCircle className="h-3.5 w-3.5" />
-                        {t('Connection failed')}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </>
-            )}
-
-            <DialogFooter>
-              <Button onClick={handleDeviceSave} disabled={deviceSaving}>
-                {deviceSaving && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
-                {t('Save & Restart Required')}
-              </Button>
-            </DialogFooter>
-          </div>
-        )}
+        <DeviceSetupForm inDialog onSaved={() => setShowDeviceSetup(false)} />
       </DialogContent>
     </Dialog>
   );
@@ -1164,7 +827,7 @@ export function LoginPage() {
         {/* Device setup button */}
         <button
           type="button"
-          onClick={openDeviceSetup}
+          onClick={() => setShowDeviceSetup(true)}
           className="flex items-center gap-2 rounded-full border border-border bg-background/80 px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           title={t('Device Setup')}
         >

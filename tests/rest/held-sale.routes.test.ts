@@ -36,8 +36,6 @@ describe('GET /api/v1/held-sales', () => {
 // ─── POST /api/v1/held-sales ─────────────────────────────────────────────────
 
 describe('POST /api/v1/held-sales', () => {
-  let savedSaleId: number;
-
   it('saves a held sale', async () => {
     const res = await authRequest(ctx.app, ctx.tokens.admin)
       .post('/api/v1/held-sales')
@@ -50,7 +48,6 @@ describe('POST /api/v1/held-sales', () => {
       .expect(201);
 
     expect(res.body.data).toHaveProperty('id');
-    savedSaleId = res.body.data.id;
   });
 
   it('allows cashier to hold sales', async () => {
@@ -94,7 +91,7 @@ describe('DELETE /api/v1/held-sales/:id', () => {
       .delete(`/api/v1/held-sales/${deleteTargetId}`)
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
   });
 
   it('rejects without token', async () => {

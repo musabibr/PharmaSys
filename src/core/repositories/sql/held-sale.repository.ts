@@ -8,11 +8,11 @@ export class HeldSaleRepository implements IHeldSaleRepository {
   async getAll(userId?: number): Promise<HeldSale[]> {
     const rows = userId
       ? await this.base.getAll<HeldSale>(
-          `SELECT * FROM held_sales WHERE user_id = ? ORDER BY created_at DESC`,
+          `SELECT * FROM held_sales WHERE user_id = ? ORDER BY created_at DESC, id DESC`,
           [userId]
         )
       : await this.base.getAll<HeldSale>(
-          `SELECT * FROM held_sales ORDER BY created_at DESC`
+          `SELECT * FROM held_sales ORDER BY created_at DESC, id DESC`
         );
     // Parse items_json safely
     return rows.map((row) => {

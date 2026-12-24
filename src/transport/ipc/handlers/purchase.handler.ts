@@ -1,4 +1,4 @@
-import type { IpcRouter }        from '../ipc-router';
+import type { IpcRouter, IpcHandlerOptions } from '../ipc-router';
 import type { ServiceContainer } from '../../../core/services/index';
 import type {
   CreateSupplierInput, UpdateSupplierInput,
@@ -10,15 +10,17 @@ import type { ProductPurchaseHistoryFilters } from '../../../core/repositories/s
 import { assertProductUnitsAllowed } from '../../../core/common/purchase-permissions';
 
 export function registerPurchaseHandlers(router: IpcRouter, services: ServiceContainer): void {
+  /** The page shows the lists to everyone who may enter invoices. */
+  const canView = { anyPermission: ['purchases.view', 'purchases.manage'] } satisfies IpcHandlerOptions;
   // ─── Suppliers ─────────────────────────────────────────────────────────────
 
   router.handle('suppliers:getAll', async (_user, includeInactive?: boolean) => {
     return await services.purchase.getSuppliers(includeInactive);
-  }, { permission: 'purchases.view' });
+  }, canView);
 
   router.handle('suppliers:getById', async (_user, id: number) => {
     return await services.purchase.getSupplierById(id);
-  }, { permission: 'purchases.view' });
+  }, canView);
 
   router.handle('suppliers:create', async (user, data: CreateSupplierInput) => {
     return await services.purchase.createSupplier(data, user!.id);
@@ -30,26 +32,26 @@ export function registerPurchaseHandlers(router: IpcRouter, services: ServiceCon
 
   router.handle('suppliers:delete', async (user, id: number) => {
     await services.purchase.deleteSupplier(id, user!.id);
-    return { ok: true };
+    return { success: true };
   }, { adminOnly: true });
 
   // ─── Purchases ─────────────────────────────────────────────────────────────
 
   router.handle('purchases:getAll', async (_user, filters?: PurchaseFilters) => {
     return await services.purchase.getAll(filters ?? {});
-  }, { permission: 'purchases.view' });
+  }, canView);
 
   router.handle('purchases:getById', async (_user, id: number) => {
     return await services.purchase.getById(id);
-  }, { permission: 'purchases.view' });
+  }, canView);
 
   router.handle('purchases:getItems', async (_user, purchaseId: number) => {
     return await services.purchase.getItems(purchaseId);
-  }, { permission: 'purchases.view' });
+  }, canView);
 
   router.handle('purchases:getPayments', async (_user, purchaseId: number) => {
     return await services.purchase.getPayments(purchaseId);
-  }, { permission: 'purchases.view' });
+  }, canView);
 
   router.handle('purchases:create', async (user, data: CreatePurchaseInput) => {
     assertProductUnitsAllowed(user!, data?.items);
@@ -64,15 +66,14 @@ export function registerPurchaseHandlers(router: IpcRouter, services: ServiceCon
   // "By product": every invoice line for one product.
   router.handle('purchases:getProductHistory', async (_user, productId: number, filters?: ProductPurchaseHistoryFilters) => {
     return await services.productPurchaseHistory.getHistory(productId, filters ?? {});
-  }, { permission: 'purchases.view' });
+  }, canView);
 
   router.handle('purchases:update', async (user, id: number, data: UpdatePurchaseInput) => {
     return await services.purchase.updatePurchase(id, data, user!.id);
   }, { permission: 'purchases.edit' });
 
   router.handle('purchases:delete', async (user, id: number, force?: boolean) => {
-    await services.purchase.deletePurchase(id, user!.id, force && user!.role === 'admin');
-    return { ok: true };
+    return { success: true, ...await services.purchase.deletePurchase(id, user!.id, force && user!.role === 'admin') };
   }, { permission: 'purchases.delete' });
 
   router.handle('purchases:addItems', async (user, purchaseId: number, data: { items: CreatePurchaseItemInput[] }) => {
@@ -96,19 +97,19 @@ export function registerPurchaseHandlers(router: IpcRouter, services: ServiceCon
 
   router.handle('purchases:getAgingPayments', async (_user) => {
     return await services.purchase.getAgingPayments();
-  }, { permission: 'purchases.view' });
+  }, canView);
 
   router.handle('purchases:getOverdueSummary', async (_user) => {
     return await services.purchase.getOverdueSummary();
-  }, { permission: 'purchases.view' });
+  }, canView);
 
   router.handle('purchases:getUpcomingPayments', async (_user) => {
     return await services.purchase.getUpcomingPayments();
-  }, { permission: 'purchases.view' });
+  }, canView);
 
   router.handle('purchases:getUpcomingSummary', async (_user) => {
     return await services.purchase.getUpcomingSummary();
-  }, { permission: 'purchases.view' });
+  }, canView);
 
   // ─── Payment Editing ────────────────────────────────────────────────────────
 
@@ -125,7 +126,7 @@ export function registerPurchaseHandlers(router: IpcRouter, services: ServiceCon
 
   router.handle('purchases:deletePayment', async (user, paymentId: number) => {
     await services.purchase.deletePayment(paymentId, user!.id);
-    return { ok: true };
+    return { success: true };
   }, { permission: 'purchases.edit' });
 
   // ─── Item Editing ──────────────────────────────────────────────────────────
@@ -138,23 +139,23 @@ export function registerPurchaseHandlers(router: IpcRouter, services: ServiceCon
   }, { permission: 'purchases.edit' });
 
   router.handle('purchases:deleteItem', async (user, itemId: number) => {
-    await services.purchase.deletePurchaseItem(itemId, user!.id);
-    return { ok: true };
+    return { success: true, ...await services.purchase.deletePurchaseItem(itemId, user!.id) };
   }, { permission: 'purchases.edit' });
 
   // ─── Pending Items ──────────────────────────────────────────────────────────
 
   router.handle('purchases:getPendingItems', async (_user, purchaseId: number) => {
     return await services.purchase.getPendingItems(purchaseId);
-  }, { permission: 'purchases.view' });
+  }, canView);
 
   router.handle('purchases:completePendingItem', async (user, pendingItemId: number, itemData: CreatePurchaseItemInput) => {
+    assertProductUnitsAllowed(user!, [itemData]);
     return await services.purchase.completePendingItem(pendingItemId, itemData, user!.id);
   }, { permission: 'purchases.manage' });
 
   router.handle('purchases:deletePendingItem', async (user, pendingItemId: number) => {
     await services.purchase.deletePendingItem(pendingItemId, user!.id);
-    return { ok: true };
+    return { success: true };
   }, { permission: 'purchases.manage' });
 
   router.handle('purchases:updatePendingItem', async (user, pendingItemId: number, rawData: string, notes?: string | null) => {
@@ -171,7 +172,7 @@ export function registerPurchaseHandlers(router: IpcRouter, services: ServiceCon
 
   router.handle('purchases:getAllPendingItems', async (_user, filters: unknown) => {
     return services.purchase.getAllPendingItems((filters ?? {}) as { search?: string; supplier_id?: number; page?: number; limit?: number });
-  }, { permission: 'purchases.view' });
+  }, canView);
 
   // ─── Products by Supplier (smart inventory view) ─────────────────────────────
 

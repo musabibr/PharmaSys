@@ -1,6 +1,6 @@
 /**
  * REST test helper — creates an Express app backed by a real
- * in-memory sql.js database with schema + demo data.
+ * in-memory SQLite database with schema + demo data.
  *
  * Usage:
  *   const ctx = await createRestTestContext();
@@ -12,9 +12,8 @@
 
 import type { Application } from 'express';
 import request from 'supertest';
-import { createTestContext, type TestContext } from '../../helpers/test-db';
+import { createTestContext } from '../../helpers/test-db';
 import { createApp } from '@transport/rest/server';
-import { createSession, destroySession } from '@transport/middleware/auth.middleware';
 import type { UserPublic } from '@core/types/models';
 import type { ServiceContainer } from '@core/services/index';
 
@@ -36,7 +35,7 @@ export interface RestTestContext {
 
 /**
  * Boots a full REST test context:
- * 1. Creates in-memory sql.js with schema + demo data
+ * 1. Creates an in-memory database with schema + demo data
  * 2. Creates Express app with real ServiceContainer
  * 3. Logs in all 3 demo users and captures session tokens
  */
@@ -44,34 +43,18 @@ export async function createRestTestContext(): Promise<RestTestContext> {
   const testCtx = await createTestContext();
   const app = createApp(testCtx.services);
 
-  // Login each demo user to get UserPublic objects, then mint tokens
-  const adminResult = await testCtx.services.auth.login('admin', 'admin123');
-  const pharmResult = await testCtx.services.auth.login('pharmacist', 'pharma123');
-  const cashResult  = await testCtx.services.auth.login('cashier', 'cashier123');
-
-  const adminToken = createSession(adminResult.user);
-  const pharmToken = createSession(pharmResult.user);
-  const cashToken  = createSession(cashResult.user);
+  const login = async (username: string, password: string): Promise<{ user: UserPublic; token: string }> =>
+    (await request(app).post('/api/v1/auth/login').send({ username, password }).expect(200)).body.data;
+  const admin      = await login('admin', 'admin123');
+  const pharmacist = await login('pharmacist', 'pharma123');
+  const cashier    = await login('cashier', 'cashier123');
 
   return {
     app,
     services: testCtx.services,
-    tokens: {
-      admin: adminToken,
-      pharmacist: pharmToken,
-      cashier: cashToken,
-    },
-    users: {
-      admin: adminResult.user,
-      pharmacist: pharmResult.user,
-      cashier: cashResult.user,
-    },
-    destroy: () => {
-      destroySession(adminToken);
-      destroySession(pharmToken);
-      destroySession(cashToken);
-      testCtx.destroy();
-    },
+    tokens: { admin: admin.token, pharmacist: pharmacist.token, cashier: cashier.token },
+    users: { admin: admin.user, pharmacist: pharmacist.user, cashier: cashier.user },
+    destroy: testCtx.destroy,
   };
 }
 

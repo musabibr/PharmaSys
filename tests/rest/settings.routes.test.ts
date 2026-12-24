@@ -74,7 +74,7 @@ describe('PUT /api/v1/settings/:key', () => {
       .send({ value: 'Test Pharmacy' })
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
 
     // Verify it was saved
     const getRes = await authRequest(ctx.app, ctx.tokens.admin)

@@ -6,8 +6,8 @@
  */
 
 import { EventBus } from '@core/events/event-bus';
-import type { UserPublic, User, Category, Product, Batch, Transaction, TransactionItem, Shift, Expense, ExpenseCategory, CashDrop, HeldSale, ShiftExpectedCash, ShiftReport, PaginatedResult, ReturnedQuantityMap, Setting, AuditLog } from '@core/types/models';
-import type { IFIFOBatch, RunResult, BackupEntry } from '@core/types/repositories';
+import type { UserPublic, User, Product, Batch, Transaction, Shift, ShiftExpectedCash } from '@core/types/models';
+import type { IFIFOBatch, RunResult } from '@core/types/repositories';
 
 // ─── Event Bus ────────────────────────────────────────────────────────────────
 
@@ -78,6 +78,8 @@ export const securityUser: User = {
 export function createMockAuthRepo() {
   return {
     findByUsername: jest.fn().mockResolvedValue(undefined),
+    getPasswordSalt: jest.fn().mockResolvedValue('salt'),
+    findLoggedIn: jest.fn().mockResolvedValue(undefined),
     incrementFailedAttempts: jest.fn().mockResolvedValue(undefined),
     lockAccount: jest.fn().mockResolvedValue(undefined),
     resetFailedAttempts: jest.fn().mockResolvedValue(undefined),
@@ -99,6 +101,7 @@ export function createMockUserRepo() {
     getAll: jest.fn().mockResolvedValue([adminUserPublic]),
     getById: jest.fn().mockResolvedValue(adminUserPublic),
     getFullById: jest.fn().mockResolvedValue(undefined),
+    countOtherActiveAdmins: jest.fn().mockResolvedValue(1),
     findByUsername: jest.fn().mockResolvedValue(undefined),
     create: jest.fn().mockResolvedValue(runResult(10)),
     update: jest.fn().mockResolvedValue(undefined),
@@ -132,7 +135,6 @@ export function createMockProductRepo() {
     update: jest.fn().mockResolvedValue(undefined),
     delete: jest.fn().mockResolvedValue(undefined),
     getList: jest.fn().mockResolvedValue({ data: [], total: 0, page: 1, limit: 20, totalPages: 1 }),
-    bulkCreate: jest.fn().mockResolvedValue([]),
     hasActiveBatches: jest.fn().mockResolvedValue(false),
     softDelete: jest.fn().mockResolvedValue(undefined),
     getDeleteInfo: jest.fn().mockResolvedValue({ has_stock: false, batch_count: 0, txn_count: 0 }),
@@ -145,6 +147,7 @@ export function createMockBatchRepo() {
   return {
     getByProduct: jest.fn().mockResolvedValue([]),
     getById: jest.fn().mockResolvedValue(undefined),
+    getByNumber: jest.fn().mockResolvedValue(undefined),
     getAvailableByProduct: jest.fn().mockResolvedValue([]),
     getAll: jest.fn().mockResolvedValue([]),
     getAllAvailable: jest.fn().mockResolvedValue([]),
@@ -157,13 +160,12 @@ export function createMockBatchRepo() {
     getAdjustments: jest.fn().mockResolvedValue({ data: [], total: 0, page: 1, limit: 20, totalPages: 1 }),
     getAdjustmentById: jest.fn().mockResolvedValue(undefined),
     getReversalOf: jest.fn().mockResolvedValue(undefined),
-    getBatchesForPriceCascade: jest.fn().mockResolvedValue([]),
+    getCountSince: jest.fn().mockResolvedValue(undefined),
     getBatchDeleteInfo: jest.fn().mockResolvedValue(undefined),
-    getActiveBatchesForPriceUpdate: jest.fn().mockResolvedValue([]),
     getLatestBatchId: jest.fn().mockResolvedValue(null),
     getLatestBatchPricingPerProduct: jest.fn().mockResolvedValue([]),
     bulkUpdateSellingPrices: jest.fn().mockResolvedValue(0),
-    propagateSellingPrices: jest.fn().mockResolvedValue(0),
+    passOnPrices: jest.fn().mockResolvedValue([]),
     deleteBatch: jest.fn().mockResolvedValue(undefined),
     restoreDeletedBatch: jest.fn().mockResolvedValue(1),
     recalculateChildPricesForProduct: jest.fn().mockResolvedValue(0),
@@ -299,10 +301,9 @@ export function createMockBaseRepo() {
     runImmediate: jest.fn().mockResolvedValue(runResult()),
     rawRun: jest.fn().mockResolvedValue(undefined),
     exec: jest.fn().mockResolvedValue(undefined),
-    save: jest.fn(),
     db: { run: jest.fn(), exec: jest.fn().mockReturnValue([]) },
     inTransaction: jest.fn().mockImplementation(async (fn: () => Promise<any>) => fn()),
-    runAfterCommit: jest.fn().mockImplementation((cb: () => void | Promise<void>) => cb()),
+    atCommit: jest.fn().mockImplementation((cb: () => void | Promise<void>) => cb()),
   };
 }
 

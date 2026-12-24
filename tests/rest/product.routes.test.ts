@@ -39,7 +39,7 @@ describe('GET /api/v1/products', () => {
       .get('/api/v1/products')
       .expect(401);
 
-    expect(res.body).toHaveProperty('code', 'AUTHENTICATION_ERROR');
+    expect(res.body).toHaveProperty('code', 'SESSION_EXPIRED');
   });
 });
 
@@ -232,7 +232,7 @@ describe('DELETE /api/v1/products/:id', () => {
       .delete(`/api/v1/products/${deleteTargetId}`)
       .expect(200);
 
-    expect(res.body.data).toEqual({ ok: true });
+    expect(res.body.data).toEqual({ success: true });
   });
 
   it('product is not returned in getAll after soft-delete', async () => {

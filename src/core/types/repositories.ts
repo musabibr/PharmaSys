@@ -2,11 +2,9 @@
  * Repository interfaces — one per domain.
  * Repositories are pure data access: SQL in, typed objects out.
  * No business logic, no cross-domain calls, no event emission.
- *
- * All methods are async (Promise-returning) to support both synchronous
- * backends (sql.js) and asynchronous backends (PostgreSQL).
  */
 
+import type { PriceColumns } from '../common/batch-prices';
 import type {
   User, UserPublic, Category, Product, Batch, BatchStatus,
   Transaction, TransactionItem, TransactionFilters,
@@ -24,7 +22,6 @@ import type {
   CreateProductInput, UpdateProductInput,
   CreateBatchInput, UpdateBatchInput,
   CreateExpenseInput, CreateCashDropInput,
-  BulkCreateProductInput,
   Supplier, CreateSupplierInput, UpdateSupplierInput,
   Purchase, PurchaseItem, PurchasePayment, PurchaseFilters,
   PurchasePaymentStatus, AgingPayment, UpcomingPayment,
@@ -33,7 +30,7 @@ import type {
   ProductSupplierRecord,
 } from './models';
 
-// ─── Run result (mirrors sql.js semantics) ───
+// ─── Run result ───
 
 export interface RunResult {
   lastInsertRowid: number;
@@ -52,22 +49,16 @@ export interface IBaseRepository {
   runReturningId(sql: string, params?: unknown[]): Promise<number>;
   /** Run an UPDATE/DELETE and return the number of affected rows. Abstracts changes(). */
   runAndGetChanges(sql: string, params?: unknown[]): Promise<number>;
-  /** Defer `cb` until the current transaction (if any) commits; runs immediately otherwise. */
-  runAfterCommit(cb: () => void | Promise<void>): void;
+  /** Run `cb` when the current transaction commits, never if it fails, and at once if none is open. */
+  atCommit(cb: () => void | Promise<void>): void;
 }
 
 // ─── Auth ───
 
-export interface AuthenticateResult {
-  success: boolean;
-  user?: UserPublic & { must_change_password: number };
-  error?: string;
-  locked?: boolean;
-  lockedUntil?: string;
-}
-
 export interface IAuthRepository {
   findByUsername(username: string): Promise<User | undefined>;
+  getPasswordSalt(userId: number): Promise<string | undefined>;
+  findLoggedIn(userId: number, salt: string): Promise<UserPublic | undefined>;
   incrementFailedAttempts(userId: number, newCount: number): Promise<void>;
   lockAccount(userId: number, lockedUntil: string, attempts: number): Promise<void>;
   resetFailedAttempts(userId: number): Promise<void>;
@@ -86,6 +77,7 @@ export interface IAuthRepository {
 export interface IUserRepository {
   getAll(): Promise<UserPublic[]>;
   getById(id: number): Promise<UserPublic | undefined>;
+  countOtherActiveAdmins(id: number): Promise<number>;
   getFullById(id: number): Promise<User | undefined>;
   create(data: CreateUserInput & { password_hash: string }): Promise<RunResult>;
   update(id: number, data: UpdateUserInput & { password_hash?: string }): Promise<void>;
@@ -118,7 +110,6 @@ export interface IProductRepository {
   softDelete(id: number): Promise<void>;
   hasActiveBatches(id: number): Promise<boolean>;
   getDeleteInfo(id: number): Promise<{ has_stock: boolean; batch_count: number; txn_count: number }>;
-  bulkCreate(items: BulkCreateProductInput[], opts?: { defaultMarkupPercent?: number }): Promise<Array<{ success: boolean; name: string; error?: string }>>;
 }
 
 // ─── Batch ───
@@ -143,6 +134,7 @@ export interface IFIFOBatch {
 export interface IBatchRepository {
   getByProduct(productId: number): Promise<Batch[]>;
   getById(id: number): Promise<Batch | undefined>;
+  getByNumber(productId: number, batchNumber: string): Promise<Batch | undefined>;
   getAvailableByProduct(productId: number): Promise<IFIFOBatch[]>;
   getAll(filters?: BatchFilters): Promise<Batch[]>;
   create(data: CreateBatchInput): Promise<RunResult>;
@@ -168,8 +160,7 @@ export interface IBatchRepository {
   getAdjustmentById(id: number): Promise<InventoryAdjustment | undefined>;
   /** True when some other adjustment already reverses this one (B6). */
   getReversalOf(adjustmentId: number): Promise<InventoryAdjustment | undefined>;
-  /** Batches a price cascade would affect (before writing) — for oldValues capture (D2/D4). */
-  getBatchesForPriceCascade(productId: number, excludeBatchId: number): Promise<Array<{ id: number; selling_price_parent: number; selling_price_child: number | null }>>;
+  passOnPrices(productId: number, exceptId: number, prices: PriceColumns): Promise<Array<{ batch_id: number; selling_price_parent: number; selling_price_child: number }>>;
   restoreDeletedBatch(data: {
     product_id: number;
     batch_number: string;
@@ -249,7 +240,7 @@ export interface IShiftRepository {
   }): Promise<number>;
   getExpectedCash(shiftId: number): Promise<ShiftExpectedCash>;
   getReport(shiftId: number): Promise<ShiftReport | undefined>;
-  getLastClosedCash(userId: number): Promise<number>;
+  getLastClosedCash(): Promise<number>;
   findOpenByUser(userId: number): Promise<Shift | undefined>;
   updateOpeningAmount(id: number, newAmount: number): Promise<void>;
 }

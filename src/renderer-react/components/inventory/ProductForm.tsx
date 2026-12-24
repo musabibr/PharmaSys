@@ -1,17 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Loader2, Package, X } from 'lucide-react';
 import type { Product, Category } from '@/api/types';
-import { api, throwIfError } from '@/api';
+import { api } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
-import { formatCurrency } from '@/lib/utils';
-import { usePermission } from '@/hooks/usePermission';
-import { useSettingsStore } from '@/stores/settings.store';
+import { nextBatchNumber } from '@/lib/batch-number';
+import { unitLabel } from '@/lib/utils';
+import { useNumberSetting } from '@/stores/settings.store';
 import { Input } from '@/components/ui/input';
+import { UnitInput } from '@/components/ui/unit-input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
+import { Switch } from '@/components/ui/switch';
 import { Combobox } from '@/components/ui/combobox';
 import { ExpiryInput } from '@/components/ui/expiry-input';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -23,23 +25,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { isExpired } from '../../../core/common/expiry';
+import { PriceFields } from './PriceFields';
+import { priceInput, workOutPrices, type TypedPrices } from './price-entry';
 
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
 
 const NO_CATEGORY = '__none__';
-
-/** Generate a default batch number: BN-YYYYMMDD-XXX */
-let _batchSeq = 0;
-function generateBatchNumber(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  _batchSeq = (_batchSeq % 999) + 1;
-  return `BN-${y}${m}${day}-${String(_batchSeq).padStart(3, '0')}`;
-}
 
 // ---------------------------------------------------------------------------
 // Props
@@ -60,9 +54,7 @@ interface ProductFormProps {
 export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFormProps) {
   const { t } = useTranslation();
   const isEdit = product != null;
-  const canViewCosts = usePermission('inventory.view_costs');
-  const getSetting = useSettingsStore((s) => s.getSetting);
-  const defaultMarkup = Number(getSetting('default_markup_percent', '20')) || 20;
+  const defaultMarkup = useNumberSetting('default_markup_percent');
 
   // ── Product form state ────────────────────────────────────────────────────
   const confirm = useConfirm();
@@ -82,22 +74,15 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
   const [batchNumber, setBatchNumber] = useState('');
   const [expiryDate, setExpiryDate] = useState('');
   const [stockQty, setStockQty] = useState(1);
-  const [costPerParent, setCostPerParent] = useState(0);
-  const [sellPriceParent, setSellPriceParent] = useState(0);
-  const [costPerChild, setCostPerChild] = useState(0);
-  const [sellPriceChild, setSellPriceChild] = useState(0);
-
-  // Track manual edits to prevent auto-calc from overwriting user input
-  const [sellParentTouched, setSellParentTouched] = useState(false);
-  const [costChildTouched, setCostChildTouched] = useState(false);
-  const [sellChildTouched, setSellChildTouched] = useState(false);
+  const [typedPrices, setTypedPrices] = useState<TypedPrices>({});
 
   // ── UI state ─────────────────────────────────────────────────────────────
   const [categories, setCategories] = useState<Category[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const hasChildUnit = !!childUnit.trim() && conversionFactor > 1;
+  const packSize = childUnit.trim() ? Math.max(1, Math.floor(conversionFactor)) : 1;
+  const priceRules = { packSize, markup: defaultMarkup };
 
   // ── Fetch categories when dialog opens ───────────────────────────────────
   useEffect(() => {
@@ -140,53 +125,12 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
     }
     // Reset stock section
     setAddStock(false);
-    setBatchNumber(generateBatchNumber());
+    setBatchNumber(nextBatchNumber());
     setExpiryDate('');
     setStockQty(1);
-    setCostPerParent(0);
-    setSellPriceParent(0);
-    setCostPerChild(0);
-    setSellPriceChild(0);
-    setSellParentTouched(false);
-    setCostChildTouched(false);
-    setSellChildTouched(false);
+    setTypedPrices({});
     setError(null);
   }, [open, isEdit, product, categories]);
-
-  // ── Auto-calc: sell price parent from cost ────────────────────────────────
-  useEffect(() => {
-    if (!sellParentTouched && costPerParent > 0) {
-      setSellPriceParent(Math.round(costPerParent * (1 + defaultMarkup / 100)));
-    }
-  }, [costPerParent, sellParentTouched, defaultMarkup]);
-
-  // ── Auto-calc: cost per child from cost parent ────────────────────────────
-  useEffect(() => {
-    if (!costChildTouched && hasChildUnit && costPerParent > 0) {
-      setCostPerChild(Math.floor(costPerParent / conversionFactor));
-    }
-  }, [costPerParent, hasChildUnit, conversionFactor, costChildTouched]);
-
-  // ── Auto-calc: sell price child from sell price parent ───────────────────
-  useEffect(() => {
-    if (!sellChildTouched && hasChildUnit && sellPriceParent > 0) {
-      setSellPriceChild(Math.floor(sellPriceParent / conversionFactor));
-    }
-  }, [sellPriceParent, hasChildUnit, conversionFactor, sellChildTouched]);
-
-  // ── Margin preview ────────────────────────────────────────────────────────
-  const margin = useMemo(() => {
-    if (sellPriceParent <= 0 || costPerParent <= 0) return { percent: 0, profit: 0 };
-    const profit = sellPriceParent - costPerParent;
-    return { percent: Math.round((profit / costPerParent) * 100), profit };
-  }, [costPerParent, sellPriceParent]);
-
-  const marginColor =
-    margin.percent >= defaultMarkup
-      ? 'text-green-600'
-      : margin.percent >= defaultMarkup / 2
-        ? 'text-yellow-600'
-        : 'text-destructive';
 
   // ── Validation ────────────────────────────────────────────────────────────
   function validate(): boolean {
@@ -202,11 +146,15 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
       if (requiresExpiry && !expiryDate) {
         toast.warning(t('This product is set to require an expiry date, but none was entered.'));
       }
+      if (isExpired(expiryDate)) {
+        setError(t('Expiry date is in the past'));
+        return false;
+      }
       if (stockQty < 1) {
         setError(t('Quantity must be at least 1'));
         return false;
       }
-      if (costPerParent <= 0) {
+      if (!typedPrices.cost) {
         setError(t('Cost per base unit is required when adding stock'));
         return false;
       }
@@ -219,13 +167,11 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
     e.preventDefault();
     if (!validate()) return;
 
-    const effectiveConvFactor = childUnit.trim() ? Math.max(1, Math.floor(conversionFactor)) : 1;
-
     // If units-per-pack changed on a product that already has stock, ask how to
     // treat existing stock. Default (dismiss) keeps the physical unit count — no
     // rescale — which prevents the stock-corruption bug.
     let rescaleStock: 'keep_units' | 'keep_packs' | undefined;
-    if (isEdit && product && effectiveConvFactor !== (product.conversion_factor ?? 1) && (product.total_stock_base ?? 0) > 0) {
+    if (isEdit && product && packSize !== (product.conversion_factor ?? 1) && (product.total_stock_base ?? 0) > 0) {
       const keepPacks = await confirm({
         title: t('Units per pack changed'),
         description: t('This product has stock and you changed its units per pack.\n\nKeep the same physical unit count (recommended), or keep the same pack/box count and recompute the units?'),
@@ -246,7 +192,7 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
       usage_instructions: usageInstructions.trim() || null,
       parent_unit: parentUnit.trim() || 'Box',
       child_unit: childUnit.trim() || '',
-      conversion_factor: effectiveConvFactor,
+      conversion_factor: packSize,
       min_stock_level: Math.max(0, Math.floor(minStockLevel)),
       requires_expiry: requiresExpiry ? 1 : 0,
     };
@@ -255,40 +201,28 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
       let savedProduct: Product;
 
       if (isEdit && product) {
-        savedProduct = throwIfError(await api.products.update(product.id, {
+        savedProduct = await api.products.update(product.id, {
           ...productPayload,
           ...(rescaleStock ? { rescaleStock } : {}),
-        }));
+        });
         invalidateProducts();
         toast.success(t('Product updated'));
       } else {
-        savedProduct = throwIfError(await api.products.create(productPayload));
+        savedProduct = await api.products.create(productPayload);
         invalidateProducts();
         toast.success(t('Product created'));
       }
 
       // Create initial batch (create mode only)
       if (!isEdit && addStock && savedProduct?.id) {
-        const productId = savedProduct.id;
-        const cf = effectiveConvFactor;
-
-        const batchPayload: Record<string, unknown> = {
-          product_id: productId,
-          batch_number: batchNumber.trim() || null,
-          expiry_date: expiryDate,
-          quantity_base: stockQty * cf,
-          cost_per_parent: costPerParent,
-          selling_price_parent: sellPriceParent || Math.round(costPerParent * (1 + defaultMarkup / 100)),
-        };
-
-        if (hasChildUnit) {
-          batchPayload.cost_per_child_override = costPerChild || Math.floor(costPerParent / cf);
-          batchPayload.selling_price_child_override =
-            sellPriceChild || Math.floor((sellPriceParent || Math.round(costPerParent * (1 + defaultMarkup / 100))) / cf);
-        }
-
         try {
-          throwIfError(await api.batches.create(batchPayload as Parameters<typeof api.batches.create>[0]));
+          await api.batches.create({
+            product_id: savedProduct.id,
+            batch_number: batchNumber.trim() || undefined,
+            expiry_date: expiryDate,
+            quantity_base: stockQty * packSize,
+            ...priceInput(workOutPrices(typedPrices, priceRules), packSize),
+          });
           toast.success(t('Stock batch added'));
         } catch (batchErr: unknown) {
           toast.warning(
@@ -405,28 +339,17 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
             <div className="grid grid-cols-3 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="pf-parent-unit">{t('Base Unit')}</Label>
-                <Input
-                  id="pf-parent-unit"
-                  value={parentUnit}
-                  onChange={(e) => setParentUnit(e.target.value)}
-                  placeholder="Box"
-                />
+                <UnitInput id="pf-parent-unit" value={parentUnit} onChange={setParentUnit} placeholder={t('Box')} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="pf-child-unit">{t('Small Unit')}</Label>
                 <div className="relative">
-                  <Input
-                    id="pf-child-unit"
-                    value={childUnit}
-                    onChange={(e) => setChildUnit(e.target.value)}
-                    placeholder={t('Optional')}
-                    className={childUnit ? 'pr-8' : ''}
-                  />
+                  <UnitInput id="pf-child-unit" value={childUnit} onChange={setChildUnit} placeholder={t('Optional')} className={childUnit ? 'pe-8' : ''} />
                   {childUnit && (
                     <button
                       type="button"
                       onClick={() => { setChildUnit(''); setConversionFactor(1); }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                      className="absolute end-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                       title={t('Clear small unit')}
                     >
                       <X className="h-3.5 w-3.5" />
@@ -451,7 +374,7 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
             {/* ── UOM preview ───────────────────────────────────────────── */}
             {childUnit && conversionFactor > 1 && (
               <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
-                1 {parentUnit || t('Base Unit')} = {conversionFactor} {childUnit || t('Small Unit')}
+                1 {unitLabel(parentUnit, 'Base Unit')} = {conversionFactor} {unitLabel(childUnit, 'Small Unit')}
               </p>
             )}
 
@@ -494,27 +417,11 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
             {/* ── Add Initial Stock toggle (create mode only) ────────────── */}
             {!isEdit && (
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
+                <Label htmlFor="pf-add-stock" className="flex items-center gap-2">
                   <Package className="h-4 w-4 text-muted-foreground" />
-                  <span className="text-sm font-medium">
-                    {t('Add Initial Stock')}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={addStock}
-                  onClick={() => setAddStock(!addStock)}
-                  className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                    addStock ? 'bg-primary' : 'bg-input'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${
-                      addStock ? 'translate-x-4' : 'translate-x-0.5'
-                    }`}
-                  />
-                </button>
+                  {t('Add Initial Stock')}
+                </Label>
+                <Switch id="pf-add-stock" checked={addStock} onCheckedChange={setAddStock} />
               </div>
             )}
 
@@ -548,7 +455,7 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
                 {/* Quantity */}
                 <div className="space-y-1.5">
                   <Label htmlFor="pf-qty">
-                    {t('Quantity')} ({parentUnit || t('Base Unit')}) <span className="text-destructive">*</span>
+                    {t('Quantity')} ({unitLabel(parentUnit, 'Base Unit')}) <span className="text-destructive">*</span>
                   </Label>
                   <Input
                     id="pf-qty"
@@ -560,132 +467,14 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
                   />
                 </div>
 
-                {canViewCosts && (
-                  <>
-                    <Separator />
-
-                    {/* Cost per parent */}
-                    <div className="space-y-1.5">
-                      <Label htmlFor="pf-cost">
-                        {t('Cost (Base Unit)')} (SDG) <span className="text-destructive">*</span>
-                      </Label>
-                      <Input
-                        id="pf-cost"
-                        type="number"
-                        min={0}
-                        step={1}
-                        value={costPerParent || ''}
-                        onChange={(e) => setCostPerParent(Math.max(0, parseInt(e.target.value, 10) || 0))}
-                        placeholder="0"
-                      />
-                    </div>
-
-                    {/* Selling price per parent + markup */}
-                    <div className="space-y-1.5">
-                      <Label htmlFor="pf-sell">
-                        {t('Selling Price (Base Unit)')} (SDG)
-                      </Label>
-                      <div className="flex gap-2">
-                        <Input
-                          id="pf-sell"
-                          type="number"
-                          min={0}
-                          step={1}
-                          value={sellPriceParent || ''}
-                          onChange={(e) => {
-                            setSellParentTouched(true);
-                            setSellPriceParent(Math.max(0, parseInt(e.target.value, 10) || 0));
-                          }}
-                          placeholder={costPerParent > 0
-                            ? String(Math.round(costPerParent * (1 + defaultMarkup / 100)))
-                            : '0'}
-                          className="flex-1"
-                        />
-                        <div className="w-20 shrink-0">
-                          <Input
-                            type="number"
-                            min={0}
-                            step={1}
-                            value={costPerParent > 0 ? Math.round(((sellPriceParent - costPerParent) / costPerParent) * 100) : ''}
-                            onChange={(e) => {
-                              const pct = parseInt(e.target.value, 10) || 0;
-                              setSellParentTouched(true);
-                              setSellPriceParent(Math.round(costPerParent * (1 + pct / 100)));
-                            }}
-                            placeholder="%"
-                            disabled={costPerParent <= 0}
-                            title={t('Markup %')}
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Child unit prices — only shown when product has a child unit */}
-                    {hasChildUnit && (
-                      <>
-                        <Separator />
-                        <p className="text-xs text-muted-foreground">
-                          {t('Small unit prices')} (1 {parentUnit} = {conversionFactor} {childUnit})
-                        </p>
-
-                        {/* Cost per child */}
-                        <div className="space-y-1.5">
-                          <Label htmlFor="pf-cost-child">
-                            {t('Cost (Small Unit)')} (SDG)
-                          </Label>
-                          <Input
-                            id="pf-cost-child"
-                            type="number"
-                            min={0}
-                            step={1}
-                            value={costPerChild || ''}
-                            onChange={(e) => {
-                              setCostChildTouched(true);
-                              setCostPerChild(Math.max(0, parseInt(e.target.value, 10) || 0));
-                            }}
-                            placeholder={costPerParent > 0
-                              ? String(Math.floor(costPerParent / conversionFactor))
-                              : '0'}
-                          />
-                        </div>
-
-                        {/* Selling price per child */}
-                        <div className="space-y-1.5">
-                          <Label htmlFor="pf-sell-child">
-                            {t('Selling Price (Small Unit)')} (SDG)
-                          </Label>
-                          <Input
-                            id="pf-sell-child"
-                            type="number"
-                            min={0}
-                            step={1}
-                            value={sellPriceChild || ''}
-                            onChange={(e) => {
-                              setSellChildTouched(true);
-                              setSellPriceChild(Math.max(0, parseInt(e.target.value, 10) || 0));
-                            }}
-                            placeholder={sellPriceParent > 0
-                              ? String(Math.floor(sellPriceParent / conversionFactor))
-                              : '0'}
-                          />
-                        </div>
-                      </>
-                    )}
-
-                    {/* Margin preview */}
-                    {costPerParent > 0 && (
-                      <>
-                        <Separator />
-                        <div className="rounded-lg bg-muted/50 px-4 py-3">
-                          <p className={`text-sm font-semibold ${marginColor}`}>
-                            {t('Margin')}: {margin.percent}% (
-                            {formatCurrency(margin.profit)} {t('profit per')} {parentUnit || t('unit')})
-                          </p>
-                        </div>
-                      </>
-                    )}
-                  </>
-                )}
+                <Separator />
+                <PriceFields
+                  typed={typedPrices}
+                  onChange={setTypedPrices}
+                  rules={priceRules}
+                  parentUnit={parentUnit}
+                  childUnit={childUnit}
+                />
               </div>
             )}
 

@@ -6,24 +6,32 @@
  *  - Initialise repositories + services (ServiceContainer)
  *  - Register all IPC handlers
  *  - Create and manage the BrowserWindow (React frontend)
- *  - Optionally start the embedded REST server
+ *  - Serve the shop's other computers while this one is the main device
  */
 
-import { app, BrowserWindow, ipcMain, dialog, screen } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, screen, shell } from 'electron';
 import * as path   from 'path';
 import * as fs     from 'fs';
 import { execFile } from 'child_process';
-import Database     from 'better-sqlite3';
 
 import type { BaseRepository }   from '../../core/repositories/sql/base.repository';
+import { registerBackupDialogs } from './backup-dialogs';
+import { numberSetting }        from '../../core/common/number-settings';
 import { MigrationRepository }  from '../../core/repositories/sql/migration.repository';
+import { recoverDatabase, type Recovery } from '../../core/repositories/sql/database-file';
+import { markCorrectionSeen, unseenCorrection } from '../../core/repositories/sql/migrations/past-records-correction';
+import {
+  backupFailedMessage, correctionFailedMessage, correctionMessage, notConnectedMessage, recoveryMessage, startFailedMessage,
+  type Message,
+} from './startup-messages';
+import { LanServer }            from './lan-server';
+import { keepErrors }           from './error-log';
 import { createRepositories }   from '../../core/repositories/sql/index';
 import { ServiceContainer }     from '../../core/services/index';
 import { EventBus }             from '../../core/events/event-bus';
-import { registerAllHandlers }  from '../../transport/ipc/register';
-import { startRestServer, getLanIp, getAllLanIps } from '../../transport/rest/index';
-import { startDiscoveryResponder, discoverServers } from '../../transport/discovery';
-import type { UserPublic }      from '../../core/types/models';
+import { registerAllHandlers, type WindowSession } from '../../transport/ipc/register';
+import { getLanIp, getAllLanIps } from '../../transport/rest/index';
+import { discoverServers }      from '../../transport/discovery';
 
 // License system
 import { decodeKey }                                        from '../../license/activation-key';
@@ -43,8 +51,10 @@ interface DeviceConfig {
 
 // ─── App State ────────────────────────────────────────────────────────────────
 
-const isDev      = process.argv.includes('--dev') || !app.isPackaged;
-const useLegacy  = process.argv.includes('--legacy');
+// Never in an installed app, whatever it is started with: it would open the
+// developer tools and load the screens from a local port.
+const isDev = !app.isPackaged;
+if (!isDev) process.env.NODE_ENV = 'production'; // unexpected errors are logged, not shown with their internals
 
 // Resolves to project root whether running via tsx (src/platform/electron)
 // or compiled (dist-ts/platform/electron) — both are 3 levels deep.
@@ -56,127 +66,32 @@ const dataPath = isDev
   ? path.join(projectRoot, 'data')
   : path.join(app.getPath('userData'), 'data');
 
-// ─── Fresh Install Detection ─────────────────────────────────────────────────
-// The NSIS installer writes a `fresh_install` marker to $INSTDIR.
-// On first launch after install, detect it and clear user data ourselves.
-// We cannot rely on NSIS to clear data because $APPDATA in an elevated
-// installer resolves to the ADMIN profile, not the actual user's AppData.
-
-const freshMarkerPath = isDev
-  ? path.join(projectRoot, 'fresh_install')
-  : path.join(path.dirname(process.execPath), 'fresh_install');
-
-// Guard: a user-writable marker that records we already processed the fresh install.
-// The INSTDIR marker may be undeletable (C:\Program Files requires admin rights),
-// so without this guard the data directory would be wiped on EVERY launch.
-const freshProcessedPath = path.join(dataPath, '.fresh_install_processed');
-
-if (fs.existsSync(freshMarkerPath) && !fs.existsSync(freshProcessedPath)) {
-  console.log('[Startup] Fresh install marker detected — clearing previous data');
-  try {
-    // Clear the data directory SELECTIVELY — preserve backups/ and .backup-key
-    // so old backups remain restorable after reinstall
-    if (fs.existsSync(dataPath)) {
-      const preserveSet = new Set(['backups', '.backup-key']);
-      for (const entry of fs.readdirSync(dataPath)) {
-        if (!preserveSet.has(entry)) {
-          try {
-            fs.rmSync(path.join(dataPath, entry), { recursive: true, force: true });
-          } catch { /* locked file — best effort */ }
-        }
-      }
-      console.log('[Startup] Cleared data directory (preserved backups/):', dataPath);
-    }
-
-    // Clear Electron caches and session storage in userData
-    if (!isDev) {
-      const userData = app.getPath('userData');
-      const cacheDirs = [
-        'Cache', 'Code Cache', 'DawnCache', 'GPUCache',
-        'Local Storage', 'Network', 'Session Storage',
-        'Shared Dictionary', 'SharedStorage', 'blob_storage',
-      ];
-      for (const dir of cacheDirs) {
-        const p = path.join(userData, dir);
-        if (fs.existsSync(p)) {
-          try { fs.rmSync(p, { recursive: true, force: true }); } catch { /* locked by Electron */ }
-        }
-      }
-      // Delete single files
-      for (const f of ['Preferences', 'Local State']) {
-        const p = path.join(userData, f);
-        if (fs.existsSync(p)) {
-          try { fs.unlinkSync(p); } catch { /* ignore */ }
-        }
-      }
-    }
-
-    // Mark as processed in user-writable dataPath (survives even if INSTDIR marker can't be deleted)
-    fs.mkdirSync(dataPath, { recursive: true });
-    fs.writeFileSync(freshProcessedPath, new Date().toISOString());
-
-    // Try to delete the INSTDIR marker (may fail if no admin rights — that's OK now)
-    try { fs.unlinkSync(freshMarkerPath); } catch { /* OK — freshProcessedPath guards us */ }
-    console.log('[Startup] Fresh install cleanup complete');
-  } catch (err) {
-    console.error('[Startup] Fresh install cleanup error:', (err as Error).message);
-  }
-} else {
-  if (fs.existsSync(freshMarkerPath)) {
-    console.log('[Startup] Fresh install marker exists but already processed — skipping data wipe');
-  } else {
-    console.log('[Startup] No fresh install marker at:', freshMarkerPath);
-  }
-}
-
 // ─── Device Config ───────────────────────────────────────────────────────────
 
+const configPath = path.join(dataPath, 'device-config.json');
+
+/** What was saved or entered, with a default for anything unusable. */
+function deviceConfigFrom(raw: Partial<DeviceConfig> | null): DeviceConfig {
+  const port = Number(raw?.serverPort);
+  return {
+    mode: raw?.mode === 'server' || raw?.mode === 'client' ? raw.mode : 'standalone',
+    serverHost: String(raw?.serverHost ?? '').trim(),
+    serverPort: Number.isInteger(port) && port > 0 && port < 65536 ? port : 3001,
+  };
+}
+
 function loadDeviceConfig(): DeviceConfig {
-  const configPath = path.join(dataPath, 'device-config.json');
   try {
-    if (fs.existsSync(configPath)) {
-      return JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-    }
-  } catch { /* fall through to default */ }
-  return { mode: 'standalone', serverHost: '', serverPort: 3001 };
+    return deviceConfigFrom(JSON.parse(fs.readFileSync(configPath, 'utf-8')));
+  } catch {
+    return deviceConfigFrom(null); // first start
+  }
 }
 
 function saveDeviceConfig(config: DeviceConfig): void {
   fs.mkdirSync(dataPath, { recursive: true });
-  const configPath = path.join(dataPath, 'device-config.json');
-  fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
-  console.log(`[DeviceConfig] Saved to ${configPath}: ${JSON.stringify(config)}`);
-  // Verify the write succeeded
-  if (!fs.existsSync(configPath)) {
-    console.error(`[DeviceConfig] CRITICAL: File not found after write! dataPath=${dataPath}`);
-  }
-}
-
-// ─── Firewall Auto-Rule (Windows) ───────────────────────────────────────────
-
-function ensureFirewallRules(tcpPort: number, udpPort: number): void {
-  // Run firewall checks asynchronously to avoid blocking the main thread
-  execFile('netsh', ['advfirewall', 'firewall', 'show', 'rule', 'name=PharmaSys Server'],
-    { timeout: 5000 }, (err, stdout) => {
-      if (!err && stdout.includes('PharmaSys Server')) return; // already exists
-      // Create rules
-      execFile('netsh', ['advfirewall', 'firewall', 'add', 'rule',
-        'name=PharmaSys Server', 'dir=in', 'action=allow', 'protocol=TCP', `localport=${tcpPort}`],
-        { timeout: 5000 }, (addErr) => {
-          if (addErr) {
-            console.warn('[Firewall] Could not create TCP rule (may need admin):', addErr.message);
-          }
-        });
-      execFile('netsh', ['advfirewall', 'firewall', 'add', 'rule',
-        'name=PharmaSys Discovery', 'dir=in', 'action=allow', 'protocol=UDP', `localport=${udpPort}`],
-        { timeout: 5000 }, (addErr) => {
-          if (addErr) {
-            console.warn('[Firewall] Could not create UDP rule (may need admin):', addErr.message);
-          } else {
-            console.log(`[Firewall] Inbound rules created for TCP:${tcpPort} UDP:${udpPort}`);
-          }
-        });
-    });
+  fs.writeFileSync(`${configPath}.tmp`, JSON.stringify(config, null, 2));
+  fs.renameSync(`${configPath}.tmp`, configPath);
 }
 
 const deviceConfig = loadDeviceConfig();
@@ -188,15 +103,18 @@ let deviceMode: DeviceMode =
   : deviceConfig.mode;
 
 let mainWindow:    BrowserWindow | null = null;
-let services:      ServiceContainer | null = null;
-let currentUser:   UserPublic | null = null;
+let services:      ServiceContainer | null = null; // null on a client, which has no data of its own
 let isReconfiguringWindow = false; // Guard: prevent app.quit() during window recreation
 
-const getCurrentUser = (): UserPublic | null => currentUser;
-const setCurrentUser = (u: UserPublic | null): void => { currentUser = u; };
+const session: WindowSession = { login: null };
 
 let baseRepo: BaseRepository | null = null;
-let pendingCorruptionAlert: string | null = null;
+let bus: EventBus | null = null;
+let pendingRecovery: Recovery | null = null;
+let correctionError: string | null = null;
+
+const lanServer = new LanServer();
+let lanError: unknown = null;
 
 // ─── Database Initialisation ─────────────────────────────────────────────────
 
@@ -205,83 +123,7 @@ async function initDatabase(): Promise<ServiceContainer> {
 
   const dbFile = path.join(dataPath, 'pharmasys.db');
 
-  // ── Corruption recovery ────────────────────────────────────────────────
-  // Try to open the database file. If it's corrupted, attempt auto-restore
-  // from the most recent backup.
-  if (fs.existsSync(dbFile)) {
-    try {
-      // Quick open + sanity check
-      const testDb = new Database(dbFile, { readonly: true });
-      try {
-        // better-sqlite3 opens lazily, so a corrupt / all-zero / non-SQLite file
-        // does NOT fail on `new Database(...)`. Force a real header + schema read
-        // here so corruption is detected. This MUST be outside the users-table
-        // check below — otherwise SQLITE_NOTADB gets swallowed as "table missing".
-        testDb.prepare('SELECT name FROM sqlite_master LIMIT 1').get();
-        try {
-          const row = testDb.prepare('SELECT COUNT(*) as cnt FROM users').get() as any;
-          console.log(`[DB] Database loaded — ${row?.cnt ?? 0} user(s) found`);
-        } catch { /* table may not exist yet — that's OK */ }
-      } finally {
-        testDb.close();
-      }
-    } catch (loadErr) {
-      // Database file is corrupted — preserve it and attempt recovery
-      const corruptPath = `${dbFile}.corrupted.${Date.now()}`;
-      try { fs.renameSync(dbFile, corruptPath); } catch { /* best effort */ }
-      console.error(`[DB] Corrupted database file — renamed to ${path.basename(corruptPath)}`);
-      console.error(`[DB] Load error: ${(loadErr as Error).message}`);
-
-      let restored = false;
-      const backupDir = path.join(dataPath, 'backups');
-      if (fs.existsSync(backupDir)) {
-        const baks = fs.readdirSync(backupDir)
-          .filter(f => f.startsWith('pharmasys-backup-') && f.endsWith('.bak'))
-          .sort().reverse();
-        for (const bak of baks) {
-          try {
-            const bakPath = path.join(backupDir, bak);
-            // Validate backup is a valid SQLite file
-            const bakDb = new Database(bakPath, { readonly: true });
-            bakDb.close();
-            // Copy backup to db path
-            fs.copyFileSync(bakPath, dbFile);
-            console.log(`[DB] Restored from backup: ${bak}`);
-            const tsMatch = bak.match(/pharmasys-backup-([\dT:.\-]+Z?)/);
-            let ageDescription = '';
-            if (tsMatch) {
-              const isoLike = tsMatch[1].replace(/-(\d{2})-(\d{2})-(\d{3}Z?)$/, ':$1:$2.$3');
-              const bakDate = new Date(isoLike);
-              if (!isNaN(bakDate.getTime())) {
-                const ageMs = Date.now() - bakDate.getTime();
-                const hours = Math.floor(ageMs / 3_600_000);
-                const minutes = Math.floor((ageMs % 3_600_000) / 60_000);
-                ageDescription = hours > 0
-                  ? `Backup is ${hours}h ${minutes}m old (taken ${bakDate.toLocaleString()}). `
-                  : `Backup is ${minutes}m old (taken ${bakDate.toLocaleString()}). `;
-              }
-            }
-            pendingCorruptionAlert =
-              `Restored from: ${bak}\n` +
-              `${ageDescription}\n` +
-              `The corrupted file has been preserved at:\n${path.basename(corruptPath)}`;
-            restored = true;
-            break;
-          } catch { /* backup unreadable — try next */ }
-        }
-      }
-
-      if (!restored) {
-        console.log('[DB] No usable backup found — starting with fresh empty database');
-        pendingCorruptionAlert =
-          'Database was corrupted and no backup was available to restore from.\n\n' +
-          'A fresh empty database has been created. Previous data has been lost.\n\n' +
-          `The corrupted file has been preserved at:\n${corruptPath}`;
-      }
-    }
-  } else {
-    console.log(`[DB] No database file found at ${dbFile} — creating new database`);
-  }
+  pendingRecovery = await recoverDatabase(dbFile, path.join(dataPath, 'backups'));
 
   // ── Open database (better-sqlite3 creates the file if it doesn't exist) ──
   // WAL mode + foreign keys are set inside BaseRepository constructor.
@@ -289,15 +131,14 @@ async function initDatabase(): Promise<ServiceContainer> {
   baseRepo = repos.base;
 
   // Run schema creation, migrations, seed data — safe to call on every startup
-  const migration = new MigrationRepository(repos.base, dataPath);
-  await migration.initialise(isDev);
+  ({ correctionError } = await new MigrationRepository(repos.base, dataPath).initialise(isDev));
 
   // Convert any old encrypted backups (.enc) to raw SQLite (.bak) while key exists
   try { repos.backup.migrateEncryptedBackups(); } catch (err) {
     console.warn('[Startup] Backup migration warning:', (err as Error).message);
   }
 
-  const bus = new EventBus();
+  bus = new EventBus();
   const svc = new ServiceContainer(repos, bus, dataPath);
 
   return svc;
@@ -339,60 +180,54 @@ function createWindow(): void {
 
   if (fs.existsSync(iconPath)) opts.icon = iconPath;
 
-  mainWindow = new BrowserWindow(opts);
+  const win = new BrowserWindow(opts);
+  mainWindow = win;
 
-  // Choose renderer: React (default) or legacy vanilla JS (--legacy flag)
-  const reactDist = path.join(projectRoot, 'dist-renderer/index.html');
-  const legacyHtml = path.join(projectRoot, 'src/renderer/index.html');
-
-  if (useLegacy) {
-    mainWindow.loadFile(legacyHtml);
-  } else if (isDev) {
-    // In dev mode, wait for Vite dev server then load it
+  const builtPage = path.join(projectRoot, 'dist-renderer/index.html');
+  if (isDev && process.argv.includes('--dev')) {
+    // npm run dev: wait for the Vite dev server, then load it
     const viteUrl = 'http://localhost:5173';
     const tryLoadVite = (retries: number): void => {
-      mainWindow!.loadURL(viteUrl).catch(() => {
+      if (win.isDestroyed()) return;
+      win.loadURL(viteUrl).catch(() => {
         if (retries > 0) {
           setTimeout(() => tryLoadVite(retries - 1), 1000);
-        } else {
+        } else if (!win.isDestroyed()) {
           console.warn('[Window] Vite dev server not available, using built files');
-          if (fs.existsSync(reactDist)) {
-            mainWindow!.loadFile(reactDist);
-          } else {
-            mainWindow!.loadFile(legacyHtml);
-          }
+          win.loadFile(builtPage);
         }
       });
     };
     tryLoadVite(10); // retry for up to ~10 seconds
   } else {
-    if (fs.existsSync(reactDist)) {
-      mainWindow.loadFile(reactDist);
-    } else {
-      // Fallback to legacy if React build not found
-      mainWindow.loadFile(legacyHtml);
-    }
+    win.loadFile(builtPage);
   }
 
-  mainWindow.once('ready-to-show', () => {
-    mainWindow!.show();
+  // What goes wrong on a screen is kept with the other errors
+  win.webContents.on('console-message', (_event, level, message) => {
+    if (level === 3 && /^(\[PharmaSys\]|Uncaught)/.test(message)) console.error('[Screen]', message);
+  });
+  win.webContents.on('render-process-gone', (_event, { reason }) => console.error('[Screen] stopped:', reason));
+
+  win.once('ready-to-show', () => {
+    win.show();
     // DevTools: use Ctrl+Shift+I manually if needed
-    if (!isDev) mainWindow!.maximize();
+    if (!isDev) win.maximize();
     // Explicitly focus the web contents after showing. On Electron/Windows the freshly
     // shown window sometimes does not route keyboard input to inputs (the "frozen login
     // field, fixed by minimize/maximize" bug) until webContents is focused.
-    mainWindow!.focus();
-    mainWindow!.webContents.focus();
+    win.focus();
+    win.webContents.focus();
   });
   // Re-assert web-contents focus when the window regains focus or is restored — otherwise
   // input fields can stay unresponsive after alt-tab / minimize-restore on Windows.
-  mainWindow.on('focus', () => mainWindow?.webContents.focus());
-  mainWindow.on('restore', () => mainWindow?.webContents.focus());
-  mainWindow.on('closed', () => {
+  win.on('focus', () => win.webContents.focus());
+  win.on('restore', () => win.webContents.focus());
+  win.on('closed', () => {
+    if (mainWindow !== win) return; // already replaced by another
     mainWindow = null;
-    currentUser = null;
+    session.login = null;
   });
-  mainWindow.webContents.on('will-navigate', (e) => e.preventDefault());
 }
 
 // ─── PDF Python Parser IPC ────────────────────────────────────────────────────
@@ -471,14 +306,6 @@ function registerPdfParseHandler(): void {
   });
 }
 
-// ─── Register All Handlers (called after license validation) ─────────────────
-
-function registerAllAppHandlers(): void {
-  if (!services) return;
-  registerAllHandlers(ipcMain, services, getCurrentUser, setCurrentUser);
-  registerPdfParseHandler();
-}
-
 // ─── License Gate ────────────────────────────────────────────────────────────
 
 function checkLicense(): { valid: boolean; reason?: string; daysRemaining?: number } {
@@ -536,17 +363,11 @@ function showActivationScreen(reason?: string): void {
     // Guard: prevent app.quit() while transitioning windows
     isReconfiguringWindow = true;
     setTimeout(async () => {
-      try {
-        ipcMain.removeHandler('license:activate');
-        ipcMain.removeHandler('license:getStatus');
-        await bootMainApp();
-        win.close();
-      } catch (err) {
-        console.error('[License] Failed to boot after activation:', err);
-        win.close();
-      } finally {
-        isReconfiguringWindow = false;
-      }
+      ipcMain.removeHandler('license:activate');
+      ipcMain.removeHandler('license:getStatus');
+      await startApp().catch(stopWithMessage);
+      win.close();
+      isReconfiguringWindow = false;
     }, 1500);
 
     return { success: true };
@@ -562,23 +383,17 @@ function showActivationScreen(reason?: string): void {
   });
 }
 
-async function bootMainApp(): Promise<void> {
-  // ── Client mode — no local database ─────────────────────────────────
-  if (deviceMode === 'client') {
-    console.log(`[Startup] Client mode → connecting to http://${deviceConfig.serverHost}:${deviceConfig.serverPort}`);
-    createWindow();
-    return;
-  }
-
-  // ── Standalone / Server mode — local database ───────────────────────
-  services = await initDatabase();
+/** Open the data on this computer and start everything that works on it. */
+async function startServices(): Promise<void> {
+  if (services) return;
+  const svc = await initDatabase();
 
   // ── Auto-generate recurring expenses ───────────────────────────────
   let startupGeneratedCount = 0;
-  const generationMode = await services.settings.get('recurring_generation_mode') ?? 'startup';
+  const generationMode = await svc.settings.get('recurring_generation_mode') ?? 'startup';
   if (generationMode !== 'manual') {
     try {
-      startupGeneratedCount = await services.recurringExpense.generateForMissedDays(1);
+      startupGeneratedCount = await svc.recurringExpense.generateForMissedDays(1);
       if (startupGeneratedCount > 0) console.log(`[Startup] Auto-generated ${startupGeneratedCount} recurring expense(s)`);
     } catch (err) {
       console.warn('[Startup] Failed to auto-generate recurring expenses:', (err as Error).message);
@@ -593,124 +408,51 @@ async function bootMainApp(): Promise<void> {
     });
   }
 
-  // ── Register IPC/REST handlers ─────────────────────────────────────
-  registerAllAppHandlers();
-
-  // Backup save-as dialog
-  ipcMain.handle('backup:saveAs', async (_event, sourcePath: string) => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-    if (!win) return { success: false, error: 'No window available' };
-    const backupDir = path.resolve(path.join(dataPath, 'backups'));
-    const resolvedSource = path.resolve(sourcePath);
-    if (!resolvedSource.startsWith(backupDir + path.sep) && resolvedSource !== backupDir) {
-      return { success: false, error: 'Invalid backup source path' };
-    }
-    const defaultName = path.basename(sourcePath);
-    const ext = path.extname(defaultName).replace('.', '') || 'bak';
-    const { filePath, canceled } = await dialog.showSaveDialog(win, {
-      title: 'Save Backup As',
-      defaultPath: defaultName,
-      filters: [{ name: 'PharmaSys Backup', extensions: [ext] }],
-    });
-    win.webContents.focus(); // native dialog can leave inputs unresponsive until refocus
-    if (canceled || !filePath) return { success: false };
-    try {
-      fs.copyFileSync(sourcePath, filePath);
-      return { success: true, savedPath: filePath };
-    } catch (err) {
-      return { success: false, error: `Failed to save backup: ${(err as Error).message}` };
-    }
-  });
-
-  // Restore backup from external file
-  ipcMain.handle('backup:restoreFromFile', async () => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-    if (!win) return { success: false, error: 'No window available' };
-    const { filePaths, canceled } = await dialog.showOpenDialog(win, {
-      title: 'Select Backup File',
-      filters: [{ name: 'PharmaSys Backup', extensions: ['bak', 'enc', 'sqlite'] }],
-      properties: ['openFile'],
-    });
-    win.webContents.focus(); // native dialog can leave inputs unresponsive until refocus
-    if (canceled || filePaths.length === 0) return { success: false };
-    const selectedFile = filePaths[0];
-    const backupDir = path.join(dataPath, 'backups');
-    if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
-
-    // Temp-then-promote: copy to a temporary file first
-    const tmpFilename = `restore-${Date.now()}.tmp`;
-    const tmpPath = path.join(backupDir, tmpFilename);
-    fs.copyFileSync(selectedFile, tmpPath);
-    
-    try {
-      // Whitelist the extension (dialog already restricts these) and verify the promoted
-      // path stays inside the backup directory — symmetry with backup:saveAs (defense-in-depth).
-      const rawExt = path.extname(selectedFile).toLowerCase();
-      const ext = ['.bak', '.enc', '.sqlite'].includes(rawExt) ? rawExt : '.bak';
-      const finalFilename = `pharmasys-backup-${new Date().toISOString().replace(/[:.]/g, '-')}-imported${ext}`;
-      const resolvedBackupDir = path.resolve(backupDir);
-      const finalPath = path.resolve(resolvedBackupDir, finalFilename);
-      if (!finalPath.startsWith(resolvedBackupDir + path.sep)) {
-        throw new Error('Invalid backup destination path');
-      }
-      await services!.backup.restore(tmpFilename, currentUser?.id ?? 0, finalFilename);
-
-      // If successful, promote the temp file to a permanent backup file
-      fs.renameSync(tmpPath, finalPath);
-
-      return { success: true, restartRequired: true };
-    } catch (err) {
-      // If it fails, remove the temp file so we don't pollute the directory
-      try { fs.unlinkSync(tmpPath); } catch { /* ignore */ }
-      return { success: false, error: (err as Error).message };
-    }
-  });
-
-  // ── REST server ────────────────────────────────────────────────────
-  if (deviceMode === 'server' || isDev || process.argv.includes('--rest')) {
-    const port = Number(process.env.REST_PORT ?? deviceConfig.serverPort);
-    const host = deviceMode === 'server' ? '0.0.0.0' : '127.0.0.1';
-    if (deviceMode === 'server') ensureFirewallRules(port, 41234);
-    startRestServer(services, port, host);
-    if (deviceMode === 'server') {
-      startDiscoveryResponder(port, 'PharmaSys Server');
-      console.log(`[Startup] Server mode — LAN IP: ${getLanIp()}`);
-    }
-  }
+  const router = registerAllHandlers(ipcMain, svc, session);
+  registerBackupDialogs(router, svc, dataPath);
+  registerPdfParseHandler();
 
   // ── Auto-backup timer ──────────────────────────────────────────────
-  let autoBackupTimer: ReturnType<typeof setInterval> | null = null;
-  async function startAutoBackupTimer() {
-    if (autoBackupTimer) clearInterval(autoBackupTimer);
-    // Default 1 hour (halved from 2h) so the maximum data-loss window after an
-    // auto-restore is shorter. User can override via the auto_backup_hours setting.
-    const hours = parseInt(await services!.settings.get('auto_backup_hours') ?? '1', 10) || 1;
-    if (hours <= 0) return;
-    console.log(`[AutoBackup] Scheduled every ${hours} hours`);
-    autoBackupTimer = setInterval(async () => {
+  let autoBackupTimer: ReturnType<typeof setTimeout> | null = null;
+  let backupWarningShown = false;
+  async function scheduleAutoBackup(failed = false): Promise<void> {
+    if (autoBackupTimer) clearTimeout(autoBackupTimer);
+    const hours = numberSetting('auto_backup_hours', await svc.settings.get('auto_backup_hours'));
+    if (hours === 0) return; // turned off
+    const interval = hours * 3_600_000;
+    const wait = failed ? interval : await svc.backup.untilNextAutomatic(hours);
+    autoBackupTimer = setTimeout(async () => {
+      let error: unknown = null;
       try {
-        const entry = await services!.backup.create(0, 'auto');
+        const entry = await svc.backup.createAutomatic();
         console.log(`[AutoBackup] Created: ${entry.filename}`);
-      } catch (err) { console.error('[AutoBackup] Failed:', err); }
-    }, hours * 3_600_000);
+      } catch (err) {
+        error = err;
+        console.error('[AutoBackup] Failed:', err);
+      }
+      void scheduleAutoBackup(error !== null);
+      if (error !== null && !backupWarningShown) {
+        backupWarningShown = true;
+        await showMessage(backupFailedMessage(error instanceof Error ? error.message : String(error), await svc.settings.get('language')));
+      }
+    }, Math.min(Math.max(wait, 60_000), 2 ** 31 - 1)); // not while the app is starting, and no more than a timer can count
   }
-  startAutoBackupTimer();
-  ipcMain.on('autoBackupTimerRestart', () => { startAutoBackupTimer(); });
+  void scheduleAutoBackup();
 
   // ── Recurring expense timer ────────────────────────────────────────
   let recurringExpenseTimer: ReturnType<typeof setTimeout> | null = null;
   async function startRecurringExpenseTimer() {
     if (recurringExpenseTimer) { clearTimeout(recurringExpenseTimer); recurringExpenseTimer = null; }
-    const mode = await services!.settings.get('recurring_generation_mode') ?? 'startup';
+    const mode = await svc.settings.get('recurring_generation_mode') ?? 'startup';
     if (mode !== 'scheduled') return;
-    const hour = parseInt(await services!.settings.get('recurring_generation_hour') ?? '0', 10);
+    const hour = numberSetting('recurring_generation_hour', await svc.settings.get('recurring_generation_hour'));
     const now = new Date();
     const target = new Date(now);
     target.setHours(hour, 0, 0, 0);
     if (target <= now) target.setDate(target.getDate() + 1);
     recurringExpenseTimer = setTimeout(async () => {
       try {
-        const count = await services!.recurringExpense.generateForMissedDays(1);
+        const count = await svc.recurringExpense.generateForMissedDays(1);
         if (count > 0 && mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('startup:recurringGenerated', { count });
         }
@@ -720,37 +462,79 @@ async function bootMainApp(): Promise<void> {
     console.log(`[RecurringExpenses] Next generation at ${target.toLocaleString()}`);
   }
   startRecurringExpenseTimer();
-  ipcMain.on('recurringExpenseTimerRestart', () => { startRecurringExpenseTimer(); });
 
-  createWindow();
+  // Both follow their settings at once, also when a LAN client changes them.
+  bus!.on('entity:mutated', ({ action, newValues }) => {
+    if (action !== 'UPDATE_SETTING') return;
+    if (newValues?.key === 'auto_backup_hours') void scheduleAutoBackup();
+    if (String(newValues?.key).startsWith('recurring_generation_')) void startRecurringExpenseTimer();
+  });
+  services = svc;
+}
 
-  // Show deferred corruption alert (if database was corrupted on startup).
-  // Use the SYNC variant — the user must acknowledge that data may be missing
-  // before they start working. A non-blocking toast was previously dismissed by
-  // accident and the user only realized days later that recent data was gone.
-  if (pendingCorruptionAlert) {
-    const msg = pendingCorruptionAlert;
-    pendingCorruptionAlert = null;
-    setTimeout(() => {
-      try {
-        dialog.showMessageBoxSync(mainWindow!, {
-          type: 'warning',
-          title: 'Database Recovered — Data Loss Possible',
-          message: 'Database was recovered from a backup. Some recent data may be missing.',
-          detail: msg,
-          buttons: ['I understand'],
-          defaultId: 0,
-          noLink: true,
-        });
-      } catch {
-        /* mainWindow may have been destroyed during a reconfigure — best effort */
-      }
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.focus();
-        mainWindow.webContents.focus();
-      }
-    }, 1500); // brief delay so the main window has time to render first
+/** Serve the shop's other computers if this is the main device, and nobody otherwise. */
+async function updateLanServer(): Promise<void> {
+  lanError = null;
+  const local = isDev || process.argv.includes('--rest');
+  const host = deviceMode === 'server' ? '0.0.0.0' : deviceMode === 'standalone' && local ? '127.0.0.1' : null;
+  if (!host) return lanServer.stop();
+  try {
+    await lanServer.start(services!, lanPort(), host);
+  } catch (err) {
+    if (deviceMode === 'server') lanError = err; // the user is told once the window is open
   }
+}
+
+function lanPort(): number {
+  return Number(process.env.REST_PORT ?? deviceConfig.serverPort);
+}
+
+function openMainWindow(): void {
+  createWindow();
+  setTimeout(() => { void showStartupMessages(); }, 1500); // brief delay so the main window has time to render first
+}
+
+/** The app itself, once it is activated. */
+async function startApp(): Promise<void> {
+  if (deviceMode !== 'client') await startServices();
+  await updateLanServer();
+  openMainWindow();
+}
+
+/** Without this the app would only disappear again. */
+async function stopWithMessage(err: unknown): Promise<void> {
+  console.error('[Startup] Fatal error:', err);
+  await dialog.showMessageBox(startFailedMessage(err, app.getLocale().slice(0, 2)));
+  app.exit(1);
+}
+
+/** Show a message box and wait until it is closed. Returns the button that was pressed. */
+async function showMessage(message: Message): Promise<number> {
+  if (!mainWindow || mainWindow.isDestroyed()) return 0;
+  const { response } = await dialog.showMessageBox(mainWindow, { ...message, defaultId: 0, noLink: true });
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.focus();
+    mainWindow.webContents.focus(); // native dialog can leave inputs unresponsive until refocus
+  }
+  return response;
+}
+
+/** Tell the shop what happened to its data at startup: a recovery, the correction of past records. */
+async function showStartupMessages(): Promise<void> {
+  if (!services || !baseRepo) return;
+  const language = await services.settings.get('language');
+  if (lanError) await showMessage(notConnectedMessage(lanError, lanPort(), language));
+  lanError = null;
+
+  if (pendingRecovery) await showMessage(recoveryMessage(pendingRecovery, language));
+  pendingRecovery = null;
+
+  if (correctionError) await showMessage(correctionFailedMessage(correctionError, language));
+  const correction = await unseenCorrection(baseRepo);
+  if (!correction) return;
+  const message = correctionMessage(correction, language);
+  if (message && await showMessage(message) === 1 && correction.report) await shell.openPath(correction.report);
+  await markCorrectionSeen(baseRepo, correction);
 }
 
 // ─── Application Lifecycle ────────────────────────────────────────────────────
@@ -786,8 +570,18 @@ app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow();
 });
 
+// Whatever a page tries: no other page and no second window. It may reload
+// itself, which is the way out of the error page.
+app.on('web-contents-created', (_event, contents) => {
+  contents.on('will-navigate', (event, url) => { if (url !== contents.getURL()) event.preventDefault(); });
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+});
+
+process.on('unhandledRejection', (err) => console.error('[Unhandled]', err));
+
 app.whenReady().then(async () => {
   try {
+    if (!isDev) keepErrors(path.join(dataPath, 'errors.log'));
     console.log(`[Startup] Device mode: ${deviceMode}`);
 
     // Set license + machine ID paths before any license operations
@@ -797,46 +591,41 @@ app.whenReady().then(async () => {
     // ── IPC handler for device config (available in all modes) ───────────
     ipcMain.handle('device:getConfig', () => ({
       mode: deviceMode,
+      chosen: fs.existsSync(configPath), // or this is the first start
       serverHost: deviceConfig.serverHost,
       serverPort: deviceConfig.serverPort,
       lanIp: getLanIp(),
       allLanIps: getAllLanIps(),
     }));
 
-    ipcMain.handle('device:saveConfig', async (_event, config: DeviceConfig) => {
-      saveDeviceConfig(config);
-      const oldMode = deviceMode;
-      deviceMode = config.mode;
-      // Update the live config so createWindow() uses the new values
-      deviceConfig.mode = config.mode;
-      deviceConfig.serverHost = config.serverHost;
-      deviceConfig.serverPort = config.serverPort;
-
-      // Standalone → server: start REST + discovery in-place
-      if (oldMode === 'standalone' && config.mode === 'server' && services) {
-        try {
-          const port = 3001;
-          ensureFirewallRules(port, 41234);
-          startRestServer(services, port, '0.0.0.0');
-          startDiscoveryResponder(port, 'PharmaSys Server');
-          console.log(`[Device] Switched to server mode — LAN IP: ${getLanIp()}`);
-        } catch (err) {
-          console.warn('[Device] Failed to start server services:', (err as Error).message);
-        }
+    ipcMain.handle('device:saveConfig', async (_event, wanted: DeviceConfig) => {
+      const next = deviceConfigFrom(wanted);
+      if (next.mode === 'client' && !next.serverHost) {
+        return { success: false, error: 'Server IP address is required for client mode' };
       }
-
-      // Close the current window and open a new one with the correct preload.
-      // Client mode needs preload-rest.js; server mode needs preload.js.
-      // Reloading alone isn't enough because the preload is set at window creation.
-      // Guard: prevent window-all-closed from calling app.quit() between destroy and create.
-      isReconfiguringWindow = true;
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.destroy();
-        mainWindow = null;
+      if (next.mode === deviceMode && next.serverHost === deviceConfig.serverHost && next.serverPort === deviceConfig.serverPort) {
+        return { success: true };
       }
-      createWindow();
-      isReconfiguringWindow = false;
+      try {
+        if (next.mode !== 'client') await startServices(); // first, because it can fail
+        saveDeviceConfig(next);
+      } catch (err) {
+        console.error('[Device] Could not change the device mode:', err);
+        return { success: false, error: (err as Error).message };
+      }
+      Object.assign(deviceConfig, next);
+      deviceMode = next.mode;
+      await updateLanServer();
 
+      // A window keeps the bridge it was opened with: to this computer's data or
+      // to the server. So open another, once this one has its answer.
+      setTimeout(() => {
+        isReconfiguringWindow = true;
+        mainWindow?.destroy();
+        session.login = null;
+        openMainWindow();
+        isReconfiguringWindow = false;
+      }, 100);
       return { success: true };
     });
 
@@ -873,19 +662,18 @@ app.whenReady().then(async () => {
     });
 
     // ── License Gate ─────────────────────────────────────────────────────
-    const skipLicense = process.argv.includes('--dev');
+    const skipLicense = isDev && process.argv.includes('--dev');
     const licenseCheck = skipLicense ? { valid: true } : checkLicense();
 
     if (licenseCheck.valid) {
       console.log(`[License] Valid${licenseCheck.daysRemaining === -1 ? ' (forever)' : ` (${licenseCheck.daysRemaining} days remaining)`}`);
-      await bootMainApp();
+      await startApp();
     } else {
       console.log(`[License] ${licenseCheck.reason}`);
       showActivationScreen(licenseCheck.reason);
     }
   } catch (err) {
-    console.error('[Startup] Fatal error:', err);
-    app.quit();
+    await stopWithMessage(err);
   }
 });
 

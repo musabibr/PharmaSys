@@ -151,7 +151,7 @@ describe('BatchService — bulk margin price update', () => {
       const { svc, batchRepo } = createService();
       batchRepo.getLatestBatchPricingPerProduct.mockResolvedValue([P1]);
       await svc.applyBulkPriceUpdate(opts({ percent: 20, rounding: 100 }), 1);
-      expect(batchRepo.bulkUpdateSellingPrices).toHaveBeenCalledWith(1, 1200, 120, 120, false);
+      expect(batchRepo.bulkUpdateSellingPrices).toHaveBeenCalledWith(1, 1200, 120, 120);
     });
 
     it('validates options before applying', async () => {
@@ -170,7 +170,7 @@ describe('BatchService — bulk margin price update', () => {
       const result = await svc.applyManualPriceUpdate([{ product_id: 1, selling_price_parent: 1000 }], 7);
 
       // derived child = floor(1000 / 3) = 333
-      expect(batchRepo.bulkUpdateSellingPrices).toHaveBeenCalledWith(1, 1000, 333, 333, false);
+      expect(batchRepo.bulkUpdateSellingPrices).toHaveBeenCalledWith(1, 1000, 333, 333);
       expect(result).toEqual({ updatedProducts: 1, updatedBatches: 2 });
     });
 
@@ -182,7 +182,7 @@ describe('BatchService — bulk margin price update', () => {
       await svc.applyManualPriceUpdate([{ product_id: 1, selling_price_parent: 1200, selling_price_child: 150 }], 7);
 
       // base child stays floor(1200/10)=120; the explicit 150 becomes the override
-      expect(batchRepo.bulkUpdateSellingPrices).toHaveBeenCalledWith(1, 1200, 120, 150, false);
+      expect(batchRepo.bulkUpdateSellingPrices).toHaveBeenCalledWith(1, 1200, 120, 150);
     });
 
     it('emits a single BULK_MANUAL_PRICE_UPDATE event for the whole batch', async () => {
