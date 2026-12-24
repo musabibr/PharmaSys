@@ -3,7 +3,7 @@
  * the program, and Windows only adds its three buttons. There is no menu bar:
  * its useful parts are in a small menu of the screens, and as keys.
  */
-import { app, BrowserWindow, ipcMain, Menu, type BrowserWindowConstructorOptions, type MenuItemConstructorOptions, type WebContents } from 'electron';
+import { BrowserWindow, ipcMain, Menu, type BrowserWindowConstructorOptions, type MenuItemConstructorOptions, type WebContents } from 'electron';
 import { hexColor, nextZoom, WINDOW_BAR_HEIGHT, type WindowAction } from '../../core/common/window-bar';
 
 /** Elsewhere the window keeps the edge that the system gives it. */
@@ -16,11 +16,14 @@ export const windowBar: { options: BrowserWindowConstructorOptions; arguments: s
   arguments: isDrawnByUs ? ['--own-window-bar'] : [],
 };
 
+/** The windows with these options. Windows refuses to change the buttons of any other: the activation screen, the page of a PDF. */
+const withBar = new WeakSet<BrowserWindow>();
+
 const percentOf = (contents: WebContents) => contents.getZoomFactor() * 100;
 
 /** The buttons of Windows don't grow with the page, so they are told to. */
 function fitButtons(win: BrowserWindow, colors: { color?: string; symbolColor?: string } = {}): void {
-  if (!isDrawnByUs || win.isDestroyed()) return;
+  if (!withBar.has(win) || win.isDestroyed()) return;
   win.setTitleBarOverlay({ ...colors, height: Math.round(WINDOW_BAR_HEIGHT * win.webContents.getZoomFactor()) });
 }
 
@@ -59,6 +62,14 @@ function setKeys(isDev: boolean): void {
   ]));
 }
 
+/** For a window that was opened with `windowBar.options`. */
+export function keepWindowBar(win: BrowserWindow): void {
+  if (!isDrawnByUs) return;
+  withBar.add(win);
+  // The size chosen last time comes back with the page.
+  win.webContents.on('did-finish-load', () => fitButtons(win));
+}
+
 export function registerWindowBar(isDev: boolean): void {
   setKeys(isDev);
   ipcMain.handle('window:act', (event, action: WindowAction) => {
@@ -70,6 +81,4 @@ export function registerWindowBar(isDev: boolean): void {
     const [back, front] = [hexColor(color), hexColor(symbolColor)];
     if (win && back && front) fitButtons(win, { color: back, symbolColor: front });
   });
-  // The size chosen last time comes back with the page.
-  app.on('browser-window-created', (_event, win) => { win.webContents.on('did-finish-load', () => fitButtons(win)); });
 }

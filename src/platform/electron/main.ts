@@ -18,7 +18,7 @@ import { execFile } from 'child_process';
 import type { BaseRepository }   from '../../core/repositories/sql/base.repository';
 import { registerBackupDialogs } from './backup-dialogs';
 import { registerPdfSaving } from './pdf-file';
-import { registerWindowBar, windowBar } from './window-bar';
+import { keepWindowBar, registerWindowBar, windowBar } from './window-bar';
 import { numberSetting }        from '../../core/common/number-settings';
 import { MigrationRepository }  from '../../core/repositories/sql/migration.repository';
 import { recoverDatabase, type Recovery } from '../../core/repositories/sql/database-file';
@@ -192,6 +192,7 @@ function createWindow(): void {
 
   const win = new BrowserWindow(opts);
   mainWindow = win;
+  keepWindowBar(win);
 
   const builtPage = path.join(projectRoot, 'dist-renderer/index.html');
   if (isDev && process.argv.includes('--dev')) {
