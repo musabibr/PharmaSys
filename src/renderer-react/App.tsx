@@ -6,6 +6,7 @@ import { Toaster, toast } from 'sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ConfirmProvider } from '@/components/ui/confirm-dialog';
 import { PromptProvider } from '@/components/ui/prompt-dialog';
+import { api } from '@/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useUiStore } from '@/stores/ui.store';
 import { useSettingsStore } from '@/stores/settings.store';
@@ -43,8 +44,8 @@ export function App() {
   const [deviceChosen, setDeviceChosen] = useState<boolean | null>(null);
 
   useEffect(() => {
-    if (window.api?.device?.getConfig) {
-      window.api.device.getConfig()
+    if (api?.device?.getConfig) {
+      api.device.getConfig()
         .then((config) => setDeviceChosen(config.chosen || config.mode !== 'standalone'))
         .catch(() => setDeviceChosen(false));
     } else {
@@ -99,11 +100,11 @@ export function App() {
 
   // Notify main process that renderer is ready + listen for startup generation results
   useEffect(() => {
-    if (window.api?.notifyReady) {
-      window.api.notifyReady();
+    if (api?.notifyReady) {
+      api.notifyReady();
     }
-    if (window.api?.onStartupRecurringGenerated) {
-      window.api.onStartupRecurringGenerated(({ count }) => {
+    if (api?.onStartupRecurringGenerated) {
+      api.onStartupRecurringGenerated(({ count }) => {
         if (count > 0) {
           toast.info(
             i18n.t('Auto-generated {{count}} recurring expense(s) on startup', { count }),
@@ -116,8 +117,8 @@ export function App() {
 
   // Session expiry listener
   useEffect(() => {
-    if (!window.api?.auth?.onSessionExpired) return;
-    const stop = window.api.auth.onSessionExpired(() => useAuthStore.getState().endSession('expired'));
+    if (!api?.auth?.onSessionExpired) return;
+    const stop = api.auth.onSessionExpired(() => useAuthStore.getState().endSession('expired'));
     return () => { stop(); };
   }, []);
 

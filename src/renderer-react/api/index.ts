@@ -1,5 +1,6 @@
 import i18n from '@/i18n';
 import { serverMessageInArabic } from '@/i18n/server-messages';
+import { withErrors } from './bridge';
 import type { PharmaSysApi } from './types';
 export type { PharmaSysApi };
 
@@ -14,20 +15,4 @@ export function localMessage(message: string): string {
   return i18n.language === 'ar' ? serverMessageInArabic(message) : message;
 }
 
-/** The bridge, with its error messages in the language of the screen. */
-function withLocalErrors<Part extends object>(part: Part): Part {
-  return Object.fromEntries(Object.entries(part).map(([name, member]) => [
-    name,
-    typeof member !== 'function'
-      ? withLocalErrors(member)
-      : (...args: unknown[]) => {
-          const answer = member(...args);
-          return typeof answer?.catch !== 'function' ? answer : answer.catch((err: unknown) => {
-            if (err instanceof Error) err.message = localMessage(err.message);
-            throw err;
-          });
-        },
-  ])) as Part;
-}
-
-export const api = (window.api && withLocalErrors(window.api)) as PharmaSysApi;
+export const api = (window.api && withErrors(window.api, localMessage)) as PharmaSysApi;

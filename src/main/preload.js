@@ -25,7 +25,19 @@ async function invoke(channel, ...args) {
     return result;
 }
 
-contextBridge.exposeInMainWorld('api', {
+/** Electron strips an error of its code on the way to the screens: src/renderer-react/api/bridge.ts throws it there. */
+function answersFailures(part) {
+    return Object.fromEntries(Object.entries(part).map(([name, member]) => [
+        name,
+        typeof member !== 'function' ? answersFailures(member) : (...args) => {
+            const answer = member(...args);
+            if (!answer || typeof answer.then !== 'function') return answer;
+            return answer.catch(({ message, code, statusCode }) => ({ failed: { message, code, statusCode } }));
+        },
+    ]));
+}
+
+contextBridge.exposeInMainWorld('api', answersFailures({
 
     // ════════════════════════════════════════
     //  AUTHENTICATION & SESSION
@@ -812,4 +824,4 @@ contextBridge.exposeInMainWorld('api', {
     onStartupRecurringGenerated: (callback) => {
         ipcRenderer.on('startup:recurringGenerated', (_event, data) => callback(data));
     },
-});
+}));

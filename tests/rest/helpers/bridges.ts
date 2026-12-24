@@ -9,6 +9,7 @@ import * as path from 'path';
 import * as vm from 'vm';
 import type { IpcMain } from 'electron';
 import type { ServiceContainer } from '@core/services/index';
+import { withErrors } from '@/api/bridge';
 import type { PharmaSysApi } from '@/api/types';
 import { registerAllHandlers, type WindowSession } from '@transport/ipc/register';
 import { createApp } from '@transport/rest/server';
@@ -22,11 +23,22 @@ interface Options {
   clock?: Pick<typeof Date, 'now'>;
 }
 
+/** What Electron does to errors between a preload script and the page: only the message arrives. */
+function throughElectron<Part extends object>(part: Part): Part {
+  return Object.fromEntries(Object.entries(part).map(([name, member]) => [
+    name,
+    typeof member !== 'function' ? throughElectron(member) : (...args: unknown[]) => {
+      const answer = member(...args);
+      return typeof answer?.then === 'function' ? answer.catch((err: Error) => { throw new Error(err.message); }) : answer;
+    },
+  ])) as Part;
+}
+
 /** Run a preload script outside Electron and return what it exposes. */
 export function loadBridge(file: 'preload.js' | 'preload-rest.js', options: Options = {}) {
   let api = {} as PharmaSysApi;
   const electron = {
-    contextBridge: { exposeInMainWorld: (_name: string, value: PharmaSysApi) => { api = value; } },
+    contextBridge: { exposeInMainWorld: (_name: string, value: PharmaSysApi) => { api = withErrors(throughElectron(value)); } },
     ipcRenderer: {
       invoke: options.invoke ?? (async () => ({})),
       send() {},
