@@ -94,7 +94,7 @@ function ProductGridImpl({ onProductSelect, refreshKey }: ProductGridProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   // Single in-flight refocus timer — every focus event during a busy session
   // used to queue its own uncleared setTimeout, accumulating timers and
-  // risking a .focus() call after unmount (audit G4).
+  // risking a .focus() call after unmount.
   const refocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ── Debounce the search query ──────────────────────────────────────────
@@ -128,7 +128,7 @@ function ProductGridImpl({ onProductSelect, refreshKey }: ProductGridProps) {
   // afterward, so the filter never reduced the query), and on every 1-2
   // character crossing while typing. At a few thousand products that's
   // ~15k index seeks per keystroke plus a multi-megabyte IPC payload,
-  // followed by a full re-render of the grid (audit G1).
+  // followed by a full re-render of the grid.
   const fetchProducts = useCallback(async () => {
     const currentRequest = ++requestCounterRef.current;
     // After a sale on another till the products stay on the screen until the new ones are there
@@ -242,7 +242,7 @@ function ProductGridImpl({ onProductSelect, refreshKey }: ProductGridProps) {
         // A scanned code with no exact match was a genuine silent no-op
         // before this — no beep, no toast, nothing — so the cashier would
         // scan the same item again and again with no idea why it wasn't
-        // adding to the cart (audit G3). The debounced name/generic-name
+        // adding to the cart. The debounced name/generic-name
         // search is still showing underneath, so this doesn't block that.
         toast.error(t('No product matches that barcode'));
       }
@@ -331,6 +331,5 @@ function ProductGridImpl({ onProductSelect, refreshKey }: ProductGridProps) {
 // memo(): ProductGrid re-fetches on its own triggers (search/category/
 // refreshKey) — it shouldn't also re-render just because its parent
 // (POSPage) re-rendered for an unrelated reason. Effective only because
-// onProductSelect is now a stable useCallback identity in POSPage
-// (audit G0).
+// onProductSelect is now a stable useCallback identity in POSPage.
 export const ProductGrid = memo(ProductGridImpl);

@@ -939,6 +939,11 @@ table.sticky-col td:first-child::after {
   }
 }
 
+/* ── Names that are too long ──────────────────────────────────────────── */
+/* An English name in an Arabic screen loses its end, not its beginning.   */
+.truncate-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; }
+[dir="rtl"] .truncate-name:not(.text-end, .text-center) { text-align: right; }
+
 /* ── Top edge of the window ───────────────────────────────────────────── */
 /* Drawn by WindowBar.tsx on Windows, in front of dialogs. The place that  */
 /* Windows leaves beside its own buttons is titlebar-area.                 */

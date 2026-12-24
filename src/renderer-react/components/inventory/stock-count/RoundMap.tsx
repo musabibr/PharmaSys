@@ -150,7 +150,7 @@ export function RoundMap({ id, onBack, onOpenCount, onLook }: Props) {
     <div className="flex h-full flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="ghost" size="icon" onClick={onBack} aria-label={t('All counts')} title={t('All counts')}><ArrowLeft className="h-5 w-5" /></Button>
-        <h2 className="min-w-0 truncate text-lg font-semibold">{round.name}</h2>
+        <h2 className="min-w-0 truncate-name text-lg font-semibold">{round.name}</h2>
         <Badge variant={isOpen ? 'default' : 'success'}>{isOpen ? t('In Progress') : t('Finished')}</Badge>
         <span className="flex-1" />
         <Button variant="outline" size="icon" disabled={busy} title={t('Print the report for all parts')} aria-label={t('Print the report for all parts')} onClick={handlePrint}><Printer className="h-4 w-4" /></Button>

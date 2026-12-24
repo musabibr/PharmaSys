@@ -381,7 +381,7 @@ export function AdjustmentsTab() {
                           className="flex w-full items-center px-3 py-2 text-sm hover:bg-accent text-start"
                         >
                           {p.name}
-                          {p.generic_name && <span className="ms-2 text-xs text-muted-foreground truncate">{p.generic_name}</span>}
+                          {p.generic_name && <span className="ms-2 text-xs text-muted-foreground truncate-name">{p.generic_name}</span>}
                         </button>
                       ))}
                     </div>

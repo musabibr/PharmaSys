@@ -84,7 +84,7 @@ function ProductCardImpl({ product, onSelect, isNeeded, onNeed }: ProductCardPro
       <CardContent className="p-3">
         {/* Product name + usage info icon */}
         <div className="flex items-start gap-1">
-          <p className={cn('min-w-0 flex-1 truncate text-sm font-semibold leading-tight', isOutOfStock && 'opacity-60')}>
+          <p className={cn('min-w-0 flex-1 truncate-name text-sm font-semibold leading-tight', isOutOfStock && 'opacity-60')}>
             {product.name}
           </p>
           {hasUsageInstructions && (
@@ -115,7 +115,7 @@ function ProductCardImpl({ product, onSelect, isNeeded, onNeed }: ProductCardPro
 
         {/* Generic name */}
         {product.generic_name && (
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">
+          <p className="mt-0.5 truncate-name text-xs text-muted-foreground">
             {product.generic_name}
           </p>
         )}
@@ -183,5 +183,5 @@ function ProductCardImpl({ product, onSelect, isNeeded, onNeed }: ProductCardPro
 // re-subscribes to i18n, re-mounts its Radix Tooltip) on every parent
 // render — including cart mutations that have nothing to do with this
 // card. Effective only because onSelect is now a stable identity (see
-// ProductCardProps) rather than a fresh per-card closure (audit G0).
+// ProductCardProps) rather than a fresh per-card closure.
 export const ProductCard = memo(ProductCardImpl);

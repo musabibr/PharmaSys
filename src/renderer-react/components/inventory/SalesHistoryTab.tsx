@@ -245,9 +245,9 @@ export function SalesHistoryTab() {
                         className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-accent transition-colors text-start"
                       >
                         <Package className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                        <span className="flex-1 truncate">{p.name}</span>
+                        <span className="flex-1 truncate-name">{p.name}</span>
                         {p.generic_name && (
-                          <span className="text-xs text-muted-foreground truncate">{p.generic_name}</span>
+                          <span className="text-xs text-muted-foreground truncate-name">{p.generic_name}</span>
                         )}
                       </button>
                     ))}
@@ -423,7 +423,7 @@ export function SalesHistoryTab() {
                       </button>
                     </TableCell>
                     {showProductCol && (
-                      <TableCell className="max-w-[160px] truncate text-sm font-medium">
+                      <TableCell className="max-w-[160px] truncate-name text-sm font-medium">
                         {row.product_name}
                       </TableCell>
                     )}

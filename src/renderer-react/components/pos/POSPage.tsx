@@ -54,7 +54,7 @@ export function POSPage() {
   // identity across renders. POSPage renders no cart data itself — CartPanel
   // subscribes to the cart store separately — so subscribing here re-rendered
   // every ProductCard in the catalogue on every +/- click, the worst
-  // possible place for a freeze (audit G0).
+  // possible place for a freeze.
   const handleProductSelect = useCallback((productId: number) => {
     setSelectedProductId(productId);
     setAddToCartOpen(true);
