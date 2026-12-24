@@ -7,12 +7,9 @@ import type {
 import type { MutationAction } from '../types/events';
 import { BusinessRuleError, ConflictError, NotFoundError, ValidationError } from '../types/errors';
 import { baseUnitCost, stockCost } from '../common/batch-prices';
-import { nowLocal, toLocalISODate } from '../common/dates';
+import { addDaysISO, nowLocal, PAPER_LIST_DAYS, todayLocalISO } from '../common/dates';
 import { Money } from '../common/money';
 import { Validate } from '../common/validation';
-
-/** A paper list may be typed in this many days later. */
-const PAPER_DAYS = 31;
 
 /**
  * Stock counts, one row per product: the shelves are counted in packs and small
@@ -97,7 +94,9 @@ export class CycleCountService {
    * Save what is on the shelf, or with `add` what was found in another place.
    * It is compared with the stock at the moment of counting. For a total from
    * several places that is the last of them; what was sold or received between
-   * is kept with it, because it may be counted twice, or not at all.
+   * is kept with it, because it may be counted twice, or not at all. So it is
+   * when a number replaces an earlier one: it may be a new count, or the
+   * earlier one put right from memory.
    */
   async recordCount(itemId: number, quantity: number, userId: number, { add = false, known, at }: CountEntry = {}): Promise<CycleCountItem> {
     this._requireQuantity(quantity);
@@ -105,14 +104,18 @@ export class CycleCountService {
     return await this.repo.inTransaction(async () => {
       const item = await this._openItem(itemId);
       if (!add) this._requireKnown(item, known);
-      const before = add && item.counted_quantity !== null ? item : null;
-      const isEarlier = !!before && !!countedAt && countedAt < before.counted_at!;
+      const before = item.counted_quantity !== null ? item : null;
+      const soFar = add && before ? { quantity: before.counted_quantity!, moved: before.moved_between ?? 0 } : { quantity: 0, moved: 0 };
+      const isEarlier = add && !!before && !!countedAt && countedAt < before.counted_at!;
       await this.repo.saveCount(itemId, {
-        counted_quantity: quantity + (before?.counted_quantity ?? 0), unit_cost: await this._unitCost(item), counted_by: userId,
+        counted_quantity: quantity + soFar.quantity, unit_cost: await this._unitCost(item), counted_by: userId, moved_between: soFar.moved,
       }, isEarlier ? 'kept' : countedAt ? { at: countedAt } : 'entered');
-      if (before && !isEarlier) {
-        const moved = (await this._item(itemId)).system_quantity! - before.system_quantity!;
-        await this.repo.saveMovedBetween(itemId, (before.moved_between ?? 0) + moved);
+      if (before && !isEarlier && (add || !countedAt)) {
+        const { system_quantity: system, variance } = await this._item(itemId);
+        const moved = system! - before.system_quantity!;
+        await this.repo.saveMovedBetween(itemId, soFar.moved + moved);
+        // Counted twice with the same result: there is nothing left to ask.
+        if (!add && moved === 0 && quantity === before.counted_quantity) await this.repo.saveConfirmed(itemId, variance);
       }
       const saved = await this._item(itemId);
       this._announceItem('RECORD_CYCLE_COUNT_ITEM', saved, item, userId, countedAt ? { counted_at: countedAt } : {});
@@ -287,9 +290,9 @@ export class CycleCountService {
       throw new ValidationError('Enter the day and time of counting.', 'at');
     }
     if (time > nowLocal()) throw new ValidationError('The time of counting cannot be in the future.', 'at');
-    const oldest = new Date();
-    oldest.setDate(oldest.getDate() - PAPER_DAYS);
-    if (at < toLocalISODate(oldest)) throw new ValidationError(`These numbers are more than ${PAPER_DAYS} days old. Please count again.`, 'at');
+    if (at < addDaysISO(todayLocalISO(), -PAPER_LIST_DAYS)) {
+      throw new ValidationError(`These numbers are more than ${PAPER_LIST_DAYS} days old. Please count again.`, 'at');
+    }
     return time;
   }
 

@@ -1,15 +1,17 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowDown, ArrowUp, Check, Plus, RotateCcw } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Check, Plus, RotateCcw } from 'lucide-react';
 import type { CycleCountItem } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { TableCell, TableRow } from '@/components/ui/table';
-import { cn, formatCurrency } from '@/lib/utils';
+import { cn, formatCurrency, formatDate } from '@/lib/utils';
+import { todayLocalISO } from '../../../../core/common/dates';
+import { differenceValue, isCounted, systemQuantity } from './count';
+import { doubtOf, questionOf, type Doubt } from './doubts';
 import {
-  addMore, asTyped, BLANK, differenceValue, draftQuantity, isCounted, isQuantity, packName, packSize, plain, quantityText, systemQuantity,
-  unitName, type Draft, type Typed,
-} from './count';
+  addMore, asTyped, BLANK, draftQuantity, isQuantity, packName, packSize, plain, quantityText, unitName, type Draft, type Typed,
+} from './quantities';
 
 /** What was missing or found, in units and, for those who may see costs, in money. */
 export function Difference({ item, showValue }: { item: CycleCountItem; showValue: boolean }) {
@@ -30,6 +32,12 @@ export function Difference({ item, showValue }: { item: CycleCountItem; showValu
   );
 }
 
+/** When it was counted: the time, and the day unless it was today. */
+function countedAt(at: string): string {
+  const day = at.slice(0, 10);
+  return `${day === todayLocalISO() ? '' : `${formatDate(day).replace(/-/g, '/')} `}${at.slice(11, 16)}`;
+}
+
 /** What became of an entry. 'taken': someone else has counted the product too, most likely in another place. */
 export type Outcome = 'done' | 'failed' | 'taken';
 
@@ -42,45 +50,84 @@ export interface CountRowProps {
   /** Don't show what the system expects, so that nobody just confirms it. */
   blind: boolean;
   showValue: boolean;
+  /** Ask about entries that may be wrong. */
+  asks: boolean;
   /** `seen`: when the entry was made that the user had before their eyes. */
   onSave: (item: CycleCountItem, quantity: number, add: boolean, seen: string | null) => Promise<Outcome>;
   onClear: (item: CycleCountItem) => void;
+  onAnswer: (item: CycleCountItem, quantity: number) => void;
+  /** To add a batch for something the system has never had in stock; missing without the permission. */
+  onAddBatch?: (item: CycleCountItem) => void;
   /** Something else than a quantity went into a field: goes to the product with that barcode. Returns what had been typed before it. */
   onScan: (text: string) => string;
   /** To the next or previous row; `done` after Enter. */
   onMove: (item: CycleCountItem, step: 1 | -1, done: boolean) => void;
 }
 
-export const CountRow = memo(function CountRow({ item, open, editable, blind, showValue, onSave, onClear, onScan, onMove }: CountRowProps) {
+export const CountRow = memo(function CountRow(props: CountRowProps) {
+  const { item, open, editable, blind, showValue, asks, onSave, onClear, onScan, onMove } = props;
   const { t } = useTranslation();
   const expected = systemQuantity(item, open);
   const blocked = open && !isCounted(item) ? item.unsellable_now ?? 0 : 0;
+  const doubt = open && asks ? doubtOf(item) : null;
+  const marked = doubt && 'border-b-0 bg-warning/10 hover:bg-warning/10';
   return (
-    <TableRow data-row={item.id}>
-      <TableCell className="font-medium">
-        {item.product_name}
-        {item.batch_number && <span className="font-normal text-muted-foreground"> · {item.batch_number}</span>}
-        {item.counted_by_username && item.counted_at && (
-          <div className="text-xs font-normal text-muted-foreground">{item.counted_by_username} · {item.counted_at.slice(11, 16)}</div>
-        )}
-      </TableCell>
-      {!blind && (
-        <TableCell className="whitespace-nowrap text-end">
-          {quantityText(expected, item)}
-          {blocked > 0 && (
-            <div className="text-xs text-muted-foreground">{t('incl. {{quantity}} expired or in quarantine', { quantity: quantityText(blocked, item) })}</div>
+    <>
+      <TableRow data-row={item.id} className={cn(marked)}>
+        <TableCell className="font-medium">
+          {item.product_name}
+          {item.batch_number && <span className="font-normal text-muted-foreground"> · {item.batch_number}</span>}
+          {item.counted_by_username && item.counted_at && (
+            <div className="text-xs font-normal text-muted-foreground">{item.counted_by_username} · <bdi>{countedAt(item.counted_at)}</bdi></div>
+          )}
+          {open && item.later_count && (
+            <div className="text-xs font-normal text-muted-foreground">
+              {t('Counted again later in "{{name}}", so this number is no longer used.', { name: item.later_count })}
+            </div>
           )}
         </TableCell>
-      )}
-      <TableCell className="whitespace-nowrap">
-        {editable
-          ? <Entry item={item} onSave={onSave} onClear={onClear} onScan={onScan} onMove={onMove} />
-          : isCounted(item) ? quantityText(item.counted_quantity!, item) : <span className="text-muted-foreground">{t('Not counted')}</span>}
-      </TableCell>
-      {!blind && <TableCell className="whitespace-nowrap text-end"><Difference item={item} showValue={showValue} /></TableCell>}
-    </TableRow>
+        {!blind && (
+          <TableCell className="whitespace-nowrap text-end">
+            {quantityText(expected, item)}
+            {blocked > 0 && (
+              <div className="text-xs text-muted-foreground">{t('incl. {{quantity}} expired or in quarantine', { quantity: quantityText(blocked, item) })}</div>
+            )}
+          </TableCell>
+        )}
+        <TableCell className="whitespace-nowrap">
+          {editable
+            ? <Entry item={item} onSave={onSave} onClear={onClear} onScan={onScan} onMove={onMove} />
+            : isCounted(item) ? quantityText(item.counted_quantity!, item) : <span className="text-muted-foreground">{t('Not counted')}</span>}
+        </TableCell>
+        {!blind && (
+          <TableCell className="whitespace-nowrap text-end">
+            <Difference item={item} showValue={showValue} />
+            {!!item.left_out && <div className="text-xs text-muted-foreground">{t('Stock not changed')}</div>}
+          </TableCell>
+        )}
+      </TableRow>
+      {doubt && <TableRow className={cn(marked, 'border-b')}><TableCell colSpan={blind ? 2 : 4} className="pt-0"><Ask doubt={doubt} {...props} /></TableCell></TableRow>}
+    </>
   );
 });
+
+/** What is asked about an entry, and the answers to click. */
+function Ask({ doubt, item, editable, blind, onAnswer, onAddBatch }: { doubt: Doubt } & Pick<CountRowProps, 'item' | 'editable' | 'blind' | 'onAnswer' | 'onAddBatch'>) {
+  const { t } = useTranslation();
+  const { text, answers } = questionOf(doubt, item, blind, t);
+  return (
+    <div className="flex items-center gap-3 text-sm">
+      <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
+      <span>{text}</span>
+      {editable && answers.map(({ label, quantity }) => (
+        <Button key={label} size="sm" variant="outline" className="h-7 shrink-0" onClick={() => onAnswer(item, quantity)}>{label}</Button>
+      ))}
+      {editable && doubt.kind === 'no-batch' && onAddBatch && (
+        <Button size="sm" variant="outline" className="h-7 shrink-0" onClick={() => onAddBatch(item)}>{t('Add Batch')}</Button>
+      )}
+    </div>
+  );
+}
 
 /** The fields of a row. What was typed is saved as one entry with Enter, or when the row is left. */
 function Entry({ item, onSave, onClear, onScan, onMove }: Pick<CountRowProps, 'item' | 'onSave' | 'onClear' | 'onScan' | 'onMove'>) {
@@ -141,7 +188,7 @@ function Entry({ item, onSave, onClear, onScan, onMove }: Pick<CountRowProps, 'i
       onMove(item, e.key === 'ArrowDown' ? 1 : -1, false);
     } else if (e.key === 'Escape') {
       e.stopPropagation(); // for the page it means: leave the field
-      seen.current = item.counted_at;
+      seen.current = item.entered_at;
       reset();
     } else if (e.key === '+') {
       e.preventDefault();
@@ -162,7 +209,7 @@ function Entry({ item, onSave, onClear, onScan, onMove }: Pick<CountRowProps, 'i
         onFocus={(e) => e.target.select()}
         // Not onChange: it says nothing when the same number is typed again, which is a new count all the same.
         onInput={(e) => {
-          const other = draft ?? (item.counted_at === seen.current ? start : BLANK);
+          const other = draft ?? (item.entered_at === seen.current ? start : BLANK);
           setDraft({ before: null, add: false, ...other, [name]: plain(e.currentTarget.value) });
         }}
       />
@@ -175,7 +222,7 @@ function Entry({ item, onSave, onClear, onScan, onMove }: Pick<CountRowProps, 'i
       ref={box}
       className="flex items-center gap-1.5"
       onKeyDown={onKeyDown}
-      onFocus={(e) => { if (!draft && !e.currentTarget.contains(e.relatedTarget)) seen.current = item.counted_at; }}
+      onFocus={(e) => { if (!draft && !e.currentTarget.contains(e.relatedTarget)) seen.current = item.entered_at; }}
       onBlur={(e) => { if (problem !== 'taken' && !e.currentTarget.contains(e.relatedTarget)) save(draft); }}
     >
       {adding && (

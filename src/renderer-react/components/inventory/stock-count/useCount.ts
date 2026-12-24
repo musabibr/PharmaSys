@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/api';
-import type { CycleCount, CycleCountItem } from '@/api/types';
+import type { CycleCount, CycleCountItem, FinishCount } from '@/api/types';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { isCounted, mergeRows } from './count';
 
@@ -45,21 +45,22 @@ export function useCount(id: number) {
   const known = useRef(new Map<number, string>());
 
   /**
-   * Save what was counted, or with `add` what was found in another place.
-   * `seen` is the entry (its time) the user had before their eyes. A later one
-   * of someone else is not replaced: it comes back as `other`.
+   * Save what was counted, or with `add` what was found in another place; `at`
+   * is the time on a paper list. `seen` is the entry (when it was made) the user
+   * had before their eyes. A later one of someone else is not replaced: it
+   * comes back as `other`.
    */
-  const record = useCallback((itemId: number, quantity: number, add: boolean, seen: string | null) => {
+  const record = useCallback((itemId: number, quantity: number, { add, seen, at }: { add: boolean; seen: string | null; at?: string }) => {
     const send = async (): Promise<{ row: CycleCountItem; other?: boolean }> => {
       const last = known.current.get(itemId) ?? '';
       try {
-        const row = await api.cycleCounts.recordCount(itemId, quantity, { add, known: last > (seen ?? '') ? last : seen });
-        known.current.set(itemId, row.counted_at ?? '');
+        const row = await api.cycleCounts.recordCount(itemId, quantity, { add, at, known: last > (seen ?? '') ? last : seen });
+        known.current.set(itemId, row.entered_at ?? '');
         return { row: take([row]) };
       } catch (err) {
         const row = (err as { code?: string }).code === 'CONFLICT' && (await load())?.items?.find((item) => item.id === itemId);
         if (!row || !isCounted(row)) throw err;
-        known.current.set(itemId, row.counted_at ?? '');
+        known.current.set(itemId, row.entered_at ?? '');
         return { row, other: true };
       }
     };
@@ -70,10 +71,16 @@ export function useCount(id: number) {
 
   return {
     count, error, load, record,
+    /** Answer a question about an entry: what was there when it was counted. */
+    confirm: useCallback(async ({ id: itemId, entered_at }: CycleCountItem, quantity: number) => {
+      const row = await api.cycleCounts.confirmCount(itemId, quantity, { known: entered_at });
+      known.current.set(itemId, row.entered_at ?? '');
+      return take([row]);
+    }, [take]),
     clear: useCallback(async (itemId: number) => take([await api.cycleCounts.clearCount(itemId)]), [take]),
     addProduct: useCallback(async (productId: number) => take(await api.cycleCounts.addProducts(id, [productId])), [id, take]),
-    /** Products nobody counted keep their stock; the screen says how many there are before it asks. */
-    finish: async (adjust: boolean) => replace(await api.cycleCounts.complete(id, { adjust, uncounted: 'keep' })),
+    finish: async (how: FinishCount) => replace(await api.cycleCounts.complete(id, how)),
     cancel: async () => replace(await api.cycleCounts.cancel(id)),
+    reopen: async () => replace(await api.cycleCounts.reopen(id)),
   };
 }

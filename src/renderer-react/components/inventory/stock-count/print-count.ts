@@ -2,7 +2,8 @@ import type { CycleCount, CycleCountItem } from '@/api/types';
 import { html, printHtml, type Html } from '@/lib/print';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { todayLocalISO } from '../../../../core/common/dates';
-import { differenceValue, isCounted, packName, packSize, quantityText, systemQuantity, unitName } from './count';
+import { differenceValue, isCounted, systemQuantity } from './count';
+import { packName, packSize, quantityText, unitName } from './quantities';
 
 interface Options {
   open: boolean;
@@ -33,6 +34,7 @@ export function countSheet(count: CycleCount, items: CycleCountItem[], { open, b
   return html`
     <div class="header"><h2>${count.name}</h2><p>${formatDate(todayLocalISO())}</p></div>
     ${count.notes && html`<p>${count.notes}</p>`}
+    ${items.some((item) => open && !isCounted(item)) && html`<p>${t('Counted on')}: ______________ &nbsp; ${t('Time')}: __________ &nbsp; ${t('Name')}: ____________________</p>`}
     <table>
       <thead><tr>
         <th>#</th><th>${t('Product')}</th>

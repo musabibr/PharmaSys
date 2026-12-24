@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { ArrowLeft, Check, MoreVertical, Plus, Printer, Search, X } from 'lucide-react';
+import { ArrowLeft, Check, ClipboardList, MoreVertical, Plus, Printer, RotateCcw, Search, X } from 'lucide-react';
 import { api } from '@/api';
-import type { CountableProduct, CycleCountItem } from '@/api/types';
+import type { CountableProduct, CycleCountItem, Product } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -21,11 +21,14 @@ import { useAnyPermission, usePermission } from '@/hooks/usePermission';
 import { useStable } from '@/hooks/useStable';
 import { COUNT_STATUS_LABELS } from '@/lib/labels';
 import { STOCK_COUNT_PERMISSIONS } from '@/lib/permissions';
-import { formatCurrency, formatDate, pageOf } from '@/lib/utils';
+import { cn, formatCurrency, formatDate, pageOf } from '@/lib/utils';
+import { BatchForm } from '../BatchForm';
 import { CountRow, type Outcome } from './CountRow';
 import { FinishCountDialog } from './FinishCountDialog';
-import { isCounted, matches, packSize, quantityText, rowsToShow, scannedInto, totalsOf, type RowFilter } from './count';
+import { PaperListDialog } from './PaperListDialog';
+import { matches, rowsToShow, totalsOf, type RowFilter } from './count';
 import { printCount } from './print-count';
+import { packSize, quantityText, scannedInto } from './quantities';
 import { useCount } from './useCount';
 
 const ROWS = 25;
@@ -58,10 +61,12 @@ function useView(): [View, (change: Partial<View>) => void] {
 export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
   const { t } = useTranslation();
   const confirm = useConfirm();
-  const { count, error, load, record, clear, addProduct, finish, cancel } = useCount(id);
+  const { count, error, load, record, confirm: answer, clear, addProduct, finish, cancel, reopen } = useCount(id);
   const open = count?.status === 'in_progress';
-  const editable = useAnyPermission(STOCK_COUNT_PERMISSIONS) && open;
+  const canCount = useAnyPermission(STOCK_COUNT_PERMISSIONS);
+  const editable = canCount && open;
   const canViewCosts = usePermission('inventory.view_costs');
+  const canAddBatch = usePermission('inventory.batches.manage');
   const [view, setView] = useView();
   const blind = view.blind && open;
   const showValue = canViewCosts && !blind;
@@ -128,11 +133,15 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
   });
 
   // ─── Entries ───────────────────────────────────────────────────────────────
+  /** While a paper list is typed in: when its numbers were counted. */
+  const [paperTime, setPaperTime] = useState<string | null>(null);
+  const [askingPaperTime, setAskingPaperTime] = useState(false);
+  const at = paperTime ?? undefined;
   const report = (err: unknown) => { toast.error((err as Error).message); };
 
   const onSave = useStable(async (item: CycleCountItem, quantity: number, add: boolean, seen: string | null): Promise<Outcome> => {
     try {
-      const { row, other } = await record(item.id, quantity, add, seen);
+      const { row, other } = await record(item.id, quantity, { add, seen, at });
       if (other) {
         const values = { name: row.counted_by_username, product: row.product_name, quantity: quantityText(row.counted_quantity!, row) };
         toast.warning(seen // both corrected the same entry
@@ -140,9 +149,6 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
           : t('{{name}} has already counted {{product}}: {{quantity}}. Press Enter to add yours to it, or Escape to leave it.', values));
         goTo(item.id);
         return seen ? 'done' : 'taken';
-      }
-      if (add && isCounted(item) && row.system_quantity !== item.system_quantity) {
-        toast.warning(t('{{product}}: the stock changed between the two entries. If what was sold had already been counted, count all of it again.', { product: row.product_name }));
       }
       return 'done';
     } catch (err) {
@@ -152,6 +158,15 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
     }
   });
   const onClear = useStable((item: CycleCountItem) => { clear(item.id).catch(report); });
+  const onAnswer = useStable((item: CycleCountItem, quantity: number) => {
+    answer(item, quantity).catch((err) => { report(err); load(); });
+  });
+
+  /** Something was found that the system has never had in stock. */
+  const [found, setFound] = useState<{ item: CycleCountItem; product: Product } | null>(null);
+  const onAddBatch = useStable((item: CycleCountItem) => {
+    api.products.getById(item.product_id).then((product) => setFound({ item, product }), report);
+  });
 
   /** Add a product to the count and go to it. */
   const add = (productId: number) => addProduct(productId).then((row) => goTo(row.id), report);
@@ -168,7 +183,7 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
   const goToProduct = async (productId: number, text: string, scanned: boolean) => {
     const row = inCount.get(productId) ?? await addProduct(productId);
     if (scanned && view.scanOne) {
-      const { row: { counted_quantity } } = await record(row.id, packSize(row), true, null);
+      const { row: { counted_quantity } } = await record(row.id, packSize(row), { add: true, seen: null, at });
       if (document.activeElement !== searchField.current) toast.success(`${row.product_name}: ${quantityText(counted_quantity!, row)}`);
       return;
     }
@@ -200,10 +215,20 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
   const handleCancel = async () => {
     const yes = await confirm({
       title: t('Cancel this count?'),
-      description: t('Nothing that was counted changes the stock. A cancelled count can\'t be opened again.'),
+      description: t('Nothing that was counted changes the stock. You can open the count again if you need it.'),
       confirmLabel: t('Cancel the count'), cancelLabel: t('Keep counting'), destructive: true,
     });
     if (yes) cancel().then(() => { toast.success(t('Count cancelled')); }, report);
+  };
+  const handleReopen = async (adjusted: boolean) => {
+    const yes = await confirm({
+      title: t('Open this count again?'),
+      description: adjusted
+        ? t('What it changed in stock is taken back until you finish it again. Sales and deliveries since then stay as they are.')
+        : t('Everything that was counted is still there, and you can go on.'),
+      confirmLabel: t('Open again'),
+    });
+    if (yes) reopen().then(() => { toast.success(t('The count is open again')); showRows('all'); }, report);
   };
 
   if (!count) {
@@ -222,6 +247,8 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
     ['open', open ? t('To count') : t('Not counted'), totals.products - totals.counted],
     ['counted', t('Counted'), totals.counted],
   ];
+  if (open && (totals.toCheck > 0 || filter.rows === 'check')) chips.push(['check', t('To check'), totals.toCheck]);
+  if (totals.leftOut > 0) chips.push(['left-out', t('Left out'), totals.leftOut]);
   if (!blind) chips.push(['shortage', t('Shortages'), totals.shortages], ['overage', t('Overages'), totals.overages]);
 
   return (
@@ -257,14 +284,29 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
                 <DropdownMenuCheckboxItem checked={view.blind} onCheckedChange={(on) => { setView({ blind: on }); showRows('all'); }}>
                   {t('Hide what the system expects')}
                 </DropdownMenuCheckboxItem>
+                <DropdownMenuItem onSelect={() => setAskingPaperTime(true)}>{t('Enter a paper list')}</DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem className="text-destructive" onSelect={handleCancel}>{t('Cancel this count')}</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button disabled={totals.counted === 0} onClick={() => setFinishing(true)}><Check className="me-2 h-4 w-4" />{t('Finish count')}</Button>
+            <Button disabled={totals.counted === 0} onClick={() => { load(); setFinishing(true); }}><Check className="me-2 h-4 w-4" />{t('Finish count')}</Button>
           </>
         )}
+        {canCount && !open && (
+          <Button variant="outline" onClick={() => handleReopen(!!count.adjusted)}><RotateCcw className="me-2 h-4 w-4" />{t('Open again')}</Button>
+        )}
       </div>
+
+      {editable && paperTime && (
+        <div className="flex items-center gap-3 rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-sm">
+          <ClipboardList className="h-4 w-4 shrink-0 text-primary" />
+          <span className="flex-1">
+            {t('You are entering a paper list. Its numbers were counted on:')}{' '}
+            <bdi className="font-medium">{formatDate(paperTime.slice(0, 10)).replace(/-/g, '/')} {paperTime.slice(11)}</bdi>
+          </span>
+          <Button size="sm" variant="outline" className="h-7" onClick={() => setPaperTime(null)}>{t('Done')}</Button>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="relative min-w-[16rem] flex-1">
@@ -298,7 +340,8 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
         {chips.map(([name, label, number]) => {
           const active = filter.rows === name && !search.trim();
           return (
-            <Button key={name} size="sm" variant={active ? 'secondary' : 'ghost'} aria-pressed={active} onClick={() => showRows(name)}>
+            <Button key={name} size="sm" variant={active ? 'secondary' : 'ghost'} aria-pressed={active}
+              className={cn(name === 'check' && number > 0 && 'border border-warning/50 bg-warning/10')} onClick={() => showRows(name)}>
               {label}<span className="ms-1.5 tabular-nums text-muted-foreground">{number}</span>
             </Button>
           );
@@ -327,7 +370,8 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
                 const item = byId.get(rowId);
                 return item && (
                   <CountRow key={rowId} item={item} open={open} editable={editable} blind={blind} showValue={showValue}
-                    onSave={onSave} onClear={onClear} onScan={onScan} onMove={onMove} />
+                    asks={!view.scanOne || filter.rows === 'check'}
+                    onSave={onSave} onClear={onClear} onAnswer={onAnswer} onAddBatch={canAddBatch ? onAddBatch : undefined} onScan={onScan} onMove={onMove} />
                 );
               })}
               {rows.length === 0 && (
@@ -360,9 +404,17 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
       </div>
 
       {finishing && (
-        <FinishCountDialog totals={totals} showValue={canViewCosts}
-          onShowUncounted={() => { setFinishing(false); showRows('open'); }}
-          onFinish={async (adjust) => { await finish(adjust); showRows('all'); }} onClose={() => setFinishing(false)} />
+        <FinishCountDialog items={items} showValue={canViewCosts}
+          onShow={(which) => { setFinishing(false); showRows(which); }}
+          onFinish={async (how) => { await finish(how); setPaperTime(null); showRows('all'); }} onClose={() => setFinishing(false)} />
+      )}
+      {askingPaperTime && (
+        <PaperListDialog onStart={(time) => { setPaperTime(time); setAskingPaperTime(false); toSearch(); }} onClose={() => setAskingPaperTime(false)} />
+      )}
+      {found && (
+        <BatchForm product={found.product} foundQuantity={found.item.counted_quantity ?? undefined} onClose={() => setFound(null)}
+          // Counted once more, now that there is stock to compare it with.
+          onSaved={() => { onSave(found.item, found.item.counted_quantity!, false, found.item.entered_at); }} />
       )}
     </div>
   );

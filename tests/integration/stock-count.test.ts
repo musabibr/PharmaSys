@@ -308,7 +308,8 @@ describe('how a count is finished', () => {
     const { count, stocks, item } = await half();
     const { items } = await finish(count.id, { uncounted: 'keep', leave_out: [item(0)] });
     expect(await stocks()).toEqual([10, 10, 7, 0]);
-    expect(items![0]).toMatchObject({ status: 'counted', variance: -2 });
+    expect(items![0]).toMatchObject({ status: 'counted', variance: -2, left_out: 1 });
+    expect((await ctx.services.cycleCount.getAll())[0]).toMatchObject({ differences: 0, shortage_value: 0 });
     expect(await ctx.services.cycleCount.getProducts()).toEqual(expect.arrayContaining([expect.objectContaining({ id: items![0].product_id, last_counted_at: null })]));
   });
 
@@ -404,6 +405,31 @@ describe('counted in several places', () => {
     expect(await add(20)).toMatchObject({ moved_between: -3 });
     expect(await add(10)).toMatchObject({ counted_quantity: 50, system_quantity: 47, variance: 3, moved_between: -3 });
     expect(await ctx.services.cycleCount.recordCount(itemId, 47, ADMIN)).toMatchObject({ variance: 0, moved_between: 0 });
+  });
+});
+
+describe('a number that replaces an earlier one', () => {
+  it('may be the earlier one put right, or a new count: what was sold between makes the difference', async () => {
+    const { product } = await till.stock({ price: 100, batches: [50] });
+    const c = await startCount(product.id);
+    const itemId = c.started.items![0].id;
+    const count = (quantity: number) => ctx.services.cycleCount.recordCount(itemId, quantity, ADMIN);
+    expect(await count(500)).toMatchObject({ variance: 450, moved_between: 0 });
+    await till.sell([cartLine(product.id, { unit_price: 100, quantity: 3 })]);
+    expect(await count(50)).toMatchObject({ variance: 3, moved_between: -3 }); // from memory: 50 were there before the sale
+    expect(await ctx.services.cycleCount.confirmCount(itemId, 47, ADMIN)).toMatchObject({ variance: 0, moved_between: 0 });
+  });
+
+  it('is certain when it is the same', async () => {
+    const { product } = await till.stock({ price: 100, batches: [50] });
+    const c = await startCount(product.id);
+    const itemId = c.started.items![0].id;
+    const count = (quantity: number) => ctx.services.cycleCount.recordCount(itemId, quantity, ADMIN);
+    expect(await count(5)).toMatchObject({ variance: -45, confirmed_variance: null });
+    expect(await count(5)).toMatchObject({ variance: -45, confirmed_variance: -45 });
+    expect(await count(6)).toMatchObject({ variance: -44, confirmed_variance: null });
+    await till.sell([cartLine(product.id, { unit_price: 100, quantity: 1 })]);
+    expect(await count(6)).toMatchObject({ variance: -43, confirmed_variance: null });
   });
 });
 

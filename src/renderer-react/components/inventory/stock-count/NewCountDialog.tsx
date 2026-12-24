@@ -14,7 +14,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn, formatDate, pageOf } from '@/lib/utils';
 import { todayLocalISO } from '../../../../core/common/dates';
-import { matches, productsInScope, quantityText, type Scope } from './count';
+import { matches, productsInScope, type Scope } from './count';
+import { quantityText } from './quantities';
 
 const ROWS = 8;
 const DAYS = [30, 60, 90, 180];
@@ -38,6 +39,7 @@ export function NewCountDialog({ onStarted, onClose }: { onStarted: (id: number)
     () => [...new Set((products ?? []).flatMap((p) => p.category_name ?? []))].sort((a, b) => a.localeCompare(b)),
     [products]
   );
+  const taken = useMemo(() => (products ?? []).filter((p) => p.open_count_id).length, [products]);
   const today = todayLocalISO();
   const sizes = useMemo(() => {
     const size = (kind: Scope) => productsInScope(products ?? [], { scope: kind, category, days, chosen }, today).length;
@@ -80,6 +82,11 @@ export function NewCountDialog({ onStarted, onClose }: { onStarted: (id: number)
         </DialogHeader>
         <div className="-mx-1 min-h-0 flex-1 space-y-4 overflow-y-auto px-1">
           {error && <p className="text-sm text-destructive">{error}</p>}
+          {taken > 0 && (
+            <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
+              {t('Products in another open count: {{n}}. They are left out here: finish or cancel that count first.', { n: taken })}
+            </p>
+          )}
           <fieldset className="space-y-2">
             <legend className="mb-2 text-sm font-medium">{t('What do you want to count?')}</legend>
             {option('stock', t('Everything in stock'))}
@@ -135,7 +142,8 @@ function ProductPicker({ products, chosen, onChange }: {
     [products, search]
   );
   const { rows, page: current, pages } = pageOf(listed, page, ROWS);
-  const allListed = listed.length > 0 && listed.every((p) => chosen.has(p.id));
+  const free = listed.filter((p) => !p.open_count_id);
+  const allListed = free.length > 0 && free.every((p) => chosen.has(p.id));
 
   const set = (ids: number[], on: boolean) => {
     const next = new Set(chosen);
@@ -154,7 +162,7 @@ function ProductPicker({ products, chosen, onChange }: {
           <TableRow>
             <TableHead className="w-10">
               <input type="checkbox" className="accent-primary" title={t('Select all')} aria-label={t('Select all')}
-                checked={allListed} disabled={listed.length === 0} onChange={(e) => set(listed.map((p) => p.id), e.target.checked)} />
+                checked={allListed} disabled={free.length === 0} onChange={(e) => set(free.map((p) => p.id), e.target.checked)} />
             </TableHead>
             <TableHead>{t('Product')}</TableHead>
             <TableHead>{t('Category')}</TableHead>
@@ -164,15 +172,15 @@ function ProductPicker({ products, chosen, onChange }: {
         </TableHeader>
         <TableBody>
           {rows.map((p) => (
-            <TableRow key={p.id} className="cursor-pointer" onClick={() => set([p.id], !chosen.has(p.id))}>
+            <TableRow key={p.id} className={p.open_count_id ? 'opacity-60' : 'cursor-pointer'} onClick={p.open_count_id ? undefined : () => set([p.id], !chosen.has(p.id))}>
               <TableCell className="w-10">
-                <input type="checkbox" className="accent-primary" aria-label={p.name} checked={chosen.has(p.id)} onChange={(e) => set([p.id], e.target.checked)} onClick={(e) => e.stopPropagation()} />
+                <input type="checkbox" className="accent-primary" aria-label={p.name} disabled={!!p.open_count_id} checked={chosen.has(p.id)} onChange={(e) => set([p.id], e.target.checked)} onClick={(e) => e.stopPropagation()} />
               </TableCell>
               <TableCell className="font-medium">{p.name}</TableCell>
               <TableCell className="text-xs text-muted-foreground">{p.category_name}</TableCell>
               <TableCell className="whitespace-nowrap text-end text-xs text-muted-foreground">{quantityText(p.on_hand, p)}</TableCell>
               <TableCell className="whitespace-nowrap text-end text-xs text-muted-foreground">
-                {p.last_counted_at ? formatDate(p.last_counted_at.slice(0, 10)) : t('Never')}
+                {p.open_count_id ? t('Being counted') : p.last_counted_at ? formatDate(p.last_counted_at.slice(0, 10)) : t('Never')}
               </TableCell>
             </TableRow>
           ))}

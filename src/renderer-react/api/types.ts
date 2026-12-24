@@ -950,7 +950,7 @@ export interface CycleCountItem {
   counted_at: string | null;
   /** When it was typed in. Null for a product that finishing the count set to 0. */
   entered_at: string | null;
-  /** Units that came in (or, negative, went out) between entries that were added up. */
+  /** Units that came in (or, negative, went out) between the entries: those that were added up, or the last and the one it replaced. */
   moved_between: number | null;
   /** The variance somebody looked at again and found right. */
   confirmed_variance: number | null;
@@ -979,6 +979,8 @@ export interface CycleCountItem {
   corrected_since?: number;
   /** In an open count: a finished one that has counted the product later than this. This entry no longer counts. */
   later_count?: string | null;
+  /** 1 in a finished count that has set the stock, when this difference was not booked. */
+  left_out?: number;
 }
 
 /** How an entry of a stock count is meant. */

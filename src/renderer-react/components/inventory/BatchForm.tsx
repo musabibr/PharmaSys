@@ -26,12 +26,14 @@ interface BatchFormProps {
   product: Product;
   /** The batch to edit; a new one is added without it. */
   batch?: Batch | null;
+  /** How much of a new batch there is, in small units, when that is known. */
+  foundQuantity?: number;
   onClose: () => void;
   onSaved: () => void;
 }
 
 /** Adds a batch to a product, or edits one. */
-export function BatchForm({ product, batch, onClose, onSaved }: BatchFormProps) {
+export function BatchForm({ product, batch, foundQuantity, onClose, onSaved }: BatchFormProps) {
   const { t } = useTranslation();
   const markup = useNumberSetting('default_markup_percent');
   // Whoever adds goods types their cost; the cost of goods in stock is for those who may see it.
@@ -41,7 +43,7 @@ export function BatchForm({ product, batch, onClose, onSaved }: BatchFormProps) 
   const [batchNumber, setBatchNumber] = useState(() => batch ? batch.batch_number ?? '' : nextBatchNumber());
   const [expiryDate, setExpiryDate] = useState(batch?.expiry_date ?? '');
   // In small units. A batch in stock keeps its loose ones, e.g. 105 strips of 10 a box.
-  const [quantity, setQuantity] = useState(batch ? batch.quantity_base : packSize);
+  const [quantity, setQuantity] = useState(batch ? batch.quantity_base : foundQuantity ?? packSize);
   const [quantityReason, setQuantityReason] = useState('');
   const [before] = useState<TypedPrices>(() => (batch ? typedPricesOf(batch, packSize) : {}));
   const [typed, setTyped] = useState(before);

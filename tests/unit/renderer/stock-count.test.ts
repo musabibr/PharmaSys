@@ -1,7 +1,10 @@
 import {
-  addMore, asTyped, draftQuantity, matches, mergeRows, plain, productsInScope, rowsToShow, scannedInto, systemQuantity, totalsOf, typedQuantity,
-  type Draft, type ScopeChoice,
+  finishPlan, matches, mergeRows, productsInScope, rowsToShow, systemQuantity, totalsOf, type ScopeChoice,
 } from '@/components/inventory/stock-count/count';
+import { doubtOf, questionOf } from '@/components/inventory/stock-count/doubts';
+import {
+  addMore, asTyped, draftQuantity, plain, quantityText, scannedInto, typedQuantity, type Draft,
+} from '@/components/inventory/stock-count/quantities';
 import type { CountableProduct, CycleCountItem } from '@/api/types';
 
 const product = (id: number, over: Partial<CountableProduct> = {}): CountableProduct => ({
@@ -15,7 +18,7 @@ const row = (id: number, over: Partial<CycleCountItem> = {}): CycleCountItem => 
   parent_unit: 'Box', child_unit: 'Strip', conversion_factor: 10, ...over,
 });
 const counted = (id: number, system: number, quantity: number, over: Partial<CycleCountItem> = {}) =>
-  row(id, { counted_quantity: quantity, system_quantity: system, variance: quantity - system, status: 'counted', unit_cost: 10, ...over });
+  row(id, { counted_quantity: quantity, system_quantity: system, variance: quantity - system, status: 'counted', unit_cost: 10, has_batch: 1, ...over });
 
 describe('what a new count covers', () => {
   const products = [
@@ -61,7 +64,7 @@ describe('the rows on screen', () => {
     expect(matches('panadol 250', 'Panadol Extra 500mg', null)).toBe(false);
   });
   it('add up', () => {
-    expect(totalsOf(items)).toEqual({ products: 5, counted: 3, shortages: 1, overages: 1, shortageValue: 50, overageValue: 60 });
+    expect(totalsOf(items)).toEqual({ products: 5, counted: 3, toCheck: 0, leftOut: 0, shortages: 1, overages: 1, shortageValue: 50, overageValue: 60 });
     // Counts of earlier versions don't know what a unit cost.
     expect(totalsOf([counted(1, 5, 1, { unit_cost: null })])).toMatchObject({ shortages: 1, shortageValue: 0 });
   });
@@ -140,4 +143,100 @@ it('tells a barcode that went into a quantity field from the quantity before it'
   expect(scannedInto('36281000000014', known)).toEqual({ typed: '3', barcode: '6281000000014' });
   expect(scannedInto('12ABC-12', known)).toEqual({ typed: '12', barcode: 'ABC-12' });
   expect(scannedInto('9999999999999', known)).toEqual({ typed: '', barcode: '9999999999999' });
+});
+
+describe('an entry is questioned', () => {
+  const entry = (system: number, quantity: number, over: Partial<CycleCountItem> = {}) => counted(1, system, quantity, over);
+  /** The kind of question, with the quantities to choose from. */
+  const asked = (item: CycleCountItem) => {
+    const doubt = doubtOf(item);
+    return doubt && [doubt.kind, ...questionOf(doubt, item, false, (text) => text).answers.map((a) => a.quantity)];
+  };
+
+  it('not when it agrees with the system, or somebody has confirmed it', () => {
+    expect(asked(entry(200, 200, { moved_between: -30, received_since: 50, damaged_since: 3 }))).toBeNull();
+    expect(asked(entry(200, 0))).toEqual(['far', 0]);
+    expect(asked(entry(200, 0, { confirmed_variance: -200 }))).toBeNull();
+    expect(asked(entry(190, 0, { confirmed_variance: -200 }))).toEqual(['far', 0]); // an invoice has been corrected since
+    expect(asked(row(1))).toBeNull();
+  });
+
+  it('not for the usual small differences', () => {
+    for (const [system, quantity] of [[200, 197], [200, 160], [20, 15], [12, 8], [50, 90], [30, 0], [100, 60], [7, 9]]) {
+      expect([system, quantity, asked(entry(system, quantity))]).toEqual([system, quantity, null]);
+    }
+  });
+
+  it('when packs and small units may have been mixed up', () => {
+    expect(asked(entry(20, 200))).toEqual(['unit', 200, 20]); // 20 boxes, or 20 strips?
+    expect(asked(entry(5, 50))).toEqual(['unit', 50, 5]);
+    expect(asked(entry(25, 2))).toEqual(['unit', 20, 2]); // 2 boxes, or 2 strips?
+    expect(asked(entry(120, 10))).toEqual(['far', 10]); // 1 box; that 10 strips were typed is too far-fetched to ask
+    expect(asked(entry(120, 12))).toEqual(['far', 12]);
+    expect(asked(entry(20, 200, { conversion_factor: 1 }))).toEqual(['far', 200]);
+  });
+
+  it('when it is far off', () => {
+    expect(asked(entry(120, 250))).toEqual(['far', 250]);
+    expect(asked(entry(120, 21))).toEqual(['far', 21]);
+    expect(asked(entry(0, 60))).toEqual(['far', 60]);
+  });
+
+  it('when units went out or came in between two entries, if that explains the difference', () => {
+    expect(asked(entry(47, 50, { moved_between: -3 }))).toEqual(['between', 47, 50]);
+    expect(asked(entry(47, 46, { moved_between: -3 }))).toBeNull(); // one is missing, whatever was sold
+    expect(asked(entry(60, 50, { moved_between: 10 }))).toEqual(['between', 50, 60]);
+  });
+
+  it('when units moved after it was counted, if that explains the difference', () => {
+    expect(asked(entry(50, 70, { received_since: 20 }))).toEqual(['received', 50, 70]); // on the shelf already, entered later
+    expect(asked(entry(50, 48, { received_since: 20 }))).toBeNull();
+    expect(asked(entry(50, 47, { damaged_since: 3 }))).toEqual(['damaged', 47, 50]); // already sorted out, reported later
+    expect(asked(entry(47, 50, { corrected_since: 3 }))).toEqual(['corrected', 47, 50]);
+    expect(asked(entry(55, 50, { corrected_since: -5 }))).toEqual(['corrected', 50, 55]);
+    expect(asked(entry(0, 12, { received_since: 20 }))).toEqual(['changed', 12]); // there can't have been -8
+  });
+
+  it('when there is no batch to put it in, or its pack size has changed', () => {
+    expect(asked(entry(0, 12, { has_batch: 0 }))).toEqual(['no-batch']);
+    expect(asked(row(1, { counted_at: '2026-12-24 10:00:00' }))).toEqual(['pack-size']);
+  });
+
+  it('not when a later count has replaced it', () => {
+    expect(asked(entry(200, 0, { later_count: 'December' }))).toBeNull();
+  });
+
+  it('without saying what the system expects when that is hidden', () => {
+    const text = (blind: boolean) => questionOf(doubtOf(entry(200, 0))!, entry(200, 0), blind, (key, values) => key.replace('{{quantity}}', String(values?.quantity))).text;
+    expect(text(false)).toContain(quantityText(200, entry(200, 0)));
+    expect(text(true)).not.toContain('20');
+  });
+});
+
+describe('finishing', () => {
+  const items = [
+    counted(1, 20, 20), counted(2, 20, 17), counted(3, 200, 0), counted(4, 200, 0, { later_count: 'December' }),
+    row(5, { stock_now: 20 }), row(6, { stock_now: 12 }), row(7, { stock_now: 0, expected_quantity: 0 }),
+    row(8, { stock_now: 20, counted_at: '2026-12-24 10:00:00' }),
+  ];
+  const ids = (list: CycleCountItem[]) => list.map((i) => i.id);
+
+  it('leaves out what is doubtful, and only calls absent what nobody has touched', () => {
+    const { settled, doubtful, uncounted, absent } = finishPlan(items);
+    expect([ids(settled), ids(doubtful), ids(uncounted), ids(absent)]).toEqual([[1, 2], [3], [5, 6, 7, 8], [5]]);
+  });
+  it('does not add up what was left out of it', () => {
+    const closed = [counted(1, 20, 17), counted(2, 200, 10, { left_out: 1 }), counted(3, 0, 60, { left_out: 1 })];
+    expect(totalsOf(closed)).toMatchObject({ leftOut: 2, shortages: 1, shortageValue: 30, overages: 0, overageValue: 0 });
+    expect(ids(rowsToShow(closed, 'left-out', ''))).toEqual([2, 3]);
+  });
+  it('says how many are left to check', () => {
+    expect(totalsOf(items)).toMatchObject({ products: 8, counted: 4, toCheck: 2 });
+    expect(ids(rowsToShow(items, 'check', ''))).toEqual([3, 8]);
+  });
+});
+
+it('a new count leaves out what is being counted already', () => {
+  const products = [product(1), product(2, { open_count_id: 7 })];
+  expect(productsInScope(products, { scope: 'stock', category: '', days: 30, chosen: new Set() }, '2026-12-24')).toEqual([1]);
 });

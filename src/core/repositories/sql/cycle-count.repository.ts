@@ -55,11 +55,13 @@ const LATER_COUNT = `(SELECT c.name FROM cycle_count_items v JOIN cycle_counts c
   LIMIT 1)`;
 
 const IS_COUNTED = `c.status = 'in_progress' AND i.status = 'counted'`;
+/** The count has set the stock, but not by this row. */
+const IS_LEFT_OUT = `(c.adjusted = 1 AND i.status = 'counted' AND i.variance <> 0)`;
 
 /** Rows of counts. While a count is open they are compared with the records as they are now; closing it settles them. */
 const itemSql = (where: string): string => `
   WITH compared AS MATERIALIZED (
-    SELECT i.*, c.status AS count_status, CASE WHEN ${IS_COUNTED} THEN ${BOOKS_THEN} ELSE i.system_quantity END AS books
+    SELECT i.*, c.status AS count_status, ${IS_LEFT_OUT} AS left_out, CASE WHEN ${IS_COUNTED} THEN ${BOOKS_THEN} ELSE i.system_quantity END AS books
     FROM cycle_count_items i
     JOIN cycle_counts c ON c.id = i.cycle_count_id
     WHERE ${where}
@@ -70,7 +72,7 @@ const itemSql = (where: string): string => `
   )
   SELECT i.id, i.cycle_count_id, i.product_id, i.batch_id, i.expected_quantity, i.counted_quantity,
          i.books AS system_quantity, i.difference AS variance, i.status, i.counted_by, i.counted_at, i.entered_at,
-         i.unit_cost, i.moved_between, i.confirmed_variance, i.count_status,
+         i.unit_cost, i.moved_between, i.confirmed_variance, i.count_status, COALESCE(i.left_out, 0) AS left_out,
          u.username AS counted_by_username, b.batch_number,
          p.name AS product_name, p.generic_name, p.barcode, p.parent_unit, p.child_unit, p.conversion_factor,
          ${onHandSql('i.product_id')} AS stock_now,
@@ -106,7 +108,7 @@ export class CycleCountRepository {
     return await this.base.getAll<CycleCountSummary>(
       `WITH measured AS MATERIALIZED (
          SELECT i.cycle_count_id, i.status, i.unit_cost,
-                CASE WHEN ${IS_COUNTED} THEN i.counted_quantity - ${BOOKS_THEN} ELSE i.variance END AS variance
+                CASE WHEN ${IS_COUNTED} THEN i.counted_quantity - ${BOOKS_THEN} WHEN ${IS_LEFT_OUT} THEN 0 ELSE i.variance END AS variance
          FROM cycle_count_items i
          JOIN cycle_counts c ON c.id = i.cycle_count_id
        )
