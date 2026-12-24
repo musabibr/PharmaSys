@@ -105,6 +105,15 @@ describe('stock found on the shelf', () => {
 });
 
 describe('a closed count', () => {
+  it('is booked once, also when two people end it at the same time', async () => {
+    const { product } = await till.stock({ price: 100, batches: [10] });
+    const c = await startCount(product.id);
+    await c.count(product.id, 8);
+    const results = await Promise.allSettled([c.complete(), c.complete()]);
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(await stockOf(product.id)).toBe(8);
+  });
+
   it('can no longer be changed', async () => {
     const { product } = await till.stock({ price: 100, batches: [10] });
     const c = await startCount(product.id);

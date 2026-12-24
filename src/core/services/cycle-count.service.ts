@@ -103,12 +103,12 @@ export class CycleCountService {
   }
 
   async complete(id: number, applyAdjustments: boolean, userId: number): Promise<CycleCount> {
-    const cc = await this.getById(id);
-    if (cc.status !== 'in_progress') throw new BusinessRuleError('Only in_progress cycle counts can be completed');
-
     await this.repo.inTransaction(async () => {
+      // Read inside the transaction: of two people ending it at once, only the first may book it.
+      const cc = await this.getById(id);
+      if (cc.status !== 'in_progress') throw new BusinessRuleError('Only in_progress cycle counts can be completed');
       await this.repo.updateStatus(id, 'completed', 'completed_at');
-      
+
       if (applyAdjustments && cc.items) {
         // Guard: ensure all items have been counted before applying adjustments
         const uncounted = cc.items.filter(i => i.status === 'pending');
