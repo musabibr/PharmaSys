@@ -1,5 +1,6 @@
 import { type ClassValue, clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { Money } from '../../core/common/money';
 
 /** Merge Tailwind class names (Shadcn/ui convention) */
 export function cn(...inputs: ClassValue[]) {
@@ -20,8 +21,7 @@ export function formatCurrency(amount: number | null | undefined, symbol = 'SDG'
  */
 export function parseCost(value: string | number | null | undefined): number {
   const n = parseFloat(String(value ?? ''));
-  if (!Number.isFinite(n)) return 0;
-  return Math.round(n * 1000) / 1000;
+  return Number.isFinite(n) ? Money.roundCost(n) : 0;
 }
 
 /**
@@ -29,8 +29,7 @@ export function parseCost(value: string | number | null | undefined): number {
  * Trailing zeros are trimmed (12.5 → "12.5 SDG", 12 → "12 SDG").
  */
 export function formatCost(amount: number | null | undefined, symbol = 'SDG'): string {
-  const n = Math.round((Number(amount) || 0) * 1000) / 1000;
-  const value = n.toLocaleString(undefined, { maximumFractionDigits: 3 });
+  const value = Money.roundCost(amount ?? 0).toLocaleString(undefined, { maximumFractionDigits: 3 });
   return `${value} ${symbol}`;
 }
 

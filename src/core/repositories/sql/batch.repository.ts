@@ -446,13 +446,13 @@ export class BatchRepository implements IBatchRepository {
    * Recalculate all child prices for a product's batches when conversion_factor changes.
    * Clears overrides (they were set for the old CF and are now meaningless).
    * Prices come from the box price the till uses and are rounded down to whole
-   * SDG; costs are rounded down to 3 decimals (Money.divideToChild / costPerChild).
+   * SDG; costs are rounded down to 3 decimals (the same as Money.divideToChild / costPerChild).
    * Every batch is covered: a return can put a sold-out one back on sale.
    */
   async recalculateChildPricesForProduct(productId: number, newCf: number): Promise<number> {
     return await this.base.runAndGetChanges(
       `UPDATE batches SET
-         cost_per_child = CAST(cost_per_parent * 1.0 / ? * 1000 AS INTEGER) / 1000.0,
+         cost_per_child = CAST(ROUND(cost_per_parent * 1000) / ? AS INTEGER) / 1000.0,
          selling_price_child = CAST(COALESCE(NULLIF(selling_price_parent_override, 0), selling_price_parent) / ? AS INTEGER),
          cost_per_child_override = 0,
          selling_price_child_override = 0,

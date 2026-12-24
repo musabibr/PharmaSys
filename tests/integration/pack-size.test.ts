@@ -4,6 +4,7 @@
  */
 import { createTestContext, type TestContext } from '../helpers/test-db';
 import { ADMIN, cartLine, createTill } from '../helpers/till';
+import { Money } from '@core/common/money';
 import type { Batch } from '@core/types/models';
 
 let ctx: TestContext;
@@ -50,6 +51,13 @@ describe('changing the pack size', () => {
     // Whole SDG, rounded down: 6,666.67 can't be paid.
     expect(tillPrice(batch)).toEqual({ box: 20_000, strip: 6666 });
     expect(batch).toMatchObject({ quantity_base: 6, cost_per_child: 3333.333 });
+  });
+
+  it.each([[0.072, 3], [1.005, 1], [20, 3], [12.75, 12], [1234.567, 30]])('shares out a cost of %d among %d like the rest of the app', async (cost, cf) => {
+    const { product, batchIds } = await till.stock({ price: 5000, cost, cf: 7, batches: [7] });
+    await resize(product.id, cf, 'keep_packs');
+    const { cost_per_parent, cost_per_child } = await ctx.services.batch.getById(batchIds[0]);
+    expect([cost_per_parent, cost_per_child]).toEqual([cost, Money.costPerChild(cost, cf)]);
   });
 
   it('covers sold-out batches, which a return can put back on sale', async () => {

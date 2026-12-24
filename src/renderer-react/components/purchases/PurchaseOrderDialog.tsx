@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
+import { Money } from '../../../core/common/money';
 
 interface Line {
   key: string;
@@ -77,7 +78,7 @@ export function PurchaseOrderDialog({ open, onOpenChange, order, initialSupplier
   const costOf = (l: Line) => {
     if (l.cost.trim() === '') return null;
     const n = Number(l.cost.trim());
-    return Number.isFinite(n) ? Math.round(n * 1000) / 1000 : NaN;
+    return Number.isFinite(n) ? Money.roundCost(n) : NaN;
   };
   const invalidCost = lines.some(l => { const c = costOf(l); return c !== null && !(c >= 0); });
   const invalidQty = lines.some(l => !Number.isInteger(l.quantity) || l.quantity < 1);

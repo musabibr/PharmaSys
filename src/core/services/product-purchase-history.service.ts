@@ -4,6 +4,7 @@ import type {
 import type { ProductRepository } from '../repositories/sql/product.repository';
 import { Validate } from '../common/validation';
 import { isCanonicalISODate, daysBetweenISO } from '../common/dates';
+import { Money } from '../common/money';
 import { todayLocalISO } from '../common/expiry';
 import { NotFoundError, ValidationError } from '../types/errors';
 
@@ -114,7 +115,7 @@ export class ProductPurchaseHistoryService {
         last_date: last?.purchase_date ?? null,
         last_cost: last ? Number(last.cost_per_parent) : null,
         last_effective_cost: last ? Number(last.effective_cost_per_parent) : null,
-        avg_effective_cost: received > 0 ? Math.round((stockCost / received) * 1000) / 1000 : null,
+        avg_effective_cost: received > 0 ? Money.roundCost(stockCost / received) : null,
         lowest_effective_cost: lowest ? Number(lowest.effective_cost_per_parent) : null,
         lowest_cost_date: lowest?.purchase_date ?? null,
         change_since_first_pct: first && last && first !== last
@@ -149,7 +150,7 @@ export class ProductPurchaseHistoryService {
         last_effective_cost: Number(latest.effective_cost_per_parent),
         last_date: latest.purchase_date,
         age_days: isCanonicalISODate(latest.purchase_date) ? Math.max(0, daysBetweenISO(latest.purchase_date, today)) : 0,
-        avg_effective_cost: received > 0 ? Math.round((cost / received) * 1000) / 1000 : Number(latest.effective_cost_per_parent),
+        avg_effective_cost: received > 0 ? Money.roundCost(cost / received) : Number(latest.effective_cost_per_parent),
         lowest_effective_cost: Math.min(...group.map(l => Number(l.effective_cost_per_parent))),
         gap_to_cheapest_pct: 0,
         is_cheapest: false,

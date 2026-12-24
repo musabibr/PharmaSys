@@ -6,7 +6,6 @@
  */
 
 import { createTestContext, type TestContext } from '../helpers/test-db';
-import { Money } from '@core/common/money';
 import type { UserPublic, TransactionType } from '@core/types/models';
 
 let ctx: TestContext;
@@ -129,7 +128,7 @@ describe('Transaction flow (sale → return → void)', () => {
   let batchBeforeSale: any;
 
   it('opens a shift', async () => {
-    const openingAmount = Money.toMinor(500);
+    const openingAmount = 500;
     const shift = await ctx.services.shift.open(adminUser.id, openingAmount);
     expect(shift.status).toBe('open');
     expect(shift.opening_amount).toBe(openingAmount);
@@ -148,8 +147,8 @@ describe('Transaction flow (sale → return → void)', () => {
     }
     expect(productForSale).toBeDefined();
 
-    const sellingPrice = batchBeforeSale.selling_price_parent || Money.toMinor(100);
-    const totalAmount = Money.multiply(sellingPrice, 1);
+    const sellingPrice = batchBeforeSale.selling_price_parent || 100;
+    const totalAmount = sellingPrice;
 
     const sale = await ctx.services.transaction.createSale({
       transaction_type: 'sale' as TransactionType,
@@ -225,7 +224,7 @@ describe('Transaction flow (sale → return → void)', () => {
   it('closes the shift with variance calculation', async () => {
     const info = await ctx.services.shift.getExpectedCash(shiftId);
     expect(info).toBeDefined();
-    expect(info.opening_amount).toBe(Money.toMinor(500));
+    expect(info.opening_amount).toBe(500);
 
     const closedShift = await ctx.services.shift.close(
       shiftId,
@@ -245,7 +244,7 @@ describe('Expense flow', () => {
   let shiftId: number;
 
   it('opens a shift for expense testing', async () => {
-    const shift = await ctx.services.shift.open(adminUser.id, Money.toMinor(1000));
+    const shift = await ctx.services.shift.open(adminUser.id, 1000);
     shiftId = shift.id;
   });
 
@@ -258,25 +257,25 @@ describe('Expense flow', () => {
     const cats = await ctx.services.expense.getCategories();
     const expense = await ctx.services.expense.create({
       category_id: cats[0].id,
-      amount: Money.toMinor(50),
+      amount: 50,
       expense_date: new Date().toISOString().split('T')[0],
       description: 'Integration test expense',
     }, adminUser.id);
-    expect(expense.amount).toBe(Money.toMinor(50));
+    expect(expense.amount).toBe(50);
   });
 
   it('creates a cash drop', async () => {
     const drop = await ctx.services.expense.createCashDrop({
-      amount: Money.toMinor(200),
+      amount: 200,
       reason: 'Test cash drop',
     }, adminUser.id);
-    expect(drop.amount).toBe(Money.toMinor(200));
+    expect(drop.amount).toBe(200);
   });
 
   it('expected cash reflects expenses and drops', async () => {
     const info = await ctx.services.shift.getExpectedCash(shiftId);
-    expect(info.total_cash_expenses).toBe(Money.toMinor(50));
-    expect(info.total_cash_drops).toBe(Money.toMinor(200));
+    expect(info.total_cash_expenses).toBe(50);
+    expect(info.total_cash_drops).toBe(200);
   });
 
   it('closes shift', async () => {

@@ -7,6 +7,7 @@ import type { ProductRepository } from '../repositories/sql/product.repository';
 import type { EventBus } from '../events/event-bus';
 import type { PaginatedResult } from '../types/models';
 import { Validate } from '../common/validation';
+import { Money } from '../common/money';
 import { todayLocalISO } from '../common/expiry';
 import { BusinessRuleError, NotFoundError, ValidationError } from '../types/errors';
 
@@ -195,7 +196,7 @@ export class PurchaseOrderService {
       items.push({
         product_id: productId,
         quantity: Validate.positiveInteger(item.quantity, `Line ${i + 1} quantity`),
-        expected_cost_parent: cost === undefined || cost === null || String(cost) === '' ? null : Math.round(Number(cost) * 1000) / 1000,
+        expected_cost_parent: cost === undefined || cost === null || String(cost) === '' ? null : Money.roundCost(cost),
         notes: Validate.optionalString(item.notes, 'Line note', 200),
       });
     }

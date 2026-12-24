@@ -8,6 +8,7 @@
  * Pure: shared by the renderer and the tests; no Node or DOM APIs.
  */
 import { priceFromMarkup } from './batch-prices';
+import { Money } from './money';
 import { roundPrice, type RoundingRule } from './price-rounding';
 
 /** Spellings seen on invoices and in product records, by the unit they mean. */
@@ -184,7 +185,6 @@ export function guessCountsIn(
   return { countsIn: 'parent', reason: 'default' };
 }
 
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
 
 /** Quantity in packs and cost per pack for a reading of `num / den` packs per invoice unit; the line value is kept. */
@@ -192,7 +192,7 @@ export function receiveLine(quantity: number, cost: number, reading: { num: numb
   const q = Number(quantity) || 0;
   const c = Number(cost) || 0;
   if (reading.num === reading.den) return { quantity: q, costPerParent: c };
-  return { quantity: round6((q * reading.num) / reading.den), costPerParent: round3((c * reading.den) / reading.num) };
+  return { quantity: round6((q * reading.num) / reading.den), costPerParent: Money.roundCost((c * reading.den) / reading.num) };
 }
 
 /** Quantity in packs and cost per pack, once an invoice that counts single units is converted. */
