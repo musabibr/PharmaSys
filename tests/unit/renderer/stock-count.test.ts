@@ -8,7 +8,7 @@ import {
 import type { CountableProduct, CycleCountItem } from '@/api/types';
 
 const product = (id: number, over: Partial<CountableProduct> = {}): CountableProduct => ({
-  id, name: `Product ${id}`, generic_name: null, barcode: null, category_name: 'Tablets', parent_unit: 'Box', child_unit: 'Strip',
+  id, name: `Product ${id}`, generic_name: null, barcode: null, other_names: null, category_name: 'Tablets', parent_unit: 'Box', child_unit: 'Strip',
   conversion_factor: 10, on_hand: 5, last_counted_at: null, open_count_id: null, ...over,
 });
 

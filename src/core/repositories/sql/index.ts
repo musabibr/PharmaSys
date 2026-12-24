@@ -8,6 +8,7 @@ import { AuthRepository }        from './auth.repository';
 import { UserRepository }        from './user.repository';
 import { CategoryRepository }    from './category.repository';
 import { ProductRepository }     from './product.repository';
+import { ProductMergeRepository } from './product-merge.repository';
 import { BatchRepository }       from './batch.repository';
 import { TransactionRepository } from './transaction.repository';
 import { ShiftRepository }       from './shift.repository';
@@ -34,6 +35,7 @@ export interface Repositories {
   user:        UserRepository;
   category:    CategoryRepository;
   product:     ProductRepository;
+  productMerge: ProductMergeRepository;
   batch:       BatchRepository;
   transaction: TransactionRepository;
   shift:       ShiftRepository;
@@ -72,6 +74,7 @@ export function createRepositories(
     user:        new UserRepository(base),
     category:    new CategoryRepository(base),
     product:     new ProductRepository(base),
+    productMerge: new ProductMergeRepository(base),
     batch:       new BatchRepository(base),
     transaction: new TransactionRepository(base),
     shift:       new ShiftRepository(base),

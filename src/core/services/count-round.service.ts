@@ -14,7 +14,7 @@ import { Validate } from '../common/validation';
 type Actor = Pick<UserPublic, 'id' | 'role'>;
 
 /** What is left to do for a product of a full count. One that was sold out before anybody looked for it needs no counting. */
-function stateOf(p: RoundProduct): 'counted' | 'gone' | 'missing' | 'to_count' {
+export function stateOf(p: RoundProduct): 'counted' | 'gone' | 'missing' | 'to_count' {
   if (p.item_id !== null) return 'counted';
   if (p.stock_now <= 0 || p.not_found === 0) return 'gone';
   return p.not_found !== null ? 'missing' : 'to_count';

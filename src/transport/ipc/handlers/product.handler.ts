@@ -1,6 +1,6 @@
 import type { IpcRouter }        from '../ipc-router';
 import type { ServiceContainer } from '../../../core/services/index';
-import type { CreateProductInput, UpdateProductInput, BulkCreateProductInput, ProductFilters } from '../../../core/types/models';
+import type { CreateProductInput, UpdateProductInput, BulkCreateProductInput, MergeOptions, ProductFilters } from '../../../core/types/models';
 import { assertImportAllowed } from '../../../core/common/product-permissions';
 
 export function registerProductHandlers(router: IpcRouter, services: ServiceContainer): void {
@@ -46,6 +46,29 @@ export function registerProductHandlers(router: IpcRouter, services: ServiceCont
   router.handle('products:getDeleteInfo', async (_user, id: number) => {
     return await services.product.getDeleteInfo(id);
   }, { permission: 'inventory.products.delete' });
+
+  // Products that were entered twice
+  router.handle('products:getLookAlikes', async (_user, ids?: [number, number]) => {
+    return await services.productMerge.getLookAlikes(ids);
+  }, { permission: 'inventory.products.manage' });
+
+  router.handle('products:markDifferent', async (user, payload: { firstId: number; secondId: number; different: boolean }) => {
+    await services.productMerge.markDifferent(payload.firstId, payload.secondId, payload.different, user!.id);
+    return { success: true };
+  }, { permission: 'inventory.products.manage' });
+
+  router.handle('products:getMerges', async () => {
+    return await services.productMerge.getMerges();
+  }, { permission: 'inventory.products.manage' });
+
+  router.handle('products:merge', async (user, payload: { keepId: number; goneId: number; options?: MergeOptions }) => {
+    return await services.productMerge.merge(payload.keepId, payload.goneId, payload.options ?? {}, user!.id);
+  }, { permission: 'inventory.products.manage' });
+
+  router.handle('products:unmerge', async (user, mergeId: number) => {
+    await services.productMerge.undo(mergeId, user!.id);
+    return { success: true };
+  }, { permission: 'inventory.products.manage' });
 
   router.handle('products:bulkDelete', async (user, ids: number[]) => {
     return await services.product.bulkDelete(ids, user!.id);

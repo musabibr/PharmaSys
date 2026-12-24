@@ -24,6 +24,7 @@ import { STOCK_COUNT_PERMISSIONS } from '@/lib/permissions';
 import { cn, formatCurrency, formatDate, pageOf } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { BatchForm } from '../BatchForm';
+import { hasBarcode, otherNames } from '../../../../core/common/product-names';
 import { CountRow, type Outcome } from './CountRow';
 import { FinishCountDialog } from './FinishCountDialog';
 import { FinishPart } from './FinishPart';
@@ -117,11 +118,11 @@ export function CountSheet({ id, onBack, onOpenCount }: Props) {
   /** Product by barcode, those of the count first. */
   const byBarcode = useMemo(() => {
     const map = new Map<string, number>();
-    for (const { barcode, product_id } of items) if (barcode) map.set(barcode.trim(), product_id);
-    for (const { barcode, id: productId } of products) if (barcode && !map.has(barcode.trim())) map.set(barcode.trim(), productId);
+    const known = [...items.map((item) => ({ ...item, id: item.product_id })), ...products];
+    for (const product of known) for (const code of [product.barcode?.trim(), ...otherNames(product)]) if (code && !map.has(code)) map.set(code, product.id);
     return map;
   }, [items, products]);
-  const notInCount = (text: string) => products.filter((p) => !inCount.has(p.id) && matches(text, p.name, p.generic_name, p.barcode));
+  const notInCount = (text: string) => products.filter((p) => !inCount.has(p.id) && matches(text, p.name, p.generic_name, p.barcode, p.other_names));
   const others = useMemo(
     () => (editable && search.trim().length > 1 ? notInCount(search.trim()) : []),
     [editable, search, products, inCount] // eslint-disable-line react-hooks/exhaustive-deps
@@ -202,7 +203,7 @@ export function CountSheet({ id, onBack, onOpenCount }: Props) {
     if (byBarcode.has(barcode)) return byBarcode.get(barcode);
     const fresh = await api.cycleCounts.getProducts();
     setProducts(fresh);
-    return fresh.find((p) => p.barcode?.trim() === barcode)?.id;
+    return fresh.find((p) => hasBarcode(p, barcode))?.id;
   };
 
   /** Go to a product, which joins the count when it wasn't expected, or count one pack of it. */

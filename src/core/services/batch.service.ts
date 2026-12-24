@@ -75,7 +75,7 @@ export class BatchService {
 
   private async _create(data: CreateBatchInput, userId: number): Promise<Batch> {
     Validate.id(data.product_id, 'Product');
-    const product = await this.productRepo.getById(data.product_id);
+    const product = await this.productRepo.getCurrent(data.product_id);
     if (!product) throw new NotFoundError('Product', data.product_id);
 
     const batch = await this.receive(product, {
@@ -91,7 +91,7 @@ export class BatchService {
       action: 'CREATE_BATCH', table: 'batches',
       recordId: batch.id, userId,
       newValues: {
-        product_id: data.product_id,
+        product_id: product.id,
         quantity: data.quantity_base,
         expiry: data.expiry_date,
       },
@@ -196,7 +196,7 @@ export class BatchService {
     const explain = async (units: number, note: CorrectionNote) => await this.repo.insertAdjustment({
       product_id: batch.product_id, batch_id: id, quantity_base: units, type: 'correction', user_id: userId, ...note,
     });
-    const count = await this.repo.getCountSince(batch.product_id, { batch: id });
+    const count = await this.repo.getCountSince(id, null);
     if (count) {
       await explain(change, { reason: `${reason}, stock stays as counted`, cycle_count_id: count, corrects_batch_id: id });
       return false;
@@ -264,7 +264,7 @@ export class BatchService {
    */
   async undoCount(countId: number, reason: string, userId: number): Promise<void> {
     for (const booked of await this.repo.getAdjustmentsOfCount(countId)) {
-      if (await this.repo.getCountSince(booked.product_id, { adjustment: booked.id })) continue;
+      if (await this.repo.getCountSince(booked.batch_id, { adjustment: booked.id })) continue;
       const batch = await this.getById(booked.batch_id);
       const units = Math.max(booked.quantity_base, -batch.quantity_base);
       await this._setQuantity(batch, batch.quantity_base + units);
@@ -513,7 +513,7 @@ export class BatchService {
         throw new BusinessRuleError('This adjustment has already been reversed');
       }
 
-      if (await this.repo.getCountSince(adj.product_id, { adjustment: id })) {
+      if (await this.repo.getCountSince(adj.batch_id, { adjustment: id })) {
         throw new BusinessRuleError(
           `"${adj.product_name}" was counted after this adjustment, so its stock is right already and undoing the adjustment would change it again. ` +
           'If the stock is wrong, count the product once more.'
@@ -547,7 +547,7 @@ export class BatchService {
         reverses_adjustment_id: adj.id,
         cycle_count_id: adj.cycle_count_id,
       });
-      if (adj.cycle_count_id != null) await this.repo.dropCounted(adj.cycle_count_id, adj.product_id);
+      if (adj.cycle_count_id != null) await this.repo.dropCounted(adj.cycle_count_id, adj.batch_id);
 
       this.bus.emit('entity:mutated', {
         action: 'REVERSE_ADJUSTMENT', table: 'batches',

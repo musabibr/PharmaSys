@@ -115,10 +115,11 @@ export class CycleCountService {
    * there, the new entry is one of its own, and is asked about.
    */
   async addProducts(id: number, productIds: number[], userId: number): Promise<CycleCountItem[]> {
-    const ids = this._productIds(productIds);
+    const given = this._productIds(productIds);
     return await this.repo.inTransaction(async () => {
       const cc = await this._head(id);
       this._requireOpen(cc);
+      const ids = await this.repo.current(given);
       const elsewhere = await this.repo.getOpenElsewhere(ids, id);
       const stranger = elsewhere.find((row) => !cc.round_id || row.round_id !== cc.round_id);
       if (stranger) {
@@ -127,7 +128,7 @@ export class CycleCountService {
       await this.repo.moveItems(elsewhere.map((row) => row.id), id);
       const added = await this.repo.addProducts(id, ids);
       const items = await this.repo.getItems(id, ids);
-      if (items.length === 0) throw new NotFoundError('Product', ids[0]);
+      if (items.length === 0) throw new NotFoundError('Product', given[0]);
       if (added > 0) this._announce('ADD_CYCLE_COUNT_PRODUCTS', id, userId, { product_ids: ids });
       return items;
     });
@@ -320,6 +321,10 @@ export class CycleCountService {
       if (cc.items!.some((i) => i.batch_id !== null)) {
         throw new BusinessRuleError('This stock count was made with an earlier version, so it cannot be opened again. Start a new one instead.');
       }
+      const merged = await this.repo.getMergedSince(id);
+      if (merged) {
+        throw new BusinessRuleError(`"${merged}" was merged with another product after this count, so it cannot be opened again. You can still correct single numbers.`);
+      }
       const [elsewhere] = await this.repo.getOpenElsewhere(cc.items!.map((i) => i.product_id), id);
       if (elsewhere) {
         throw new ConflictError(`Some of its products are in the stock count "${elsewhere.count_name}" now. Finish or cancel that one first.`);
@@ -359,7 +364,7 @@ export class CycleCountService {
       // What was left out when the count was finished has changed nothing so far.
       const change = !sets ? 0 : item.left_out ? quantity - (item.system_quantity ?? 0) : quantity - item.counted_quantity;
       const noPlace = change === 0 ? 0
-        : await this.batches.correctStock(item.product_id, change, { reason: `Stock count corrected (${cc.name})`, cycle_count_id: cc.id }, userId);
+        : await this.batches.correctStock(item.stock_product_id, change, { reason: `Stock count corrected (${cc.name})`, cycle_count_id: cc.id }, userId);
       if (change > 0 && noPlace > 0) {
         throw new BusinessRuleError('The system has never had this product in stock. Add a batch first, so that what was found can go there.');
       }
@@ -377,8 +382,9 @@ export class CycleCountService {
 
   private async _begin(id: number, productIds: number[]): Promise<number> {
     await this.repo.markStarted(id);
-    const elsewhere = new Set((await this.repo.getOpenElsewhere(productIds, id)).map((row) => row.product_id));
-    return await this.repo.addProducts(id, productIds.filter((p) => !elsewhere.has(p)));
+    const ids = await this.repo.current(productIds);
+    const elsewhere = new Set((await this.repo.getOpenElsewhere(ids, id)).map((row) => row.product_id));
+    return await this.repo.addProducts(id, ids.filter((p) => !elsewhere.has(p)));
   }
 
   private async _head(id: number): Promise<CycleCount> {

@@ -100,6 +100,9 @@ export class ProductService {
     Validate.id(id);
     const existing = await this.repo.getById(id);
     if (!existing) throw new NotFoundError('Product', id);
+    if (existing.merged_into) {
+      throw new BusinessRuleError(`"${existing.name}" was merged into "${(await this.getById(existing.merged_into)).name}". Change that one.`);
+    }
     data = withKeptUnits(data, existing);
 
     // Only validate category if it's being changed to a new value
@@ -218,9 +221,10 @@ export class ProductService {
     return { deleted, errors };
   }
 
-  /** A product that goods can be received for. */
+  /** A product that goods can be received for: if it was merged into another one, that. */
   async getForReceiving(id: number): Promise<Product> {
-    const product = await this.getById(id);
+    const product = await this.repo.getCurrent(id);
+    if (!product) throw new NotFoundError('Product', id);
     if (product.is_active === 0) {
       throw new BusinessRuleError(`"${product.name}" has been deleted, so nothing can be received for it`);
     }
@@ -229,7 +233,8 @@ export class ProductService {
 
   /**
    * The product that goods are: the one with their barcode, or else with their
-   * name, completed with what it lacks (see complete); otherwise a new one. Two
+   * name (or that was merged into it), completed with what it lacks (see
+   * complete); otherwise a new one. Two
    * active products can't share a name (there is a unique index), so goods named
    * like an existing product belong to it. Part of the caller's transaction.
    */
@@ -237,7 +242,7 @@ export class ProductService {
     const name = Validate.requiredString(details.name, 'Product name', 200);
     const barcode = Validate.optionalString(details.barcode, 'Barcode', 100) ?? undefined;
     const sameBarcode = barcode ? await this.repo.findByBarcode(barcode) : undefined;
-    const existing = sameBarcode ?? await this.repo.findByName(name);
+    const existing = sameBarcode ?? await this.repo.findByName(name) ?? await this.repo.findByOtherName(name);
     if (existing) {
       await this.complete(existing, details, userId, replace);
       return { product: existing, matchedBy: sameBarcode ? 'barcode' : 'name' };
@@ -291,7 +296,7 @@ export class ProductService {
       newValues.category_name = category;
     }
     const barcode = text(details.barcode);
-    if (barcode && !text(product.barcode) && !(await this.repo.findByBarcode(barcode))) set('barcode', barcode);
+    if (barcode && !text(product.barcode) && ((await this.repo.findByBarcode(barcode))?.id ?? product.id) === product.id) set('barcode', barcode);
 
     if (Object.keys(change).length === 0) return;
     await this.repo.update(product.id, change);

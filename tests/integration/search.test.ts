@@ -93,11 +93,11 @@ describe('searching for text with a percent sign or an underscore', () => {
 });
 
 it('a scanned barcode is found by its index, not by reading every product', async () => {
-  let query: [string, unknown[]] | undefined;
+  const queries: Array<[string, unknown[]]> = [];
   const { base } = ctx.repos;
-  const getOne = jest.spyOn(base, 'getOne').mockImplementation(async (sql, params = []) => { query = [sql, params]; return undefined; });
+  const getOne = jest.spyOn(base, 'getOne').mockImplementation(async (sql, params = []) => { queries.push([sql, params]); return undefined; });
   await ctx.services.product.findByBarcode('622');
   getOne.mockRestore();
-  const plan = await base.getAll<{ detail: string }>(`EXPLAIN QUERY PLAN ${query![0]}`, query![1]);
-  expect(plan[0].detail).toContain('idx_products_barcode');
+  const plans = queries.map(([sql, params]) => (base.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as Array<{ detail: string }>)[0].detail);
+  expect(plans).toEqual([expect.stringContaining('idx_products_barcode'), expect.stringContaining('idx_products_merged')]); // the second for merged products
 });

@@ -1,6 +1,7 @@
 import type { BaseRepository } from './base.repository';
 import type { CountableProduct, CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry } from '../../types/models';
 import { TODAY_SQL } from '../../common/expiry';
+import { coversSql, holderSql } from './merged-products';
 
 /** What the system says is on the shelf: everything not sold out, also what is expired or in quarantine. */
 export const onHandSql = (product: string, only = ''): string =>
@@ -72,6 +73,9 @@ const BEFORE = `(SELECT v.id FROM cycle_count_items v JOIN cycle_counts x ON x.i
 /** The count has set the stock, but not by this row. */
 const IS_LEFT_OUT = `(c.adjusted = 1 AND i.status = 'counted' AND i.variance <> 0)`;
 
+/** The product that has the stock of row `i` now: another one if it was merged. */
+const STOCK_OF = 'COALESCE(p.merged_into, p.id)';
+
 /** Rows of counts. While a count is open they are compared with the records as they are now; closing it settles them. */
 const itemSql = (where: string): string => `
   WITH compared AS MATERIALIZED (
@@ -89,10 +93,10 @@ const itemSql = (where: string): string => `
          i.unit_cost, i.moved_between, i.confirmed_variance, i.count_status, COALESCE(i.left_out, 0) AS left_out,
          i.first_quantity, i.corrected_at, i.outdated, rp.part_id, pt.title AS part_title,
          u.username AS counted_by_username, uc.username AS corrected_by_username, b.batch_number,
-         p.name AS product_name, p.generic_name, p.barcode, p.parent_unit, p.child_unit, p.conversion_factor,
-         ${onHandSql('i.product_id')} AS stock_now,
-         ${onHandSql('i.product_id', ` AND (status = 'quarantine' OR expiry_date < ${TODAY_SQL})`)} AS unsellable_now,
-         EXISTS (SELECT 1 FROM batches WHERE product_id = i.product_id) AS has_batch,
+         p.name AS product_name, p.generic_name, p.barcode, p.other_names, p.parent_unit, p.child_unit, p.conversion_factor,
+         ${STOCK_OF} AS stock_product_id, ${onHandSql(STOCK_OF)} AS stock_now,
+         ${onHandSql(STOCK_OF, ` AND (status = 'quarantine' OR expiry_date < ${TODAY_SQL})`)} AS unsellable_now,
+         EXISTS (SELECT 1 FROM batches WHERE product_id = ${STOCK_OF}) AS has_batch,
          CASE WHEN i.is_live AND i.difference <> 0 THEN ${RECEIVED_SINCE} ELSE 0 END AS received_since,
          CASE WHEN i.is_live AND i.difference <> 0 THEN ${REPORTED_SINCE} ELSE 0 END AS damaged_since,
          CASE WHEN i.is_live AND i.difference <> 0 THEN ${CORRECTED_SINCE} ELSE 0 END AS corrected_since,
@@ -117,7 +121,7 @@ const NAMES = `u1.username AS created_by_username, u2.username AS assigned_to_us
               r.name AS round_name, r.status AS round_status, pt.title AS part_title`;
 
 /** A row of a count, with the status of the count it belongs to. */
-export type CountItemRow = CycleCountItem & { count_status: CycleCount['status']; stock_now: number };
+export type CountItemRow = CycleCountItem & { count_status: CycleCount['status']; stock_now: number; stock_product_id: number };
 
 /** What a new count starts with. */
 interface NewCount extends Pick<CycleCount, 'name'>, Partial<Pick<CycleCount, 'notes' | 'assigned_to' | 'round_id' | 'part_id' | 'kind'>> {
@@ -213,11 +217,36 @@ export class CycleCountRepository {
     return await this._items(`c.round_id = ? AND c.status <> 'cancelled' AND i.status <> 'pending'`, [roundId]);
   }
 
-  /** The finished count that has counted the product of this entry later, if any: the stock is as that one left it. */
+  /** The finished count that has counted the goods of this entry later, if any: the stock is as that one left it. */
   async getLaterCount(itemId: number): Promise<string | undefined> {
-    return (await this.base.getOne<{ name: string | null }>(
-      `SELECT ${LATER_COUNT} AS name FROM cycle_count_items i WHERE i.id = ?`, [itemId]
-    ))?.name ?? undefined;
+    return (await this.base.getOne<{ name: string }>(
+      `WITH ${holderSql('(SELECT product_id FROM cycle_count_items WHERE id = ?)')}
+       SELECT c.name FROM cycle_count_items i
+       JOIN cycle_count_items v ON v.product_id IN (SELECT product_id FROM holder) AND v.status = 'verified' AND v.cycle_count_id <> i.cycle_count_id
+         AND (v.counted_at > i.counted_at OR (v.counted_at = i.counted_at AND v.id > i.id))
+       JOIN cycle_counts c ON c.id = v.cycle_count_id
+       WHERE i.id = ? AND ${coversSql('v.product_id', 'c')} LIMIT 1`, [itemId, itemId]
+    ))?.name;
+  }
+
+  /** Products by their numbers, with the one they were merged into instead of those that were. */
+  async current(productIds: number[]): Promise<number[]> {
+    return (await this.base.getAll<{ id: number }>(
+      `SELECT DISTINCT COALESCE(p.merged_into, p.id) AS id FROM json_each(?) ids JOIN products p ON p.id = ids.value ORDER BY ids.key`, [JSON.stringify(productIds)]
+    )).map(({ id }) => id);
+  }
+
+  /** The product of a finished count that was merged with another one since, or separated from it: the stock is no longer that of the count. */
+  async getMergedSince(countId: number): Promise<string | undefined> {
+    return (await this.base.getOne<{ name: string }>(
+      `SELECT p.name FROM cycle_counts c
+       JOIN cycle_count_items i ON i.cycle_count_id = c.id
+       JOIN products p ON p.id = i.product_id
+       JOIN product_merges m ON i.product_id IN (m.gone_id, m.kept_id)
+       WHERE c.id = ? AND CASE WHEN m.undone_at IS NULL THEN m.created_at >= c.completed_at
+                          ELSE m.undone_at >= c.completed_at AND m.created_at < c.completed_at END
+       LIMIT 1`, [countId]
+    ))?.name;
   }
 
   /** The rows of these products in other open counts than `except`. */
@@ -236,7 +265,7 @@ export class CycleCountRepository {
   /** Every product on sale, with its stock and when it was last counted. */
   async getCountableProducts(): Promise<CountableProduct[]> {
     return await this.base.getAll<CountableProduct>(
-      `SELECT p.id, p.name, p.generic_name, p.barcode, p.parent_unit, p.child_unit, p.conversion_factor,
+      `SELECT p.id, p.name, p.generic_name, p.barcode, p.other_names, p.parent_unit, p.child_unit, p.conversion_factor,
               cat.name AS category_name, ${onHandSql('p.id')} AS on_hand, last.counted_at AS last_counted_at,
               (SELECT c.id FROM cycle_count_items i JOIN cycle_counts c ON c.id = i.cycle_count_id
                WHERE i.product_id = p.id AND c.status = 'in_progress' LIMIT 1) AS open_count_id

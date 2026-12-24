@@ -9,6 +9,7 @@ import {
   FolderPlus,
   Pencil,
   Trash2,
+  Merge,
   PackageSearch,
   PackagePlus,
   TrendingUp,
@@ -19,6 +20,8 @@ import {
 import type { Product, Category } from '@/api/types';
 import { api, localMessage } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
+import { BatchForm } from './BatchForm';
+import { LookAlikesDialog, LookAlikesNotice } from './LookAlikes';
 import { formatQuantity, unitLabel } from '@/lib/utils';
 import { usePermission } from '@/hooks/usePermission';
 import { useNavigate } from 'react-router-dom';
@@ -496,6 +499,9 @@ export function ProductsTab() {
   const [exportOpen, setExportOpen] = useState(false);
   const navigate = useNavigate();
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [merging, setMerging] = useState<Product | null>(null);
+  /** An existing product that was about to be entered once more: its goods are added to it. */
+  const [receiving, setReceiving] = useState<Product | null>(null);
 
   // Sort
   type SortKey = 'name' | 'created_at';
@@ -672,6 +678,8 @@ export function ProductsTab() {
         </div>
       </div>
 
+      <LookAlikesNotice onChange={fetchProducts} />
+
       {/* ── Search & Filter ─────────────────────────────────────────────── */}
       <div data-tour="inv-search" className="flex items-center gap-3">
         <div className="relative flex-1">
@@ -787,6 +795,11 @@ export function ProductsTab() {
                             <Pencil className="h-4 w-4" />
                           </Button>
                         )}
+                        {canManage && (
+                          <Button variant="ghost" size="icon" onClick={() => setMerging(product)} title={t('Merge with another product')} aria-label={t('Merge with another product')}>
+                            <Merge className="h-4 w-4" />
+                          </Button>
+                        )}
                         {canDelete && (
                           <Button
                             variant="ghost"
@@ -817,12 +830,13 @@ export function ProductsTab() {
       />
 
       {/* ── Dialogs ─────────────────────────────────────────────────────── */}
-      <ProductForm
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        product={editingProduct}
-        onSaved={handleSaved}
-      />
+      {formOpen && (
+        <ProductForm open onOpenChange={setFormOpen} product={editingProduct} onSaved={handleSaved} onUse={canPrice ? setReceiving : undefined} />
+      )}
+      {receiving && (
+        <BatchForm product={receiving} onClose={() => setReceiving(null)} onSaved={() => { invalidateProducts(); fetchProducts(); }} />
+      )}
+      {merging && <LookAlikesDialog product={merging} onChange={fetchProducts} onClose={() => setMerging(null)} />}
 
       <DeleteConfirmDialog
         open={deleteDialogOpen}

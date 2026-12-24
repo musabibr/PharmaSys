@@ -6,6 +6,7 @@
 
 import type { PartOrder } from '../common/count-parts';
 import type { PermissionKey } from '../common/permissions';
+import type { Likeness } from '../common/product-names';
 
 // ─── Enums ───
 
@@ -96,8 +97,53 @@ export interface Product {
   total_stock_base?: number;   // Aggregated from active batches
   selling_price?: number;      // Effective price of FIFO batch (parent unit), for display
   selling_price_child?: number; // Effective price of FIFO batch (child unit), for display
+  /** Names and barcodes of the products merged into this one, one a line. It is found by them, too. */
+  other_names?: string | null;
+  /** The product it was merged into: the one that has its stock and its sales now. */
+  merged_into?: number | null;
   created_at: string;
   updated_at: string;
+}
+
+/** Two products that look like one. */
+export interface LookAlikePair {
+  /** How their names differ, or that their barcodes are the same; null for two that somebody has picked. */
+  reason: Likeness | 'barcode' | null;
+  /** The one that is probably right: sold more often, or with a barcode. */
+  keep_id: number;
+  products: [LookAlikeProduct, LookAlikeProduct];
+  /** The last count found so many units too few of one and too many of the other. */
+  count_difference: number | null;
+}
+
+export interface LookAlikeProduct extends Pick<Product,
+  'id' | 'name' | 'barcode' | 'parent_unit' | 'child_unit' | 'conversion_factor' | 'selling_price' | 'selling_price_child'> {
+  /** Everything there is of it, also what is expired or in quarantine. */
+  on_hand: number;
+  /** How often it was sold, and when last. */
+  sales: number;
+  last_sold_at: string | null;
+}
+
+/** A product that was merged into another one. */
+export interface ProductMerge {
+  id: number;
+  kept_id: number;
+  kept_name: string;
+  gone_id: number;
+  gone_name: string;
+  username: string;
+  created_at: string;
+  /** What there is of the product now, in its units. */
+  on_hand: number;
+  parent_unit: string;
+  child_unit: string;
+  conversion_factor: number;
+}
+
+export interface MergeOptions {
+  /** Whose units are right, when they differ. */
+  units?: 'kept' | 'gone';
 }
 
 // ─── Batch ───
@@ -353,11 +399,14 @@ export interface CycleCountItem {
   product_name?: string;
   generic_name?: string | null;
   barcode?: string | null;
+  other_names?: string | null;
   batch_number?: string;
   parent_unit?: string;
   child_unit?: string;
   conversion_factor?: number;
   counted_by_username?: string | null;
+  /** The product that has the stock now: another one if it was merged. */
+  stock_product_id?: number;
   /** Stock on hand now, and how much of it is expired or in quarantine. */
   stock_now?: number;
   unsellable_now?: number;
@@ -523,6 +572,7 @@ export interface CountableProduct {
   name: string;
   generic_name: string | null;
   barcode: string | null;
+  other_names: string | null;
   category_name: string | null;
   parent_unit: string;
   child_unit: string;
@@ -888,6 +938,8 @@ export interface CreateTransactionItemInput {
   unit_type: UnitType;
   unit_price?: number; // Optional — the batch's own price if not provided
   discount_percent?: number;
+  /** Small units to a pack, as the till knows it. The sale is refused if that has changed meanwhile. */
+  conversion_factor?: number;
 }
 
 export interface CreateReturnInput {

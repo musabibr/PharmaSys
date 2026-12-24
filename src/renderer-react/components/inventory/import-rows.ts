@@ -2,6 +2,7 @@
 import type { BulkCreateProductInput, CreatePurchaseItemInput, ImportedRow, Product } from '@/api/types';
 import { expiryFromCell, numberFromCell, rowNumber } from '@/lib/spreadsheet';
 import { isCanonicalISODate, todayLocalISO } from '../../../core/common/dates';
+import type { Likeness } from '../../../core/common/product-names';
 import { keptUnits, nameKey, productFinder, restateLine, sameUnit, unitKey, usualPrices, type Units } from '../../../core/common/purchase-match';
 import { matchColumns } from './productIeSchema';
 
@@ -32,6 +33,12 @@ export interface ImportRow {
   sellPriceChild: number;
   /** The product the row is, by barcode or name; null for a new one. */
   product: Product | null;
+  /** A product with nearly the same name, for somebody to say whether it is this one. */
+  alike: { product: Product; reason: Likeness } | null;
+  /** The answer; null as long as there is none. */
+  isAlike: boolean | null;
+  /** The row anew, as this product or as a new one. */
+  as: (product: Product | null) => ImportRow;
   errors: string[];
   /** What is wrong with its stock, when that is added. */
   stockErrors: string[];
@@ -47,6 +54,15 @@ export const addsStock = (row: ImportRow): boolean => (row.packs > 0 || row.smal
 export const errorsOf = (row: ImportRow): string[] => (addsStock(row) ? [...row.errors, ...row.stockErrors] : row.errors);
 
 export const isImported = (row: ImportRow): boolean => row.selected && errorsOf(row).length === 0;
+
+/** Nobody has said yet whether it is the product it looks like. */
+export const isOpen = (row: ImportRow): boolean => !!row.alike && row.isAlike === null;
+
+/** The row with an answer to that, or with the question open again. */
+export function answerRow(row: ImportRow, isAlike: boolean | null): ImportRow {
+  if (!row.alike) return row;
+  return { ...row.as(isAlike ? row.alike.product : null), isAlike, selected: row.selected, action: row.action };
+}
 
 /** The row's stock in small units. */
 export const baseQuantity = (row: ImportRow): number => Math.round(row.packs * row.units.convFactor + row.smallUnits);
@@ -68,12 +84,10 @@ function unitsOfRow(file: { parentUnit: string; childUnit: string; packSize: num
 export function readRows(sheet: Array<Record<string, unknown>>, products: Product[], action: ImportAction, t: Translate): ImportRow[] | null {
   const columns = matchColumns(Object.keys(sheet[0] ?? {}));
   if (!columns.name) return null;
-  const { exact } = productFinder(products);
+  const { exact, likely } = productFinder(products);
 
-  return sheet.flatMap((cells, index) => {
+  const read = (cells: Record<string, unknown>, index: number, known?: Product | null): ImportRow => {
     const text = (id: string) => String(cells[columns[id]] ?? '').trim();
-    if (Object.keys(columns).every((id) => !text(id))) return [];
-
     const errors: string[] = [];
     const number = (id: string): number | null => {
       const value = numberFromCell(cells[columns[id]]);
@@ -88,7 +102,8 @@ export function readRows(sheet: Array<Record<string, unknown>>, products: Produc
     const name = text('name');
     if (!name) errors.push(t('Product name is required'));
     const barcode = text('barcode');
-    const product = exact({ name, barcode }) ?? null;
+    const product = known === undefined ? exact({ name, barcode }) ?? null : known;
+    const [alike = null] = (known === undefined && product) || !name ? [] : likely(name);
 
     const packSize = number('conversion_factor');
     if (packSize !== null && !(packSize >= 1 && Number.isInteger(packSize))) {
@@ -98,7 +113,8 @@ export function readRows(sheet: Array<Record<string, unknown>>, products: Produc
     if (units.convFactor > 1 && !units.childUnit) errors.push(t('Small unit is required when conversion factor > 1'));
 
     const row: ImportRow = {
-      number: rowNumber(cells, index), name, barcode, product, units, errors, stockErrors: [], selected: true, action,
+      number: rowNumber(cells, index), name, barcode, product, alike, isAlike: null, as: (other) => read(cells, index, other),
+      units, errors, stockErrors: [], selected: true, action,
       genericName: text('generic_name'), category: text('category'), instructions: text('usage_instructions'),
       minStock: number('min_stock_level'),
       batchNumber: text('batch_number'), expiryDate: expiryFromCell(cells[columns.expiry_date]),
@@ -115,8 +131,10 @@ export function readRows(sheet: Array<Record<string, unknown>>, products: Produc
     else if (!isCanonicalISODate(row.expiryDate)) wrong(t('Invalid date format (use YYYY-MM-DD)'));
     else if (row.expiryDate < todayLocalISO()) wrong(t('Expiry date is in the past'));
     if (!(row.cost > 0)) wrong(t('Cost is required for stock'));
-    return [row];
-  });
+    return row;
+  };
+  const isBlank = (cells: Record<string, unknown>) => Object.values(columns).every((column) => !String(cells[column] ?? '').trim());
+  return sheet.flatMap((cells, index) => (isBlank(cells) ? [] : [read(cells, index)]));
 }
 
 /** What a pack of the row will sell for: the file's price, or what the server makes of the cost. 0 without any stock to price. */
@@ -140,7 +158,8 @@ export function priceConflicts(rows: ImportRow[]): Set<number> {
 }
 
 const detailsOf = (row: ImportRow) => ({
-  name: row.name,
+  // What it is called in the shop stays: only another way of writing it is in the file.
+  name: (row.isAlike && row.product?.name) || row.name,
   generic_name: row.genericName || undefined,
   usage_instructions: row.instructions || undefined,
   category_name: row.category || undefined,

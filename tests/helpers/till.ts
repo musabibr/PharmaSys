@@ -10,11 +10,12 @@ import type { Transaction } from '@core/types/models';
 export const ADMIN = 1;
 export const cash: CheckoutForm = { paymentMethod: 'cash', extraDiscount: 0 };
 
+/** A line of the cart. Its pack size is the product's, unless a test wants an old one. */
 export function cartLine(productId: number, over: Partial<CartItem> = {}): CartItem {
   return {
     product_id: productId, product_name: 'x', batch_id: 0, batch_number: null,
     quantity: 1, unit_type: 'parent', unit_price: 1000, cost_price: 1, discount_percent: 0,
-    conversion_factor: 1, parent_unit: 'Box', child_unit: 'Strip', ...over,
+    conversion_factor: 0, parent_unit: 'Box', child_unit: 'Strip', ...over,
   };
 }
 
@@ -44,7 +45,10 @@ export function createTill(ctx: TestContext) {
     async sell(lines: CartItem[], form: CheckoutForm = cash): Promise<{ sale: Transaction; shown: number }> {
       const cart = useCartStore.getState();
       cart.clear();
-      for (const line of lines) cart.addItem(line);
+      for (const line of lines) {
+        const { conversion_factor } = await ctx.services.product.getById(line.product_id);
+        cart.addItem({ ...line, conversion_factor: line.conversion_factor || conversion_factor });
+      }
       const shown = cart.getTotal() - form.extraDiscount;
       // Through JSON, as it travels to the server.
       const payload = JSON.parse(JSON.stringify(buildSale(useCartStore.getState().items, form)));

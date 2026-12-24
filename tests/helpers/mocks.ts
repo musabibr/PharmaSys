@@ -125,11 +125,14 @@ export function createMockCategoryRepo() {
 // ─── Mock Product Repository ──────────────────────────────────────────────────
 
 export function createMockProductRepo() {
+  const getById = jest.fn().mockResolvedValue(undefined);
   return {
     getAll: jest.fn().mockResolvedValue([]),
-    getById: jest.fn().mockResolvedValue(undefined),
+    getById,
+    getCurrent: jest.fn((id: number) => getById(id)),
     search: jest.fn().mockResolvedValue([]),
     findByName: jest.fn().mockResolvedValue(undefined),
+    findByOtherName: jest.fn().mockResolvedValue(undefined),
     findByBarcode: jest.fn().mockResolvedValue(undefined),
     create: jest.fn().mockResolvedValue(runResult(1)),
     update: jest.fn().mockResolvedValue(undefined),

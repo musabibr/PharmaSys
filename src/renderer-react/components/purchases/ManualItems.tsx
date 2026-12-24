@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useApiCall } from '@/api/hooks';
@@ -71,7 +71,8 @@ export function ManualItems({ mode, onMode, items, onItems, total, onTotal, cate
 function TypedLines({ items, onItems, categories }: Pick<ManualItemsProps, 'items' | 'onItems' | 'categories'>) {
   const { t } = useTranslation();
   const { data } = useApiCall(() => loadProducts(), []);
-  const products = data ?? [];
+  const products = useMemo(() => data ?? [], [data]);
+  const finder = useMemo(() => productFinder(products), [products]);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<ImportItem | null>(null);
   const isNew = !!editing && !items.some(item => item._key === editing._key);
@@ -86,7 +87,7 @@ function TypedLines({ items, onItems, categories }: Pick<ManualItemsProps, 'item
 
   /** The product with the line's barcode or name gets the batch. */
   function save(line: ImportItem) {
-    const typed = typedLine(line, productFinder(products).exact(line));
+    const typed = typedLine(line, finder.exact(line));
     onItems(prev => (isNew ? [...prev, typed] : prev.map(item => (item._key === typed._key ? typed : item))));
     setEditing(null);
   }
@@ -158,7 +159,7 @@ function TypedLines({ items, onItems, categories }: Pick<ManualItemsProps, 'item
         </div>
       )}
 
-      <LineDialog line={editing} title={isNew ? t('Add Item') : t('Edit Item')} categories={categories} onClose={() => setEditing(null)} onSave={save} />
+      <LineDialog line={editing} title={isNew ? t('Add Item') : t('Edit Item')} categories={categories} finder={finder} onClose={() => setEditing(null)} onSave={save} />
     </>
   );
 }

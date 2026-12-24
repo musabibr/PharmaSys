@@ -378,5 +378,16 @@
   "Stock count corrected ({{1}})": "تصحيح الجرد ({{1}})",
   "CountRound": "الجرد الشامل",
   "CountPart": "الجزء",
-  "Products per part": "عدد المنتجات في الجزء"
+  "Products per part": "عدد المنتجات في الجزء",
+  "Choose two different products.": "اختر منتجين مختلفين.",
+  "The units of these two products differ. Choose which ones are right.": "وحدات هذين المنتجين مختلفة. اختر الصحيحة منها.",
+  "These two products are separate already.": "هذان المنتجان منفصلان بالفعل.",
+  "There is another product called \"{{1}}\" now. Change its name first.": "يوجد الآن منتج آخر باسم «{{1}}». غيّر اسمه أولًا.",
+  "\"{{1}}\" is not in the product list any more. Please open the list again.": "لم يعد «{{1}}» في قائمة المنتجات. افتح القائمة من جديد.",
+  "\"{{1}}\" was merged into \"{{2}}\". Change that one.": "تم دمج «{{1}}» في «{{2}}». عدّل ذلك المنتج.",
+  "\"{{1}}\" was merged with another product after this count, so it cannot be opened again. You can still correct single numbers.": "تم دمج «{{1}}» مع منتج آخر بعد هذا الجرد، لذلك لا يمكن فتحه من جديد. ما زال بإمكانك تصحيح أرقام محددة.",
+  "The units of \"{{1}}\" have changed. Remove it from the cart and add it again.": "تغيّرت وحدات «{{1}}». احذفه من السلة وأضفه من جديد.",
+  "Products separated again": "فصل منتجين بعد الدمج",
+  "ProductMerge": "الدمج",
+  "Merge": "الدمج"
 }

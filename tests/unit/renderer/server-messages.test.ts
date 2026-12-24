@@ -35,7 +35,7 @@ describe('server messages in Arabic', () => {
     const reasons = ['Invoice line corrected', 'Invoice line deleted', 'Purchase 7001 deleted'];
     expect(untranslated([
       ...reasons, ...reasons.map((r) => `${r}, stock stays as counted`), 'Stock count (7)', 'Stock count opened again (7)', 'Stock count corrected (7)',
-      'Reversal of adjustment #7', 'Pack size changed from 10 to 12', 'Purchase item deleted — stock removed',
+      'Reversal of adjustment #7', 'Pack size changed from 10 to 12', 'Purchase item deleted — stock removed', 'Products separated again',
     ])).toEqual([]);
     expect(serverMessageInArabic('Purchase 7001 deleted, stock stays as counted')).toBe('حذف الفاتورة 7001، والمخزون يبقى كما جُرد');
   });

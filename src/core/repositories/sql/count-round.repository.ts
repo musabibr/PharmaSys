@@ -34,6 +34,9 @@ export interface OpenCount extends Pick<CycleCount, 'id' | 'name' | 'part_id' | 
   counted: number;
 }
 
+/** What row `i` was counted as is now this product, if `g`, the one in the row, was merged. */
+const COUNTED_PRODUCT = 'COALESCE(g.merged_into, g.id)';
+
 const ROUND_WITH_NAME = 'SELECT r.*, u.username AS created_by_username FROM count_rounds r LEFT JOIN users u ON u.id = r.created_by';
 
 /** Full counts, their parts, and which products are in which part. What is counted is in the stock counts that belong to them. */
@@ -132,11 +135,11 @@ export class CountRoundRepository {
   async getProducts(roundId: number): Promise<RoundProduct[]> {
     return await this.base.getAll<RoundProduct>(
       `WITH entry AS (
-         SELECT i.product_id, i.id AS item_id,
+         SELECT ${COUNTED_PRODUCT} AS product_id, i.id AS item_id,
                 CASE WHEN c.status = 'in_progress' THEN i.counted_quantity - ${BOOKS_THEN} ELSE i.variance END AS variance,
                 c.status = 'in_progress' AND COALESCE(c.kind, '') = 'absent' AS is_absent,
-                ROW_NUMBER() OVER (PARTITION BY i.product_id ORDER BY i.counted_at DESC, i.id DESC) AS nth
-         FROM cycle_counts c JOIN cycle_count_items i ON i.cycle_count_id = c.id
+                ROW_NUMBER() OVER (PARTITION BY ${COUNTED_PRODUCT} ORDER BY i.counted_at DESC, i.id DESC) AS nth
+         FROM cycle_counts c JOIN cycle_count_items i ON i.cycle_count_id = c.id JOIN products g ON g.id = i.product_id
          WHERE c.round_id = ? AND ${isEntry()}
        )
        SELECT rp.product_id, rp.part_id, pt.title, rp.position, CASE WHEN rp.outdated = 0 THEN rp.not_found END AS not_found,
@@ -198,7 +201,7 @@ export class CountRoundRepository {
     await this.base.run(
       `UPDATE cycle_count_items AS i SET outdated = ?
        WHERE i.status <> 'pending' AND i.outdated <> 2
-         AND i.product_id IN (SELECT product_id FROM count_round_products WHERE part_id = ?)
+         AND (SELECT ${COUNTED_PRODUCT} FROM products g WHERE g.id = i.product_id) IN (SELECT product_id FROM count_round_products WHERE part_id = ?)
          AND i.cycle_count_id IN (SELECT id FROM cycle_counts WHERE round_id = (SELECT round_id FROM count_parts WHERE id = ?))`,
       [outdated ? 1 : 0, partId, partId]
     );

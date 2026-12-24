@@ -9,6 +9,9 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/** A name inside a sentence that may be in the other writing direction: it keeps its own, with its numbers. */
+export const isolated = (text: string): string => `\u2068${text}\u2069`;
+
 /** Format a money amount as whole SDG with thousands separator */
 export function formatCurrency(amount: number | null | undefined, symbol = 'SDG'): string {
   const value = Math.round(Number(amount) || 0);

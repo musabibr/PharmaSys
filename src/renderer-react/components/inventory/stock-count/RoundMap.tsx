@@ -15,6 +15,7 @@ import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { useAnyPermission, usePermission } from '@/hooks/usePermission';
 import { STOCK_COUNT_PERMISSIONS } from '@/lib/permissions';
 import { cn, formatDate } from '@/lib/utils';
+import { LookAlikesNotice } from '../LookAlikes';
 import { useAuthStore } from '@/stores/auth.store';
 import { forecast } from '../../../../core/common/count-parts';
 import { todayLocalISO } from '../../../../core/common/dates';
@@ -203,6 +204,8 @@ export function RoundMap({ id, onBack, onOpenCount, onLook }: Props) {
           {round.order_by !== 'walk' && walk}
         </div>
       )}
+
+      {editable && <LookAlikesNotice counting onChange={load} />}
 
       <Card className="min-h-0 flex-1 overflow-hidden">
         <CardContent className="h-full space-y-4 overflow-auto p-4">

@@ -16,6 +16,7 @@ import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { Money } from '../../../core/common/money';
+import { searchText } from '../../../core/common/product-names';
 
 interface Line {
   key: string;
@@ -63,7 +64,7 @@ export function PurchaseOrderDialog({ open, onOpenChange, order, initialSupplier
   const productById = useMemo(() => new Map(products.map(p => [p.id, p])), [products]);
   const taken = useMemo(() => new Set(lines.map(l => l.product_id)), [lines]);
   const productOptions = useMemo(
-    () => products.filter(p => p.is_active !== 0 && !taken.has(p.id)).map(p => ({ value: String(p.id), label: p.name, keywords: [p.generic_name, p.barcode].filter(Boolean).join(' ') })),
+    () => products.filter(p => p.is_active !== 0 && !taken.has(p.id)).map(p => ({ value: String(p.id), label: p.name, keywords: searchText(p) })),
     [products, taken],
   );
 

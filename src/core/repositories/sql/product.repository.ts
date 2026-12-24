@@ -50,7 +50,7 @@ export class ProductRepository implements IProductRepository {
     const params: unknown[] = [];
 
     if (filters.search) {
-      const match = containsText(['p.name', 'p.generic_name', 'p.barcode'], filters.search);
+      const match = containsText(['p.name', 'p.generic_name', 'p.barcode', 'p.other_names'], filters.search);
       conditions.push(match.sql);
       params.push(...match.params);
     }
@@ -99,7 +99,7 @@ export class ProductRepository implements IProductRepository {
   }
 
   async search(query: string): Promise<Product[]> {
-    const match = containsText(['p.name', 'p.generic_name', 'p.barcode'], query);
+    const match = containsText(['p.name', 'p.generic_name', 'p.barcode', 'p.other_names'], query);
     return await this.base.getAll<Product>(
       `SELECT p.*, c.name as category_name, ${ProductRepository.STOCK_SUBQUERY},
               ${ProductRepository.SELL_PRICE_SUBQUERY}
@@ -132,7 +132,22 @@ export class ProductRepository implements IProductRepository {
        LEFT JOIN categories c ON p.category_id = c.id
        WHERE p.barcode = ? AND +p.is_active = 1`, // the + makes SQLite go by the barcode, not through all products
       [barcode]
+    ) ?? await this.findByOtherName(barcode);
+  }
+
+  /** The product that another one with this name or barcode was merged into. */
+  async findByOtherName(name: string): Promise<Product | undefined> {
+    const merged = await this.base.getOne<{ id: number }>(
+      `SELECT m.id FROM products g CROSS JOIN products m ON m.id = g.merged_into AND m.is_active = 1 -- by its index: only the few merged ones
+       WHERE g.merged_into > 0 AND (LOWER(TRIM(g.name)) = LOWER(TRIM(?)) OR TRIM(g.barcode) = TRIM(?)) ORDER BY g.id DESC LIMIT 1`, [name, name]
     );
+    return merged && await this.getById(merged.id);
+  }
+
+  /** A product by its number, or the one it was merged into. */
+  async getCurrent(id: number): Promise<Product | undefined> {
+    const product = await this.getById(id);
+    return product?.merged_into ? await this.getById(product.merged_into) : product;
   }
 
   async create(data: CreateProductInput, categoryId: number | null) {

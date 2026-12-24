@@ -58,7 +58,7 @@ export function matches(search: string, ...texts: Array<string | null | undefine
 }
 
 export const found = (search: string, item: CycleCountItem): boolean =>
-  matches(search.trim(), item.product_name, item.generic_name, item.barcode);
+  matches(search.trim(), item.product_name, item.generic_name, item.barcode, item.other_names);
 
 /** The rows on screen. A search looks through all of them: whoever types a name has the product in hand. */
 export function rowsToShow(items: CycleCountItem[], filter: RowFilter, search: string): CycleCountItem[] {

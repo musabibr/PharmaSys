@@ -590,7 +590,7 @@ export class TransactionService {
     if (await this.batchRepo.isBeingCounted(line.product_id)) {
       throw new BusinessRuleError(`"${line.product_name}" is being counted right now. Finish the stock count first.`);
     }
-    const count = await this.batchRepo.getCountSince(line.product_id, { sale: saleId });
+    const count = await this.batchRepo.getCountSince(line.batch_id, { sale: saleId });
     if (!count) return false;
     await this.batchRepo.insertAdjustment({
       product_id: line.product_id, batch_id: line.batch_id, quantity_base: units, type: 'correction', user_id: userId,
@@ -698,10 +698,13 @@ export class TransactionService {
     const lines: DeductedLine[] = [];
 
     for (const item of items) {
-      const product = await this.productRepo.getById(item.product_id);
+      const product = await this.productRepo.getCurrent(item.product_id);
       if (!product) throw new NotFoundError('Product', item.product_id);
 
       const cf = product.conversion_factor ?? 1;
+      if (item.conversion_factor && item.conversion_factor !== cf) {
+        throw new BusinessRuleError(`The units of "${product.name}" have changed. Remove it from the cart and add it again.`);
+      }
       const basePerUnit = item.unit_type === 'parent' ? cf : 1;
       let remainingBase = item.quantity * basePerUnit;
 
@@ -714,9 +717,9 @@ export class TransactionService {
         ? await (async () => {
             const b = await this.batchRepo.getById(item.batch_id!) as unknown as IFIFOBatch | undefined;
             if (!b) throw new NotFoundError('Batch', item.batch_id!);
-            if (b.product_id !== item.product_id) {
+            if (b.product_id !== product.id) {
               throw new ValidationError(
-                `Batch ${item.batch_id} does not belong to product ${item.product_id}`, 'batch_id'
+                `Batch ${item.batch_id} does not belong to product ${product.id}`, 'batch_id'
               );
             }
             if (b.status !== 'active') {
@@ -727,11 +730,11 @@ export class TransactionService {
             }
             return [b];
           })()
-        : await this.batchRepo.getAvailableByProduct(item.product_id);
+        : await this.batchRepo.getAvailableByProduct(product.id);
 
       if (batches.length === 0) {
         // Check if stock exists but is expired/quarantined to give a better error message
-        const allBatches = await this.batchRepo.getByProduct(item.product_id);
+        const allBatches = await this.batchRepo.getByProduct(product.id);
         const hasExpired = allBatches.some(b => b.status === 'active' && b.quantity_base > 0 && isExpired(b.expiry_date));
         const hasQuarantined = allBatches.some(b => b.status === 'quarantine' && b.quantity_base > 0);
         const reason = hasExpired ? ' (all batches are expired)'
@@ -798,7 +801,7 @@ export class TransactionService {
         const costTotal = Math.round((f.costPrice * f.take) / basePerUnit);
         lines.push({
           batchId:      f.batchId,
-          productId:    item.product_id,
+          productId:    product.id,
           quantityBase: f.take,
           unitType:     item.unit_type,
           unitPrice:    f.unitPrice,

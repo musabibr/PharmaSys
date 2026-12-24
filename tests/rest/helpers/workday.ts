@@ -330,6 +330,22 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('shifts.getLastCash');
   await ask('batches.getDeleteInfo', soon.id);
   await ask('batches.bulkDelete', [soon.id, 9999]);
+  const twin = await ask('products.create', { name: 'Gauzes', barcode: '777', parent_unit: 'Pack', child_unit: 'Piece', conversion_factor: 4 });
+  await ask('batches.create', { product_id: twin.id, batch_number: 'T-1', expiry_date: '2040-06-30', quantity_base: 40, cost_per_parent: 80, selling_price_parent: 100 });
+  await ask('products.getLookAlikes');
+  await ask('products.getLookAlikes', [product.id, twin.id]);
+  await ask('products.markDifferent', other.id, twin.id, true);
+  await ask('products.getLookAlikes');
+  await ask('products.markDifferent', other.id, twin.id, false);
+  await ask('products.merge', twin.id, other.id);
+  const merge = await ask('products.merge', twin.id, other.id, { units: 'kept' });
+  await ask('products.merge', twin.id, other.id, { units: 'kept' });
+  await ask('products.update', other.id, { min_stock_level: 3 });
+  await ask('products.findByBarcode', '777');
+  await ask('products.getMerges');
+  await ask('products.unmerge', merge.id);
+  await ask('products.unmerge', merge.id);
+  await ask('products.getById', other.id);
   await ask('products.delete', product.id);
   await ask('products.bulkDelete', [imported[1].id ?? 9999, 9998]);
 

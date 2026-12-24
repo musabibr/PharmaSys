@@ -268,6 +268,11 @@ contextBridge.exposeInMainWorld('api', {
     bulkCreate:    async (items)        => post('/api/v1/products/bulk', items),
     getDeleteInfo: async (id)           => get(`/api/v1/products/${id}/delete-info`),
     bulkDelete:    async (ids)          => post('/api/v1/products/bulk-delete', { ids }),
+    getLookAlikes: async (ids)          => get(`/api/v1/products/look-alikes${ids ? qs({ first: ids[0], second: ids[1] }) : ''}`),
+    markDifferent: async (firstId, secondId, different) => post('/api/v1/products/look-alikes/different', { firstId, secondId, different }),
+    getMerges:     async ()             => get('/api/v1/products/merges'),
+    merge:         async (keepId, goneId, options) => post('/api/v1/products/merges', { keepId, goneId, options }),
+    unmerge:       async (mergeId)      => post(`/api/v1/products/merges/${mergeId}/undo`, {}),
   },
 
   // ════════════════════════════════════════

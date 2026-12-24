@@ -77,6 +77,8 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   CORRECT_CYCLE_COUNT_ITEM: 'Stock Count Entry Corrected',
   REMOVE_CYCLE_COUNT_ITEM:  'Product Removed from Stock Count',
   START_COUNT_ROUND:        'Full Count Started',
+  MERGE_PRODUCTS:           'Products Merged',
+  UNMERGE_PRODUCTS:         'Products Separated Again',
   CHANGE_COUNT_ROUND:       'Full Count Changed',
   COUNT_PART_AGAIN:         'Part of Full Count to Be Counted Again',
   FINISH_COUNT_ROUND:       'Full Count Finished',
@@ -149,7 +151,7 @@ export const TABLE_LABELS: Record<string, string> = {
 export const FIELD_LABELS: Record<string, string> = {
   // What it is about
   name: 'Name', label: 'Record', username: 'Username', full_name: 'Full Name', role: 'Role',
-  product_name: 'Product name', product_id: 'Product No.', product_ids: 'Product Numbers', products: 'Products', items: 'Items',
+  product_name: 'Product name', merged_product: 'Merged Product', product_id: 'Product No.', product_ids: 'Product Numbers', products: 'Products', items: 'Items',
   batch_number: 'Batch Number', batches: 'Batches', batch_id: 'Batch No.', source_batch_id: 'From Batch No.',
   supplier_name: 'Supplier name', supplier_id: 'Supplier No.', purchase_number: 'Purchase Number', purchase_id: 'Purchase No.',
   transaction_number: 'Transaction Number', linked_transaction_id: 'Transaction No.', po_number: 'Order Number',

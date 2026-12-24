@@ -12,6 +12,7 @@ import { AuthService }        from './auth.service';
 import { UserService }        from './user.service';
 import { CategoryService }    from './category.service';
 import { ProductService }     from './product.service';
+import { ProductMergeService } from './product-merge.service';
 import { BatchService }       from './batch.service';
 import { TransactionService } from './transaction.service';
 import { ShiftService }       from './shift.service';
@@ -37,6 +38,7 @@ export class ServiceContainer {
   private _user?:        UserService;
   private _category?:   CategoryService;
   private _product?:    ProductService;
+  private _productMerge?: ProductMergeService;
   private _batch?:      BatchService;
   private _transaction?: TransactionService;
   private _shift?:      ShiftService;
@@ -100,6 +102,18 @@ export class ServiceContainer {
       this.repos.batch,
       this.bus,
       this.batch
+    ));
+  }
+
+  get productMerge(): ProductMergeService {
+    return (this._productMerge ??= new ProductMergeService(
+      this.repos.productMerge,
+      this.product,
+      this.repos.product,
+      this.repos.batch,
+      this.repos.cycleCount,
+      this.repos.countRound,
+      this.bus
     ));
   }
 

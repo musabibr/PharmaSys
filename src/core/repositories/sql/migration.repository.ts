@@ -102,9 +102,22 @@ export class MigrationRepository {
         min_stock_level INTEGER DEFAULT 0 CHECK(min_stock_level >= 0),
         requires_expiry INTEGER NOT NULL DEFAULT 1,
         is_active INTEGER DEFAULT 1,
+        merged_into INTEGER REFERENCES products(id),
+        other_names TEXT,
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         updated_at TEXT DEFAULT (datetime('now', 'localtime')),
         FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
+      )`,
+      // Products that were entered twice. `before` is what it takes to separate them again.
+      `CREATE TABLE IF NOT EXISTS product_merges (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kept_id INTEGER NOT NULL REFERENCES products(id),
+        gone_id INTEGER NOT NULL REFERENCES products(id),
+        before TEXT NOT NULL,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        undone_by INTEGER REFERENCES users(id),
+        undone_at TEXT
       )`,
       `CREATE TABLE IF NOT EXISTS batches (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -124,6 +137,7 @@ export class MigrationRepository {
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         updated_at TEXT DEFAULT (datetime('now', 'localtime')),
         price_manually_set_at TEXT,
+        merged_from INTEGER REFERENCES products(id),
         FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE RESTRICT
       )`,
       `CREATE TABLE IF NOT EXISTS transactions (
@@ -518,6 +532,8 @@ export class MigrationRepository {
       'CREATE INDEX IF NOT EXISTS idx_transactions_voided_at ON transactions(voided_at) WHERE is_voided = 1',
       'CREATE INDEX IF NOT EXISTS idx_purchases_created ON purchases(created_at)',
       'CREATE INDEX IF NOT EXISTS idx_products_active_name ON products(is_active, name)',
+      'CREATE INDEX IF NOT EXISTS idx_products_merged ON products(merged_into) WHERE merged_into IS NOT NULL',
+      'CREATE INDEX IF NOT EXISTS idx_product_merges_gone ON product_merges(gone_id)',
       // Report performance indexes
       'CREATE INDEX IF NOT EXISTS idx_expenses_date_method ON expenses(expense_date, payment_method)',
       'CREATE INDEX IF NOT EXISTS idx_batches_product_status_expiry ON batches(product_id, status, expiry_date)',
@@ -779,6 +795,13 @@ export class MigrationRepository {
       'ALTER TABLE cycle_count_items ADD COLUMN corrected_by INTEGER REFERENCES users(id)',
       'ALTER TABLE cycle_count_items ADD COLUMN corrected_at TEXT',
       'ALTER TABLE cycle_count_items ADD COLUMN outdated INTEGER NOT NULL DEFAULT 0');
+
+    // Merged products: into which one, under what it is found since, and which batches came along.
+    await this._migrateColumn('products', 'merged_into',
+      'ALTER TABLE products ADD COLUMN merged_into INTEGER REFERENCES products(id)',
+      'ALTER TABLE products ADD COLUMN other_names TEXT');
+    await this._migrateColumn('batches', 'merged_from',
+      'ALTER TABLE batches ADD COLUMN merged_from INTEGER REFERENCES products(id)');
 
     await this._migrateCashReceived();
 

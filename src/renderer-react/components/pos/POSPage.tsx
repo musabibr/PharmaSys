@@ -7,6 +7,7 @@ import { useShiftStore } from '@/stores/shift.store';
 import { useSettingsStore } from '@/stores/settings.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useCartStore, type CartItem } from '@/stores/cart.store';
+import { PRODUCTS_CHANGED } from '@/stores/products.store';
 import { api } from '@/api';
 import type { Transaction } from '@/api/types';
 import { ProductGrid } from './ProductGrid';
@@ -40,8 +41,8 @@ export function POSPage() {
   // Refresh product grid when products are edited in other tabs (e.g. inventory)
   useEffect(() => {
     const handler = () => setProductRefreshKey((k) => k + 1);
-    window.addEventListener('pharmasys:products-changed', handler);
-    return () => window.removeEventListener('pharmasys:products-changed', handler);
+    window.addEventListener(PRODUCTS_CHANGED, handler);
+    return () => window.removeEventListener(PRODUCTS_CHANGED, handler);
   }, []);
 
   const shiftOpen = !shiftsEnabled || currentShift != null || isAdmin;

@@ -26,6 +26,30 @@ export function productRoutes(services: ServiceContainer): Router {
     res.json({ data: product ?? null });
   }));
 
+  // Products that were entered twice
+  router.get('/look-alikes', requireMicroPerm('inventory.products.manage'), handle(async (req, res) => {
+    const { first, second } = req.query;
+    res.json({ data: await services.productMerge.getLookAlikes(first && second ? [Number(first), Number(second)] : undefined) });
+  }));
+
+  router.post('/look-alikes/different', requireMicroPerm('inventory.products.manage'), handle(async (req, res) => {
+    await services.productMerge.markDifferent(req.body.firstId, req.body.secondId, req.body.different === true, req.user!.id);
+    res.json({ data: { success: true } });
+  }));
+
+  router.get('/merges', requireMicroPerm('inventory.products.manage'), handle(async (_req, res) => {
+    res.json({ data: await services.productMerge.getMerges() });
+  }));
+
+  router.post('/merges', requireMicroPerm('inventory.products.manage'), handle(async (req, res) => {
+    res.status(201).json({ data: await services.productMerge.merge(req.body.keepId, req.body.goneId, req.body.options ?? {}, req.user!.id) });
+  }));
+
+  router.post('/merges/:id/undo', requireMicroPerm('inventory.products.manage'), handle(async (req, res) => {
+    await services.productMerge.undo(Number(req.params.id), req.user!.id);
+    res.json({ data: { success: true } });
+  }));
+
   router.get('/:id', requireAuth, handle(async (req, res) => {
     res.json({ data: await services.product.getById(Number(req.params.id)) });
   }));

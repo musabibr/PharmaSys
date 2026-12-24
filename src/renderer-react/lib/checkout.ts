@@ -40,6 +40,7 @@ export function buildSale(items: CartItem[], form: CheckoutForm): CreateTransact
       unit_type: item.unit_type,
       unit_price: item.unit_price,
       discount_percent: item.discount_percent,
+      conversion_factor: item.conversion_factor,
     })),
   };
 

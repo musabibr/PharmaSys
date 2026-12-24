@@ -1,9 +1,9 @@
 import type {
   Batch, BulkCreateProductInput, CorrectedCount, CountableProduct, CountEntry, CountPart, CountPartDetails, CountRound, CountRoundDetails,
   CountRoundInput, CountRoundSummary, CreateBatchInput, CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry, FinishCount, ImportedRow,
-  MissingProduct, UpdateBatchInput,
+  LookAlikePair, LookAlikeProduct, MergeOptions, MissingProduct, ProductMerge, UpdateBatchInput,
 } from '../../core/types/models';
-export type { Batch, BulkCreateProductInput, ImportedRow };
+export type { Batch, BulkCreateProductInput, ImportedRow, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge };
 
 // ─── Domain types (public-facing subset from core/types/models.ts) ──────────
 // These are duplicated from the backend to decouple the Vite build pipeline.
@@ -174,6 +174,8 @@ export interface Product {
   selling_price?: number;
   /** Effective child selling price from FIFO batch (override > base) */
   selling_price_child?: number;
+  /** Names and barcodes of products that were merged into this one, one a line. */
+  other_names?: string | null;
 }
 
 export interface Transaction {
@@ -1076,6 +1078,11 @@ export interface PharmaSysApi {
     bulkCreate(items: BulkCreateProductInput[]): Promise<ImportedRow[]>;
     getDeleteInfo(id: number): Promise<{ has_stock: boolean; batch_count: number; txn_count: number } | undefined>;
     bulkDelete(ids: number[]): Promise<{ deleted: number[]; errors: Array<{ id: number; reason: string }> }>;
+    getLookAlikes(ids?: [number, number]): Promise<{ total: number; pairs: LookAlikePair[] }>;
+    markDifferent(firstId: number, secondId: number, different: boolean): Promise<{ success: boolean }>;
+    getMerges(): Promise<ProductMerge[]>;
+    merge(keepId: number, goneId: number, options?: MergeOptions): Promise<ProductMerge>;
+    unmerge(mergeId: number): Promise<{ success: boolean }>;
   };
 
   batches: {

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, FileSpreadsheet } from 'lucide-react';
 import { useNumberSetting } from '@/stores/settings.store';
-import { cn, formatCost, formatCurrency, formatExpiryMMYY, formatQuantity, pageOf } from '@/lib/utils';
+import { cn, formatCost, formatCurrency, formatExpiryMMYY, formatQuantity, isolated, pageOf } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { PageTurner } from '@/components/ui/data-pagination';
@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { nameKey } from '../../../core/common/purchase-match';
 import { ACTION_LABELS } from './ImportOptions';
-import { addsStock, baseQuantity, errorsOf, isImported, priceConflicts, sellingPrice, type ImportAction, type ImportRow } from './import-rows';
+import { addsStock, baseQuantity, errorsOf, isImported, isOpen, priceConflicts, sellingPrice, type ImportAction, type ImportRow } from './import-rows';
 
 const PAGE_SIZE = 15;
 
@@ -20,17 +20,19 @@ interface ImportPreviewProps {
   rows: ImportRow[];
   /** Change the rows `which` picks. */
   onChange: (which: (row: ImportRow) => boolean, change: Partial<Pick<ImportRow, 'selected' | 'action'>>) => void;
+  /** Say whether the rows `which` picks are the products they look like; null asks again. */
+  onAnswer: (which: (row: ImportRow) => boolean, isAlike: boolean | null) => void;
   canUpdate: boolean;
 }
 
 /** The rows of a file before they are imported: what will happen to each, and what is wrong with it. */
-export function ImportPreview({ fileName, rows, onChange, canUpdate }: ImportPreviewProps) {
+export function ImportPreview({ fileName, rows, onChange, onAnswer, canUpdate }: ImportPreviewProps) {
   const { t } = useTranslation();
   const usualMarkup = useNumberSetting('default_markup_percent');
   const [currentPage, setCurrentPage] = useState(1);
-  const [onlyToCheck, setOnlyToCheck] = useState(false);
+  const [filter, setFilter] = useState<'check' | 'alike' | null>(null);
 
-  const { valid, imported, existing, conflicts, toCheck, unusedPrice } = useMemo(() => {
+  const { valid, imported, existing, conflicts, toCheck, alike, unusedPrice } = useMemo(() => {
     const imported = rows.filter(isImported);
     const conflicts = priceConflicts(rows);
     return {
@@ -39,11 +41,14 @@ export function ImportPreview({ fileName, rows, onChange, canUpdate }: ImportPre
       existing: rows.filter(row => row.product),
       conflicts,
       toCheck: rows.filter(row => errorsOf(row).length > 0 || conflicts.has(row.number)),
+      alike: rows.filter(row => row.alike),
       unusedPrice: imported.some(row => row.sellPrice > 0 && !sellingPrice(row, 0)),
     };
   }, [rows]);
-  const filtered = onlyToCheck && toCheck.length > 0;
-  const { rows: shown, page, pages } = pageOf(filtered ? toCheck : rows, currentPage, PAGE_SIZE);
+  const open = alike.filter(isOpen).length;
+  const filtered = filter === 'check' && toCheck.length > 0;
+  const { rows: shown, page, pages } = pageOf(filtered ? toCheck : filter === 'alike' ? alike : rows, currentPage, PAGE_SIZE);
+  const show = (next: typeof filter) => { setFilter(next); setCurrentPage(1); };
   const commonAction = existing.every(row => row.action === existing[0].action) ? existing[0]?.action : undefined;
 
   return (
@@ -57,7 +62,7 @@ export function ImportPreview({ fileName, rows, onChange, canUpdate }: ImportPre
             variant="outline"
             size="sm"
             className={cn('h-7 text-xs', valid.length < rows.length ? 'text-destructive' : 'text-warning')}
-            onClick={() => { setOnlyToCheck(!filtered); setCurrentPage(1); }}
+            onClick={() => show(filtered ? null : 'check')}
           >
             <AlertTriangle className="me-1 h-3 w-3" />
             {filtered ? t('Show all rows') : t('Show rows to check: {{n}}', { n: toCheck.length })}
@@ -70,6 +75,23 @@ export function ImportPreview({ fileName, rows, onChange, canUpdate }: ImportPre
           </div>
         )}
       </div>
+
+      {alike.length > 0 && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+          <span className="min-w-60 flex-1">
+            {open > 0
+              ? <><span className="font-medium">{t('Rows that look like products you have, written in another way: {{n}}', { n: open })}</span> {t('Are they the same?')}</>
+              : t('Rows that look like products you have are all decided.')}
+          </span>
+          <Button size="sm" variant="outline" className="h-7" onClick={() => show(filter === 'alike' ? null : 'alike')}>{filter === 'alike' ? t('Show all rows') : t('Check them')}</Button>
+          {open > 0 && (
+            <>
+              <Button size="sm" variant="outline" className="h-7" onClick={() => onAnswer(isOpen, true)}>{t('All are the same')}</Button>
+              <Button size="sm" variant="outline" className="h-7" onClick={() => onAnswer(isOpen, false)}>{t('All are new products')}</Button>
+            </>
+          )}
+        </div>
+      )}
 
       <ScrollArea className="min-h-0 flex-1 rounded-md border">
         <Table>
@@ -115,7 +137,8 @@ export function ImportPreview({ fileName, rows, onChange, canUpdate }: ImportPre
                   <TableCell className="text-xs text-muted-foreground">{row.number}</TableCell>
                   <TableCell className="max-w-72">
                     <span className="font-medium">{row.name || '—'}</span>
-                    {row.product && nameKey(row.product.name) !== nameKey(row.name) && (
+                    {row.alike && <AlikeAnswer row={row} onAnswer={isAlike => onAnswer(other => other === row, isAlike)} />}
+                    {row.product && !row.isAlike && nameKey(row.product.name) !== nameKey(row.name) && (
                       <span className="block text-xs text-muted-foreground">{t('Same barcode as {{name}}', { name: row.product.name })}</span>
                     )}
                     {errors.map(error => <span key={error} className="block text-xs text-destructive">{error}</span>)}
@@ -150,6 +173,29 @@ export function ImportPreview({ fileName, rows, onChange, canUpdate }: ImportPre
       )}
       <PageTurner page={page} pages={pages} onPageChange={setCurrentPage} className="shrink-0 justify-center" />
     </>
+  );
+}
+
+/** Whether the row is the product it looks like: the question, or what was said. */
+function AlikeAnswer({ row: { alike, isAlike }, onAnswer }: { row: ImportRow; onAnswer: (isAlike: boolean | null) => void }) {
+  const { t } = useTranslation();
+  const name = isolated(alike!.product.name);
+  if (isAlike !== null) {
+    return (
+      <span className="block text-xs text-muted-foreground">
+        {isAlike ? t('The goods go to {{name}}', { name }) : t('Another product than {{name}}', { name })}{' '}
+        <button type="button" className="text-foreground underline" onClick={() => onAnswer(null)}>{t('Change the answer')}</button>
+      </span>
+    );
+  }
+  return (
+    <span className="mt-1 block space-y-1 rounded border border-amber-500/40 bg-amber-500/10 p-1.5 text-xs">
+      <span className="block">{t('Is it this product?')} <bdi className="font-medium">{alike!.product.name}</bdi></span>
+      <span className="flex flex-wrap gap-1.5">
+        <Button size="sm" className="h-6 px-2 text-xs" onClick={() => onAnswer(true)}>{t('Yes, use this one')}</Button>
+        <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => onAnswer(false)}>{t('No, it is another product')}</Button>
+      </span>
+    </span>
   );
 }
 

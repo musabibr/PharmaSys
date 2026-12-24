@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { api } from '@/api';
@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { PART_ORDER_LABELS } from '@/lib/labels';
 import { cn } from '@/lib/utils';
+import { LookAlikesNotice } from '../LookAlikes';
 import { cutIntoParts, PART_SIZES, type PartOrder } from '../../../../core/common/count-parts';
 
 /** Finding, counting and typing in takes about this long. */
@@ -35,9 +36,10 @@ export function StartRoundDialog({ round, onSaved, onClose }: Props) {
   const [order, setOrder] = useState<PartOrder>(round?.order_by ?? 'category');
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     api.cycleCounts.getProducts().then((all) => setProducts(all.filter((p) => p.on_hand > 0)), (err: Error) => setError(err.message));
   }, []);
+  useEffect(load, [load]);
 
   const parts = useMemo(() => (products ? cutIntoParts(products, order, size).length : null), [products, order, size]);
   const countedBefore = products?.filter((p) => p.last_counted_at).length ?? 0;
@@ -70,6 +72,7 @@ export function StartRoundDialog({ round, onSaved, onClose }: Props) {
         </DialogHeader>
         <div className="-m-1 min-h-0 flex-1 space-y-5 overflow-y-auto p-1">
           {error && <p className="text-sm text-destructive">{error}</p>}
+          {!round && <LookAlikesNotice counting onChange={load} />}
           <fieldset className="space-y-2">
             <legend className="mb-2 text-sm font-medium">{t('How many products at a time?')}</legend>
             <div className="flex gap-2">

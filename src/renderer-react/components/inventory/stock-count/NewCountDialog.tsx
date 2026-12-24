@@ -138,7 +138,7 @@ function ProductPicker({ products, chosen, onChange }: {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const listed = useMemo(
-    () => (search.trim() ? products.filter((p) => matches(search.trim(), p.name, p.generic_name, p.barcode, p.category_name)) : products),
+    () => (search.trim() ? products.filter((p) => matches(search.trim(), p.name, p.generic_name, p.barcode, p.other_names, p.category_name)) : products),
     [products, search]
   );
   const { rows, page: current, pages } = pageOf(listed, page, ROWS);

@@ -137,6 +137,21 @@ contextBridge.exposeInMainWorld('api', {
 
         bulkDelete: (ids) =>
             invoke('products:bulkDelete', ids),
+
+        getLookAlikes: (ids) =>
+            invoke('products:getLookAlikes', ids),
+
+        markDifferent: (firstId, secondId, different) =>
+            invoke('products:markDifferent', { firstId, secondId, different }),
+
+        getMerges: () =>
+            invoke('products:getMerges'),
+
+        merge: (keepId, goneId, options) =>
+            invoke('products:merge', { keepId, goneId, options }),
+
+        unmerge: (mergeId) =>
+            invoke('products:unmerge', mergeId),
     },
 
     // ════════════════════════════════════════

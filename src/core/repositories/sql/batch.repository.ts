@@ -1,6 +1,7 @@
 import type { BaseRepository } from './base.repository';
 import { containsText } from './search';
 import { packPriceSql, unitPriceSql } from './price-sql';
+import { coversSql, holderSql } from './merged-products';
 import type { IBatchRepository, IFIFOBatch } from '../../types/repositories';
 import type {
   Batch, BatchStatus, CreateBatchInput, UpdateBatchInput,
@@ -10,6 +11,10 @@ import type {
 import type { PriceColumns } from '../../common/batch-prices';
 import { TODAY_SQL } from '../../common/expiry';
 import { PAGINATION } from '../../common/constants';
+
+/** The product a batch came in for, whatever that was merged into since. */
+const BATCH_OWNER = '(SELECT COALESCE(merged_from, product_id) FROM batches WHERE id = ?)';
+
 export class BatchRepository implements IBatchRepository {
   constructor(private readonly base: BaseRepository) {}
 
@@ -87,7 +92,7 @@ export class BatchRepository implements IBatchRepository {
     }
 
     if (filters.search) {
-      const match = containsText(['p.name', 'p.generic_name', 'p.barcode', 'b.batch_number'], filters.search);
+      const match = containsText(['p.name', 'p.generic_name', 'p.barcode', 'p.other_names', 'b.batch_number'], filters.search);
       sql += ` AND ${match.sql}`;
       params.push(...match.params);
     }
@@ -104,7 +109,7 @@ export class BatchRepository implements IBatchRepository {
     if (filters.status) { conditions.push('b.status = ?');              params.push(filters.status); }
     if (filters.category_id) { conditions.push('p.category_id = ?');   params.push(filters.category_id); }
     if (filters.search) {
-      const match = containsText(['p.name', 'b.batch_number'], filters.search);
+      const match = containsText(['p.name', 'p.other_names', 'b.batch_number'], filters.search);
       conditions.push(match.sql);
       params.push(...match.params);
     }
@@ -266,16 +271,18 @@ export class BatchRepository implements IBatchRepository {
   }
 
   /**
-   * The last stock count that has set the product's stock after this batch came
-   * in, after this adjustment, or after this sale. The stock is right since
-   * then, whatever the record turns out to have been.
+   * The last stock count that has set the stock of the batch's product after
+   * the batch came in, or after this adjustment or this sale of it. The stock
+   * is right since then, whatever the record turns out to have been.
    */
-  async getCountSince(productId: number, record: { batch: number } | { adjustment: number } | { sale: number }): Promise<number | undefined> {
-    const [column, id] = 'batch' in record ? ['last_batch_id', record.batch]
+  async getCountSince(batchId: number, record: { adjustment: number } | { sale: number } | null): Promise<number | undefined> {
+    const [column, id] = !record ? ['last_batch_id', batchId]
       : 'sale' in record ? ['last_transaction_id', record.sale] : ['last_adjustment_id', record.adjustment];
     return (await this.base.getOne<{ id: number }>(
-      `SELECT cycle_count_id AS id FROM cycle_count_items
-       WHERE product_id = ? AND status = 'verified' AND ${column} >= ? ORDER BY counted_at DESC, id DESC LIMIT 1`, [productId, id]
+      `WITH ${holderSql(BATCH_OWNER)}
+       SELECT i.cycle_count_id AS id FROM cycle_count_items i JOIN cycle_counts c ON c.id = i.cycle_count_id
+       WHERE i.product_id IN (SELECT product_id FROM holder) AND i.status = 'verified' AND i.${column} >= ? AND ${coversSql('i.product_id', 'c')}
+       ORDER BY i.counted_at DESC, i.id DESC LIMIT 1`, [batchId, id]
     ))?.id;
   }
 
@@ -287,10 +294,13 @@ export class BatchRepository implements IBatchRepository {
     ));
   }
 
-  /** The count no longer stands for the product's stock, because what it booked was taken back. */
-  async dropCounted(countId: number, productId: number): Promise<void> {
+  /** The count no longer stands for the stock of the batch's product, because what it booked was taken back. */
+  async dropCounted(countId: number, batchId: number): Promise<void> {
     await this.base.run(
-      `UPDATE cycle_count_items SET status = 'counted' WHERE cycle_count_id = ? AND product_id = ? AND status = 'verified'`, [countId, productId]
+      `UPDATE cycle_count_items SET status = 'counted' WHERE status = 'verified' AND id IN (
+         WITH ${holderSql(BATCH_OWNER)}
+         SELECT i.id FROM cycle_count_items i JOIN cycle_counts c ON c.id = i.cycle_count_id
+         WHERE i.cycle_count_id = ? AND ${coversSql('i.product_id', 'c')})`, [batchId, countId]
     );
   }
 
@@ -315,7 +325,7 @@ export class BatchRepository implements IBatchRepository {
     if (filters.start_date) { conditions.push("ia.created_at >= ?"); params.push(filters.start_date + ' 00:00:00'); }
     if (filters.end_date)   { conditions.push("ia.created_at <= ?"); params.push(filters.end_date + ' 23:59:59'); }
     if (filters.search?.trim()) {
-      const match = containsText(['p.name', 'b.batch_number', 'ia.reason'], filters.search);
+      const match = containsText(['p.name', 'p.other_names', 'b.batch_number', 'ia.reason'], filters.search);
       conditions.push(match.sql);
       params.push(...match.params);
     }
@@ -545,10 +555,11 @@ export class BatchRepository implements IBatchRepository {
     await this.base.runImmediate(
       `UPDATE batches SET
          quantity_base = CAST(ROUND(quantity_base * 1.0 * ? / ?) AS INTEGER),
+         status = CASE WHEN status = 'active' AND CAST(ROUND(quantity_base * 1.0 * ? / ?) AS INTEGER) = 0 THEN 'sold_out' ELSE status END,
          version = version + 1,
          updated_at = datetime('now', 'localtime')
        WHERE product_id = ?`,
-      [newCf, oldCf, productId]
+      [newCf, oldCf, newCf, oldCf, productId]
     );
     const after = new Map((await this.getMovementTotals(productId)).map((b) => [b.id, b]));
     for (const old of before) {
@@ -562,6 +573,11 @@ export class BatchRepository implements IBatchRepository {
         reason: `Pack size changed from ${oldCf} to ${newCf}`, type: 'correction', user_id: userId,
       });
     }
+  }
+
+  /** Per batch: units on hand that its invoices, sales and adjustments don't explain, such as stock from before the invoices. */
+  async getUnexplained(productId: number): Promise<Array<[number, number]>> {
+    return (await this.getMovementTotals(productId)).map((b) => [b.id, b.on_hand - b.received + b.gone]);
   }
 
   /** Per batch: units on hand, received on invoices, and gone (sold − returned + adjusted out). */
