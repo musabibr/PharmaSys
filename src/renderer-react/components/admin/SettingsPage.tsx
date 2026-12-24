@@ -24,6 +24,8 @@ import {
   ArrowLeftRight,
 } from 'lucide-react';
 import { api } from '@/api';
+import { followShop } from '@/lib/language';
+import { SECURITY_QUESTIONS } from '@/lib/security-questions';
 import { useSettingsStore } from '@/stores/settings.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { Button } from '@/components/ui/button';
@@ -80,14 +82,6 @@ interface BackupEntry {
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
-
-const SECURITY_QUESTIONS = [
-  "What is your mother's maiden name?",
-  'What was the name of your first pet?',
-  'What city were you born in?',
-  'What is your favorite book?',
-  'What was your childhood nickname?',
-];
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -196,6 +190,7 @@ export function SettingsPage() {
 
   // ── Security Settings (admin-only) ──────────────────────────────────────
   const [sessionTimeout, setSessionTimeout] = useState('0');
+  const [loginNames, setLoginNames] = useState(true);
   const [lockoutAttempts, setLockoutAttempts] = useState('5');
   const [lockoutDuration, setLockoutDuration] = useState('15');
   const [savingSecurity, setSavingSecurity] = useState(false);
@@ -264,6 +259,7 @@ export function SettingsPage() {
       setReturnWindowDays(number('return_window_days'));
       setVoidWindowHours(number('void_window_hours'));
       setSessionTimeout(number('session_timeout_minutes'));
+      setLoginNames(s['login_show_names'] !== 'false');
       setLockoutAttempts(number('account_lockout_attempts'));
       setLockoutDuration(number('account_lockout_duration_minutes'));
       setBankAccounts(parseBankAccounts(s['bank_config']));
@@ -402,8 +398,7 @@ export function SettingsPage() {
         }
       }
 
-      // Reload settings into Zustand store — App.tsx useEffect will
-      // automatically apply the new language/dir when storedLanguage changes
+      if (language !== (settings['language'] || 'en')) followShop(language);
       await loadSettings();
       setSettings((prev) => ({ ...prev, ...keys }));
       toast.success(t('System preferences saved'));
@@ -467,6 +462,7 @@ export function SettingsPage() {
         session_timeout_minutes: sessionTimeout,
         account_lockout_attempts: lockoutAttempts,
         account_lockout_duration_minutes: lockoutDuration,
+        login_show_names: String(loginNames),
       },
       setSavingSecurity,
       'Security settings saved'
@@ -1384,6 +1380,16 @@ export function SettingsPage() {
                         value={lockoutDuration}
                         onChange={(e) => setLockoutDuration(e.target.value)}
                       />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <Switch id="login-names" checked={loginNames} onCheckedChange={setLoginNames} />
+                    <div>
+                      <Label htmlFor="login-names">{t('Names on the login page')}</Label>
+                      <p className="text-xs text-muted-foreground">
+                        {t('Active users who have logged in on a computer choose their name there. Turned off, everybody types the username.')}
+                      </p>
                     </div>
                   </div>
 

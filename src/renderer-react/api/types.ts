@@ -148,6 +148,14 @@ export interface User {
   updated_at: string;
 }
 
+/** What the login page is told about the people it remembers. */
+export interface LoginUsers {
+  /** Off in Settings: every user types their name. */
+  show_names: boolean;
+  lock_minutes: number;
+  users: Array<{ username: string; full_name: string; role: UserRole; tries_left: number; locked_seconds: number }>;
+}
+
 export interface Category {
   id: number;
   name: string;
@@ -626,6 +634,7 @@ export interface ShiftExpectedCash {
 
 export interface AppInfo {
   isFirstLaunch: boolean;
+  businessName: string;
   version?: string;
   platform?: string;
   arch?: string;
@@ -1056,6 +1065,7 @@ export interface PythonPdfParsedRow {
 export interface PharmaSysApi {
   auth: {
     login(username: string, password: string): Promise<User | { error: string }>;
+    getLoginUsers(usernames: string[]): Promise<LoginUsers>;
     logout(): Promise<void>;
     getCurrentUser(): Promise<(User & { must_change_password: number }) | null>;
     changePassword(currentPassword: string, newPassword: string): Promise<{ success: boolean; error?: string }>;

@@ -17,6 +17,7 @@ import { DeviceSetupWizard } from '@/components/setup/DeviceSetupWizard';
 import { AppShell } from '@/components/layout/AppShell';
 import { useFirstPage } from '@/components/layout/Sidebar';
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute';
+import { showLanguageOfShop } from '@/lib/language';
 import { INVENTORY_PAGE } from '@/lib/permissions';
 import {
   AuditPage, BulkPriceUpdatePage, CashExchangesPage, CashFlowPage, DashboardPage, DeviceSetupPage, ExpensesPage,
@@ -92,12 +93,9 @@ export function App() {
   // Sync language from settings — reacts to actual stored value changes
   useEffect(() => {
     if (settingsLoaded && storedLanguage) {
-      i18n.changeLanguage(storedLanguage);
-      document.documentElement.dir = storedLanguage === 'ar' ? 'rtl' : 'ltr';
-      document.documentElement.lang = storedLanguage;
-      try { localStorage.setItem('pharmasys-lang', storedLanguage); } catch { /* ignore */ }
+      showLanguageOfShop(storedLanguage);
     }
-  }, [settingsLoaded, storedLanguage, i18n]);
+  }, [settingsLoaded, storedLanguage]);
 
   // Notify main process that renderer is ready + listen for startup generation results
   useEffect(() => {

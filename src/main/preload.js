@@ -35,6 +35,10 @@ contextBridge.exposeInMainWorld('api', {
         login: (username, password) =>
             invoke('auth:login', { username, password }),
 
+        /** Which of these people may still log in, before anyone has. */
+        getLoginUsers: (usernames) =>
+            invoke('auth:getLoginUsers', usernames),
+
         logout: () =>
             invoke('auth:logout'),
 

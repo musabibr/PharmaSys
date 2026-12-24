@@ -6,6 +6,7 @@ import { PUBLIC_USER_COLUMNS } from './user.repository';
 export class AuthRepository implements IAuthRepository {
   constructor(private readonly base: BaseRepository) {}
 
+  /** Capital letters make no difference, unless two names differ by nothing else. */
   async findByUsername(username: string): Promise<User | undefined> {
     return await this.base.getOne<User>(
       `SELECT id, username, password_hash, full_name, role,
@@ -15,9 +16,26 @@ export class AuthRepository implements IAuthRepository {
               security_question, security_answer_hash,
               security_answer_failed_attempts, security_answer_locked_until,
               created_at, updated_at
-       FROM users WHERE username = ? AND is_active = 1`,
-      [username]
+       FROM users WHERE username = ? COLLATE NOCASE AND is_active = 1
+       ORDER BY username = ? DESC, id LIMIT 1`,
+      [username, username]
     );
+  }
+
+  /** Those of these names who may log in. */
+  async findActive(usernames: string[]): Promise<Array<Pick<User, 'username' | 'full_name' | 'role' | 'failed_login_attempts' | 'locked_until'>>> {
+    if (usernames.length === 0) return [];
+    return await this.base.getAll(
+      `SELECT username, full_name, role, failed_login_attempts, locked_until
+       FROM users WHERE is_active = 1 AND username COLLATE NOCASE IN (${usernames.map(() => '?').join(', ')})
+       ORDER BY full_name COLLATE NOCASE, id`,
+      usernames
+    );
+  }
+
+  /** How many people may log in. */
+  async countActive(): Promise<number> {
+    return (await this.base.getOne<{ n: number }>('SELECT COUNT(*) AS n FROM users WHERE is_active = 1'))!.n;
   }
 
   /** The salt in front of a password's hash is new for every password. */

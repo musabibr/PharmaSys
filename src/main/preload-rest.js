@@ -189,6 +189,8 @@ contextBridge.exposeInMainWorld('api', {
       return { success: true, user: result.user };
     },
 
+    getLoginUsers: async (usernames) => ask('POST', '/api/v1/auth/login-users', { usernames }),
+
     logout: async () => {
       const answer = send('POST', '/api/v1/auth/logout', {});
       _token = null; // logged out here even if the server can't be reached

@@ -43,18 +43,10 @@ describe('Auth flow', () => {
     expect(result.user.role).toBe('cashier');
   });
 
-  it('isFirstLaunch returns true when admin has default password', async () => {
-    expect(await ctx.services.auth.isFirstLaunch()).toBe(true);
-  });
-
   it('password change works', async () => {
     await ctx.services.auth.changePassword(adminUser.id, 'admin123', 'newpass123');
     const result = await ctx.services.auth.login('admin', 'newpass123');
     expect(result.user.id).toBe(adminUser.id);
-  });
-
-  it('isFirstLaunch returns false after password change', async () => {
-    expect(await ctx.services.auth.isFirstLaunch()).toBe(false);
   });
 
   it('restore admin password for remaining tests', async () => {

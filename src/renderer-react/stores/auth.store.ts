@@ -11,6 +11,8 @@ interface AuthState {
   currentUser: User | null;
   isAuthenticated: boolean;
   isFirstLaunch: boolean;
+  /** For the login page, which can't read the settings yet. */
+  shopName: string;
   isLoading: boolean;
   /** The session ended by itself. The page waits under a password prompt (SessionLock). */
   locked: 'expired' | 'idle' | null;
@@ -44,6 +46,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   currentUser: null,
   isAuthenticated: false,
   isFirstLaunch: false,
+  shopName: '',
   isLoading: true,
   locked: null,
 
@@ -54,7 +57,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       currentUser: user, locked: null,
       // With a password they were given, LoginPage first asks for a new one
       // and then calls completeLogin().
-      isAuthenticated: user.must_change_password !== 1,
+      isAuthenticated: user.must_change_password !== 1 && password !== 'admin123', // which everybody knows
     });
     return user;
   },
@@ -108,7 +111,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   loadAppInfo: async () => {
     try {
       const info = await api.app.info();
-      set({ isFirstLaunch: info.isFirstLaunch });
+      set({ isFirstLaunch: info.isFirstLaunch, shopName: info.businessName ?? '' });
     } catch {
       // Ignore
     }

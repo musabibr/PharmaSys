@@ -15,6 +15,11 @@ export function authRoutes(services: ServiceContainer, sessions: Sessions): Rout
     res.json({ data: { user: result.user, mustChangePassword: result.mustChangePassword, token } });
   }));
 
+  // POST /api/v1/auth/login-users: what the login page shows of the people it remembers
+  router.post('/login-users', handle(async (req, res) => {
+    res.json({ data: await services.auth.getLoginUsers(req.body.usernames) });
+  }));
+
   // POST /api/v1/auth/logout
   router.post('/logout', (req, res) => {
     if (req.user) services.auth.logout(req.user);

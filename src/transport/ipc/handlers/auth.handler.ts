@@ -15,6 +15,11 @@ export function registerAuthHandlers(
     return { success: true, user: result.user };
   }, { requireAuth: false });
 
+  // What the login page shows of the people it remembers
+  router.handle('auth:getLoginUsers', async (_user, usernames: string[]) => {
+    return await services.auth.getLoginUsers(usernames);
+  }, { requireAuth: false });
+
   // Logout
   router.handle('auth:logout', async (user) => {
     if (user) services.auth.logout(user);

@@ -3,9 +3,9 @@ import { useTranslation } from 'react-i18next';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Loader2, Lock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { isolated } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth.store';
+import { PasswordField } from './PasswordField';
 
 /**
  * Covers everything when a session ends by itself. The page underneath stays as
@@ -55,14 +55,11 @@ export function SessionLock() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="unlock-password">
-                {t('Password')} ({currentUser?.username})
-              </Label>
-              <Input
+              <PasswordField
                 id="unlock-password"
-                type="password"
+                label={`${t('Password')} (${isolated(currentUser?.full_name ?? '')})`}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={setPassword}
                 autoComplete="current-password"
                 autoFocus
               />

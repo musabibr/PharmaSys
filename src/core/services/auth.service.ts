@@ -4,9 +4,10 @@ import type { AuthRepository } from '../repositories/sql/auth.repository';
 import type { UserRepository } from '../repositories/sql/user.repository';
 import type { SettingsRepository } from '../repositories/sql/settings.repository';
 import type { EventBus }       from '../events/event-bus';
-import type { UserPublic } from '../types/models';
+import type { LoginUsers, User, UserPublic } from '../types/models';
 import { Validate }             from '../common/validation';
-import { hashPassword, verifyPassword } from '../common/passwords';
+import { hashPassword, verifyPassword, verifyTyped } from '../common/passwords';
+import { otherKeyboard }         from '../common/keyboard';
 import { numberSetting }        from '../common/number-settings';
 import { ValidationError, NotFoundError, AuthenticationError, PermissionError } from '../types/errors';
 
@@ -52,7 +53,7 @@ export class AuthService {
   async login(username: string, password: string): Promise<LoginResult> {
     const uname = Validate.requiredString(username, 'Username', 50);
 
-    const user = await this.repo.findByUsername(uname);
+    const user = await this._find(uname);
 
     if (!user) {
       // Consistent timing: still hash to prevent timing-based username enumeration
@@ -68,7 +69,7 @@ export class AuthService {
       );
     }
 
-    const valid = verifyPassword(password, user.password_hash);
+    const valid = verifyTyped(password, user.password_hash);
 
     if (!valid) {
       // Counting starts again once a lock has run out.
@@ -108,6 +109,36 @@ export class AuthService {
     };
   }
 
+  /** By the name as typed, also if the keyboard was set to the other language. */
+  private async _find(typed: string): Promise<User | undefined> {
+    for (const name of [typed, ...otherKeyboard(typed)]) {
+      const user = await this.repo.findByUsername(name);
+      if (user) return user;
+    }
+    return undefined;
+  }
+
+  /**
+   * For the login page: which of the people a computer remembers may still log
+   * in, and how long they have to wait after wrong passwords. Tells nothing
+   * about names that the asker doesn't know.
+   */
+  async getLoginUsers(usernames: string[]): Promise<LoginUsers> {
+    if (!Array.isArray(usernames)) throw new ValidationError('Usernames must be a list', 'usernames');
+    const names = usernames.slice(0, 20).map((name) => Validate.requiredString(name, 'Username', 50));
+    const allowed = numberSetting('account_lockout_attempts', await this.settings.get('account_lockout_attempts'));
+    const found = await this.repo.findActive(names);
+    return {
+      show_names: (await this.settings.get('login_show_names')) !== 'false',
+      lock_minutes: numberSetting('account_lockout_duration_minutes', await this.settings.get('account_lockout_duration_minutes')),
+      users: found.map(({ username, full_name, role, failed_login_attempts, locked_until }) => ({
+        username, full_name, role,
+        tries_left: allowed - (locked_until ? 0 : failed_login_attempts ?? 0),
+        locked_seconds: isLocked(locked_until) ? Math.ceil((new Date(locked_until!).getTime() - Date.now()) / 1000) : 0,
+      })),
+    };
+  }
+
   /** For someone who just proved who they are, or changed their own password. */
   async loginOf(userId: number): Promise<Login> {
     return { userId, salt: await this.repo.getPasswordSalt(userId) ?? '' };
@@ -130,7 +161,7 @@ export class AuthService {
     const user = await this.repo.findByUsername(userPublic?.username ?? '');
     if (!user) throw new NotFoundError('User', userId);
 
-    if (!verifyPassword(currentPassword, user.password_hash)) {
+    if (!verifyTyped(currentPassword, user.password_hash)) {
       throw new AuthenticationError('Current password is incorrect');
     }
 
@@ -169,7 +200,7 @@ export class AuthService {
 
   async getSecurityQuestion(username: string): Promise<{ question: string | null }> {
     const uname = Validate.requiredString(username, 'Username', 50);
-    return await this.repo.getSecurityQuestion(uname);
+    return await this.repo.getSecurityQuestion((await this._find(uname))?.username ?? uname);
   }
 
   async resetPasswordWithSecurityAnswer(
@@ -177,8 +208,9 @@ export class AuthService {
     answer: string,
     newPassword: string
   ): Promise<void> {
-    const uname = Validate.requiredString(username, 'Username', 50);
+    const typed = Validate.requiredString(username, 'Username', 50);
     Validate.passwordString(newPassword, 'New password');
+    const uname = (await this._find(typed))?.username ?? typed;
 
     const user = await this.repo.findForSecurityReset(uname);
     if (!user || !user.security_question || !user.security_answer_hash) {
@@ -196,7 +228,7 @@ export class AuthService {
     }
 
     const normalised = answer.trim().toLowerCase();
-    const valid = verifyPassword(normalised, user.security_answer_hash);
+    const valid = verifyTyped(normalised, user.security_answer_hash);
 
     if (!valid) {
       const attempts = (user.security_answer_locked_until ? 0 : user.security_answer_failed_attempts ?? 0) + 1;
@@ -293,7 +325,8 @@ export class AuthService {
   }
 
   async isFirstLaunch(): Promise<boolean> {
-    // Check if admin password is still the default 'admin123'
+    // A new shop: nobody but the administrator, who has not chosen a password yet
+    if (await this.repo.countActive() > 1) return false;
     const admin = await this.repo.findByUsername('admin');
     if (!admin) return true;
     return verifyPassword('admin123', admin.password_hash);

@@ -161,9 +161,9 @@ describe('limits for devices on the network', () => {
     expect(answers.filter((a) => a.status === 'rejected')).toEqual([]);
   });
 
-  it('stops guessing passwords after ten tries', async () => {
-    for (let i = 0; i < 12; i++) await till.api.auth.login('sara', 'secret-123'); // right ones don't count
-    for (let i = 0; i < 10; i++) await refused(till.api.auth.login(`nobody-${i}`, 'guess')).toMatchObject({ statusCode: 401 });
+  it('stops guessing passwords after thirty tries', async () => {
+    for (let i = 0; i < 32; i++) await till.api.auth.login('sara', 'secret-123'); // right ones don't count
+    for (let i = 0; i < 30; i++) await refused(till.api.auth.login(`nobody-${i}`, 'guess')).toMatchObject({ statusCode: 401 });
     await refused(till.api.auth.login('nobody', 'guess')).toMatchObject({ code: 'RATE_LIMIT_EXCEEDED', statusCode: 429 });
   });
 

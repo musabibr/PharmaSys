@@ -20,6 +20,7 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('auth.getCurrentUser');
   await ask('products.getAll'); // refused
   await ask('auth.login', 'admin', 'wrong');
+  await ask('auth.getLoginUsers', ['ADMIN', 'nobody']);
   await ask('auth.login', 'admin', 'admin123');
   await ask('auth.getCurrentUser');
   await ask('auth.changePassword', 'wrong', 'new-secret-1');

@@ -70,6 +70,14 @@ export interface UserPublic {
   updated_at: string;
 }
 
+/** What the login page is told about the people it remembers. */
+export interface LoginUsers {
+  /** Off in Settings: every user types their name. */
+  show_names: boolean;
+  lock_minutes: number;
+  users: Array<{ username: string; full_name: string; role: UserRole; tries_left: number; locked_seconds: number }>;
+}
+
 // ─── Category ───
 
 export interface Category {
@@ -1699,4 +1707,5 @@ export interface AppInfo {
   version: string;
   isDev: boolean;
   isFirstLaunch: boolean;
+  businessName: string;
 }

@@ -394,5 +394,7 @@
   "Batch \"{{1}}\" was changed again since, so this can no longer be undone. Edit the batch instead.": "عُدّلت الدفعة «{{1}}» مرة أخرى بعد ذلك، فلم يعد التراجع ممكنًا. عدّل الدفعة بدلًا من ذلك.",
   "Batch \"{{1}}\" was already sold from, counted or changed, so it can no longer be undone. Edit the batch or take it out of stock instead.": "بيع من الدفعة «{{1}}» أو جُردت أو عُدّلت، فلم يعد التراجع ممكنًا. عدّلها أو أخرجها من المخزون بدلًا من ذلك.",
   "Choose what to take out of stock": "اختر ما تريد إخراجه من المخزون",
-  "The same batch is in the list twice": "الدفعة نفسها مكررة في القائمة"
+  "The same batch is in the list twice": "الدفعة نفسها مكررة في القائمة",
+  "Usernames must be a list": "يجب أن تكون أسماء المستخدمين في قائمة",
+  "No security question set for this account": "لا يوجد سؤال أمان لهذا الحساب"
 }

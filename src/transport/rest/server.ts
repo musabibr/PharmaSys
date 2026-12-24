@@ -74,8 +74,9 @@ export function createApp(services: ServiceContainer): Application {
     message: { error: 'Too many requests. Please try again in a minute.', code: 'RATE_LIMIT_EXCEEDED' },
   });
   // Wrong passwords and security answers from one device. Right ones don't count.
+  // Several people share a till, and an account is locked long before this.
   const guessLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000, max: 10, skipSuccessfulRequests: true,
+    windowMs: 15 * 60 * 1000, max: 30, skipSuccessfulRequests: true,
     standardHeaders: true, legacyHeaders: false,
     message: { error: 'Too many attempts. Please try again in 15 minutes.', code: 'RATE_LIMIT_EXCEEDED' },
   });

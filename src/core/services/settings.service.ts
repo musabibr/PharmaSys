@@ -18,7 +18,7 @@ const ALLOWED_KEYS = new Set([
   // Internal / migration
   'money_migration_manual_needed', 'money_migration_completed',
   'session_timeout_minutes', 'account_lockout_attempts',
-  'account_lockout_duration_minutes', 'shifts_enabled',
+  'account_lockout_duration_minutes', 'login_show_names', 'shifts_enabled',
   'recurring_generation_mode', 'recurring_generation_hour',
   'return_window_shifts', 'return_window_days', 'void_window_hours',
   'daily_count_products',
