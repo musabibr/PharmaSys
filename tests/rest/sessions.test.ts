@@ -169,7 +169,8 @@ describe('limits for devices on the network', () => {
 
   it('says so when a request is too big or garbled', async () => {
     await till.api.auth.login('admin', 'admin123');
-    await refused(till.api.held.save([{ note: 'x'.repeat(2_000_000) }])).toMatchObject({ code: 'PAYLOAD_TOO_LARGE', statusCode: 413 });
+    await till.api.held.save([{ note: 'x'.repeat(2_000_000) }]); // a large import is as big
+    await refused(till.api.held.save([{ note: 'x'.repeat(26_300_000) }])).toMatchObject({ code: 'PAYLOAD_TOO_LARGE', statusCode: 413 });
     const res = await fetch(`${till.serverUrl}/api/v1/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"username":' });
     expect([res.status, await res.json()]).toEqual([400, { error: 'The request could not be read', code: 'INVALID_REQUEST' }]);
   });

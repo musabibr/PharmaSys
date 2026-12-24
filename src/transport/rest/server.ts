@@ -4,7 +4,7 @@
  */
 
 import * as path                     from 'path';
-import express, { type Application } from 'express';
+import express, { type Application, type RequestHandler } from 'express';
 import cors                          from 'cors';
 import rateLimit                     from 'express-rate-limit';
 import type { ServiceContainer }     from '../../core/services/index';
@@ -12,6 +12,7 @@ import { expressErrorHandler }       from '../middleware/error-handler';
 import { identify }                  from '../middleware/auth.middleware';
 import { onlyOnce }                  from '../middleware/only-once';
 import { PROTOCOL, identityOf }      from '../identity';
+import { MAX_REQUEST_BYTES }         from '../limits';
 import { Sessions }                  from './sessions';
 
 import { authRoutes }                from './routes/auth.routes';
@@ -60,8 +61,6 @@ export function createApp(services: ServiceContainer, dataPath?: string): Applic
     allowedHeaders: ['Content-Type', 'Authorization', 'x-session-token', 'Idempotency-Key'],
     maxAge: 2 * 60 * 60, // or else a browser asks for permission before nearly every request
   }));
-  app.use(express.json({ limit: '1mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
   // Security headers
   app.use((_req, res, next) => {
@@ -119,7 +118,12 @@ export function createApp(services: ServiceContainer, dataPath?: string): Applic
   api.use('/requests',     savedRequestRoutes(services));
   api.use('/live',         liveRoutes(services));
 
-  app.use('/api/v1', identify(sessions), strangerLimiter, onlyOnce(services), api);
+  // An import of a few thousand products is a large request; strangers have no reason to send one.
+  const small = express.json({ limit: '1mb' });
+  const large = express.json({ limit: MAX_REQUEST_BYTES });
+  const readBody: RequestHandler = (req, res, next) => (req.user ? large : small)(req, res, next);
+
+  app.use('/api/v1', identify(sessions), strangerLimiter, readBody, onlyOnce(services), api);
 
   // 404 handler
   app.use((_req, res) => {
