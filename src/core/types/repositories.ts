@@ -195,6 +195,7 @@ export interface ITransactionInsertData {
   customer_phone: string | null;
   notes: string | null;
   parent_transaction_id: number | null;
+  cart_id?: string | null;
   created_at?: string | null;
 }
 
@@ -217,6 +218,7 @@ export interface ITransactionRepository {
   getAll(filters: TransactionFilters): Promise<PaginatedResult<Transaction>>;
   getById(id: number): Promise<Transaction | undefined>;
   getItems(transactionId: number): Promise<TransactionItem[]>;
+  getIdByCart(cartId: string): Promise<number | undefined>;
   insert(data: ITransactionInsertData): Promise<number>; // returns new transaction id
   insertItem(data: ITransactionItemInsertData): Promise<void>;
   markVoided(id: number, reason: string, voidedBy: number): Promise<void>;

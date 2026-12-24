@@ -1154,6 +1154,8 @@ export interface PharmaSysApi {
     create(transactionData: unknown): Promise<Transaction>;
     getAll(filters?: unknown): Promise<PaginatedResult<Transaction>>;
     getById(id: number): Promise<Transaction>;
+    /** The sale a cart of one's own became, or null. */
+    getByCart(cartId: string): Promise<Transaction | null>;
     void(id: number, reason: string, force?: boolean): Promise<{ success: boolean }>;
     getReturnedQty(originalTxnId: number): Promise<Record<string, number>>;
     createReturn(returnData: unknown): Promise<Transaction>;

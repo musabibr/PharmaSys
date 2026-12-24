@@ -31,6 +31,10 @@ export function transactionRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.transaction.getSalesByProduct(filtersFrom<ProductSaleFilters>(req)) });
   }));
 
+  router.get('/by-cart/:cart', requireMicroPerm('pos.sales'), handle(async (req, res) => {
+    res.json({ data: await services.transaction.getByCart(String(req.params.cart), req.user!.id) });
+  }));
+
   router.get('/:id', requireAuth, handle(async (req, res) => {
     res.json({ data: await own.getTransaction(services, req.user!, Number(req.params.id)) });
   }));

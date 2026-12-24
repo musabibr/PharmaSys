@@ -290,6 +290,9 @@ contextBridge.exposeInMainWorld('api', answersFailures({
         getById: (id) =>
             invoke('transactions:getById', id),
 
+        getByCart: (cartId) =>
+            invoke('transactions:getByCart', cartId),
+
         // userId injected server-side — only id and reason needed
         // force: admin-only flag to bypass stock checks on return voids
         void: (id, reason, force = false) =>

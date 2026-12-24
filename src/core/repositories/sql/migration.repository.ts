@@ -164,6 +164,7 @@ export class MigrationRepository {
         voided_by INTEGER,
         voided_at TEXT,
         parent_transaction_id INTEGER REFERENCES transactions(id),
+        cart_id TEXT,
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         FOREIGN KEY (user_id) REFERENCES users(id),
         FOREIGN KEY (shift_id) REFERENCES shifts(id),
@@ -479,6 +480,7 @@ export class MigrationRepository {
       'CREATE INDEX IF NOT EXISTS idx_batches_expiry ON batches(expiry_date)',
       'CREATE INDEX IF NOT EXISTS idx_transactions_created ON transactions(created_at)',
       'CREATE INDEX IF NOT EXISTS idx_transactions_shift ON transactions(shift_id)',
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_cart ON transactions(cart_id) WHERE cart_id IS NOT NULL',
       // With the quantity, the Stock Ledger can add up every line without reading the table.
       'CREATE INDEX IF NOT EXISTS idx_transaction_items_product_txn ON transaction_items(product_id, transaction_id, quantity_base)',
       'CREATE INDEX IF NOT EXISTS idx_transaction_items_batch ON transaction_items(batch_id)',
@@ -800,6 +802,7 @@ export class MigrationRepository {
     await this._migrateColumn('products', 'merged_into',
       'ALTER TABLE products ADD COLUMN merged_into INTEGER REFERENCES products(id)',
       'ALTER TABLE products ADD COLUMN other_names TEXT');
+    await this._migrateColumn('transactions', 'cart_id', 'ALTER TABLE transactions ADD COLUMN cart_id TEXT');
     await this._migrateColumn('batches', 'merged_from',
       'ALTER TABLE batches ADD COLUMN merged_from INTEGER REFERENCES products(id)');
 

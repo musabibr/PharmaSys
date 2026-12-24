@@ -89,6 +89,8 @@ export class TransactionService {
     rights: SaleRights = { discounts: true, bankTransfers: true },
   ): Promise<Transaction> {
     Validate.id(userId, 'User');
+    const earlier = await this._soldBefore(input, userId);
+    if (earlier) return earlier;
     if (!input.items || input.items.length === 0) {
       throw new ValidationError('Sale must contain at least one item', 'items');
     }
@@ -110,6 +112,8 @@ export class TransactionService {
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
       try {
         return await this.base.inTransaction(async () => {
+          const meanwhile = await this._soldBefore(data, userId);
+          if (meanwhile) return meanwhile;
           const lines = await this._deductFIFO(data.items, rights.discounts);
           const sale = await this._commitTransaction(data, lines, userId, shiftId, null);
           if (data.cash_exchange) {
@@ -134,6 +138,23 @@ export class TransactionService {
       }
     }
     throw new ConflictError('Sale could not be committed after 3 retries. Please try again.');
+  }
+
+  /** The sale a cart of this user became, if it was sold. */
+  async getByCart(cartId: string, userId: number): Promise<Transaction | null> {
+    const id = await this.repo.getIdByCart(Validate.requiredString(cartId, 'Cart', 64));
+    const sale = id === undefined ? undefined : await this.repo.getById(id);
+    return sale?.user_id === userId ? sale : null;
+  }
+
+  /** A till that got no answer sends its cart again. */
+  private async _soldBefore(data: CreateTransactionInput, userId: number): Promise<Transaction | null> {
+    if (!data.cart_id) return null;
+    const sale = await this.getByCart(data.cart_id, userId);
+    if (sale && sale.total_amount !== data.total_amount) {
+      throw new BusinessRuleError(`This cart was already sold as ${sale.transaction_number}. Clear the cart and start a new sale.`);
+    }
+    return sale;
   }
 
   async createReturn(data: CreateReturnInput, userId: number, userRole?: string): Promise<Transaction> {
@@ -898,6 +919,7 @@ export class TransactionService {
       customer_phone:        data.customer_phone ?? null,
       notes:                 data.notes ?? null,
       parent_transaction_id: parentTxnId,
+      cart_id: data.cart_id ?? null,
       created_at: null,
     });
 

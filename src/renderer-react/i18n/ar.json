@@ -2617,5 +2617,7 @@
   "Save and start": "الحفظ والبدء",
   "Hide": "إخفاء",
   "Show": "إظهار",
-  "Caps Lock is on.": "مفتاح Caps Lock مفعّل."
+  "Caps Lock is on.": "مفتاح Caps Lock مفعّل.",
+  "Your last sale was saved: receipt {{number}}. The cart is empty again.": "تم حفظ آخر عملية بيع: الفاتورة {{number}}. السلة فارغة من جديد.",
+  "Your cart is back as you left it.": "عادت السلة كما تركتها."
 }

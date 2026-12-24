@@ -35,7 +35,13 @@ export interface QuantityResult {
 }
 
 interface CartState {
+  /** Goes with the sale. The server sells a cart once. */
+  id: string;
   items: CartItem[];
+  /** Whose cart is kept on this computer until it is sold. */
+  owner: number | null;
+  /** Take up the cart of this user, as it was. Returns whether there was one. */
+  openFor: (userId: number) => boolean;
   /** Add an item, merging into an existing matching line instead of always
    *  creating a new one (H1). */
   addItem: (item: CartItem) => QuantityResult;
@@ -79,8 +85,37 @@ function sameLine(a: CartItem, b: CartItem): boolean {
     && a.discount_percent === b.discount_percent;
 }
 
+/** A cart left behind longer than a working day is no longer wanted. */
+const KEEP_MS = 12 * 60 * 60 * 1000;
+const placeOf = (userId: number) => `pharmasys-cart-${userId}`;
+
+function keep({ id, items, owner }: CartState): void {
+  if (owner === null) return;
+  try {
+    if (items.length === 0) localStorage.removeItem(placeOf(owner));
+    else localStorage.setItem(placeOf(owner), JSON.stringify({ id, items, at: Date.now() }));
+  } catch { /* the cart itself still works */ }
+}
+
+function kept(userId: number): Pick<CartState, 'id' | 'items'> | null {
+  try {
+    const { id, items, at } = JSON.parse(localStorage.getItem(placeOf(userId)) ?? 'null') ?? {};
+    return typeof id === 'string' && Array.isArray(items) && items.length > 0 && Date.now() - at < KEEP_MS ? { id, items } : null;
+  } catch {
+    return null;
+  }
+}
+
 export const useCartStore = create<CartState>((set, get) => ({
+  id: crypto.randomUUID(),
   items: [],
+  owner: null,
+
+  openFor: (userId) => {
+    const cart = kept(userId);
+    set({ owner: userId, ...(cart ?? { id: crypto.randomUUID(), items: [] }) });
+    return cart !== null;
+  },
 
   addItem: (item) => {
     const items = get().items;
@@ -149,7 +184,7 @@ export const useCartStore = create<CartState>((set, get) => ({
     set({ items });
   },
 
-  clear: () => set({ items: [] }),
+  clear: () => set({ id: crypto.randomUUID(), items: [] }),
 
   getSubtotal: () => cartTotals(get().items).gross,
 
@@ -159,3 +194,5 @@ export const useCartStore = create<CartState>((set, get) => ({
 
   getItemCount: () => get().items.length,
 }));
+
+useCartStore.subscribe(keep);

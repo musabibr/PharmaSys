@@ -23,7 +23,10 @@ export interface OpenPair extends Omit<DoubledSale, 'items' | 'likely'> {
 export class DoubledSaleRepository {
   constructor(private readonly base: BaseRepository) {}
 
-  /** Look for them among the sales since the last time. Each sale is compared with the equal one before it. */
+  /**
+   * Look for them among the sales since the last time. Each sale is compared
+   * with the equal one before it. Two with a cart of their own are two sales.
+   */
   async search(withinSeconds: number): Promise<void> {
     await this.base.inTransaction(async () => {
       const last = (await this.base.getOne<{ id: number }>('SELECT COALESCE(MAX(id), 0) AS id FROM transactions'))!.id;
@@ -33,12 +36,13 @@ export class DoubledSaleRepository {
         `INSERT OR IGNORE INTO look_alikes (kind, first_id, second_id)
          SELECT 'sale', a.id, b.id
          FROM (
-           SELECT id, created_at, LAG(id) OVER (
+           SELECT id, created_at, cart_id, LAG(id) OVER (
              PARTITION BY user_id, total_amount, payment_method, COALESCE(reference_number, ''), COALESCE(customer_name, '') ORDER BY id
            ) AS before
            FROM transactions WHERE id > ? AND transaction_type = 'sale' AND is_voided = 0
          ) b JOIN transactions a ON a.id = b.before
          WHERE ROUND((julianday(b.created_at) - julianday(a.created_at)) * 86400) BETWEEN 0 AND ?
+           AND (a.cart_id IS NULL OR b.cart_id IS NULL)
            AND ${goodsOf('a.id')} = ${goodsOf('b.id')}`,
         [searched - OVERLAP, withinSeconds]
       );

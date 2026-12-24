@@ -3,6 +3,7 @@ import type { User, UserRole } from '@/api/types';
 import type { PermissionKey } from '@/lib/permissions';
 import { resolvePermissions, hasPermission, hasAnyPermission } from '@/lib/permissions';
 import { api } from '@/api';
+import { takeUpCart } from '@/lib/kept-cart';
 import { useCartStore } from './cart.store';
 import { useShiftStore } from './shift.store';
 
@@ -52,7 +53,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   login: async (username: string, password: string) => {
     const user = await signIn(username, password);
-    useCartStore.getState().clear();
+    void takeUpCart(user.id);
     set({
       currentUser: user, locked: null,
       // With a password they were given, LoginPage first asks for a new one
@@ -102,6 +103,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         : result;
       const u = user as User | null;
       const authenticated = !!u && u.must_change_password !== 1;
+      if (authenticated) void takeUpCart(u.id);
       set({ currentUser: u, isAuthenticated: authenticated, isLoading: false });
     } catch {
       set({ currentUser: null, isAuthenticated: false, isLoading: false });

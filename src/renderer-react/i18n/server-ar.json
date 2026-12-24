@@ -396,5 +396,7 @@
   "Choose what to take out of stock": "اختر ما تريد إخراجه من المخزون",
   "The same batch is in the list twice": "الدفعة نفسها مكررة في القائمة",
   "Usernames must be a list": "يجب أن تكون أسماء المستخدمين في قائمة",
-  "No security question set for this account": "لا يوجد سؤال أمان لهذا الحساب"
+  "No security question set for this account": "لا يوجد سؤال أمان لهذا الحساب",
+  "This cart was already sold as {{1}}. Clear the cart and start a new sale.": "تم بيع هذه السلة من قبل بالفاتورة {{1}}. أفرغ السلة وابدأ عملية بيع جديدة.",
+  "Cart": "السلة"
 }

@@ -370,6 +370,7 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     create:     async (transactionData) => post('/api/v1/transactions/sale', transactionData),
     getAll:     async (filters)         => get(`/api/v1/transactions${qs(filters)}`),
     getById:    async (id)              => get(`/api/v1/transactions/${id}`),
+    getByCart:  async (cartId)          => get(`/api/v1/transactions/by-cart/${encodeURIComponent(cartId)}`),
 
     void: async (id, reason, force = false) =>
       post(`/api/v1/transactions/${id}/void`, { reason, force }),

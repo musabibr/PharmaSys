@@ -929,6 +929,8 @@ export interface UpdateBatchInput {
 
 export interface CreateTransactionInput {
   transaction_type: TransactionType;
+  /** The cart this sale is made of. A cart is sold once: sent again, it gets the sale from the first time. */
+  cart_id?: string;
   /** Sum of the lines after their own discounts. */
   subtotal: number;
   /** Discount on the whole sale only; line discounts are already in the lines. */

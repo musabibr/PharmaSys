@@ -119,6 +119,7 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   const bank = await ask('transactions.create', sale({ payment_method: 'bank_transfer', bank_name: '12', reference_number: '001' }));
   await ask('transactions.create', sale({ items: [] }));
   await ask('transactions.getById', sold.id);
+  await ask('transactions.getByCart', 'a-cart-nobody-sold');
   await ask('transactions.createReturn', { original_transaction_id: sold.id, items: [{ batch_id: sold.items[0].batch_id, quantity: 4, unit_type: 'child' }], notes: 'wrong size' });
   await ask('transactions.getReturnedQty', sold.id);
   await ask('transactions.void', bank.id, 'mistake');

@@ -20,11 +20,12 @@ export interface CheckoutForm {
 }
 
 /** The sale exactly as the till sends it. The server refuses it unless it adds up to `total_amount`. */
-export function buildSale(items: CartItem[], form: CheckoutForm): CreateTransactionInput {
+export function buildSale(items: CartItem[], form: CheckoutForm, cartId?: string): CreateTransactionInput {
   const { net } = cartTotals(items);
   const total = net - form.extraDiscount;
   const sale: CreateTransactionInput = {
     transaction_type: 'sale',
+    cart_id: cartId,
     // The lines carry their own discounts, so only the extra discount is sent
     // here. Sending both took every line discount off twice.
     subtotal: net,

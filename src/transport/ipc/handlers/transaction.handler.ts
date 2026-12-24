@@ -18,6 +18,10 @@ export function registerTransactionHandlers(router: IpcRouter, services: Service
     return await services.transaction.createSale(data, user!.id, user!.role, saleRights(user!));
   }, { permission: 'pos.sales' });
 
+  router.handle('transactions:getByCart', async (user, cartId: string) => {
+    return await services.transaction.getByCart(cartId, user!.id);
+  }, { permission: 'pos.sales' });
+
   router.handle('transactions:return', async (user, data: CreateReturnInput) => {
     return await own.createReturn(services, user!, data);
   });
