@@ -16,6 +16,7 @@ export interface KeptLines {
 export interface PurchaseDraft extends PurchaseDetails, KeptLines {
   step: PurchaseStep;
   pdfFileName: string;
+  /** Typed by hand, in the form that earlier versions had. */
   manualItems: MatchedItem[];
   manualMode: 'items' | 'total';
   savedAt: string;
@@ -42,7 +43,7 @@ export function readDraft(manual: boolean): PurchaseDraft | null {
   }
 }
 
-export function writeDraft(manual: boolean, draft: Omit<PurchaseDraft, 'savedAt'>): void {
+export function writeDraft(manual: boolean, draft: Omit<PurchaseDraft, 'savedAt' | 'manualItems' | 'manualMode'> & Partial<PurchaseDraft>): void {
   try {
     localStorage.setItem(manual ? KEY_MANUAL : KEY, JSON.stringify({ ...draft, savedAt: new Date().toISOString() }));
   } catch { /* nothing can be stored here */ }

@@ -139,17 +139,16 @@ describe('the next receipt number', () => {
     expect(await next()).toBe(`TXN-${today}-10001`);
   });
 
-  it('counts purchases and orders for each date by themselves', async () => {
-    const { base, purchase, purchaseOrder } = ctx.repos;
-    const numbers = async (day: string) => [await purchase.getNextNumber(day), await purchaseOrder.nextNumber(day)];
-    expect(await numbers('20260105')).toEqual(['PUR-20260105-001', 'PO-20260105-001']);
+  it('counts purchases for each date by themselves', async () => {
+    const { base, purchase } = ctx.repos;
+    const next = (day: string) => purchase.getNextNumber(day);
+    expect(await next('20260105')).toBe('PUR-20260105-001');
     const { id } = await ctx.services.purchase.createSupplier({ name: 'Nile Pharma' }, ADMIN);
     for (const [day, seq] of [['20260105', '009'], ['20260105', '010'], ['20260106', '001'], ['20260105', '003']]) {
       base.db.prepare("INSERT INTO purchases (purchase_number, supplier_id, purchase_date, total_amount, user_id) VALUES (?, ?, '2026-01-05', 100, ?)").run(`PUR-${day}-${seq}`, id, ADMIN);
-      base.db.prepare("INSERT INTO purchase_orders (po_number, supplier_id, order_date, user_id) VALUES (?, ?, '2026-01-05', ?)").run(`PO-${day}-${seq}`, id, ADMIN);
     }
-    expect(await numbers('20260105')).toEqual(['PUR-20260105-011', 'PO-20260105-011']);
-    expect(await numbers('20260106')).toEqual(['PUR-20260106-002', 'PO-20260106-002']);
-    expect(await numbers('202601')).toEqual(['PUR-202601-001', 'PO-202601-001']);
+    expect(await next('20260105')).toBe('PUR-20260105-011');
+    expect(await next('20260106')).toBe('PUR-20260106-002');
+    expect(await next('202601')).toBe('PUR-202601-001');
   });
 });

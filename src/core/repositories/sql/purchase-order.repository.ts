@@ -2,7 +2,6 @@ import type { BaseRepository } from './base.repository';
 import { containsText } from './search';
 import type { PaginatedResult } from '../../types/models';
 import { TODAY_SQL } from '../../common/expiry';
-import { nextNumber } from './next-number';
 
 export type PurchaseOrderStatus = 'draft' | 'sent' | 'closed' | 'cancelled';
 export type ReceiptStatus = 'none' | 'partial' | 'complete';
@@ -77,45 +76,6 @@ const HEADER = `
 export class PurchaseOrderRepository {
   constructor(private readonly base: BaseRepository) {}
 
-  async nextNumber(datePrefix: string): Promise<string> {
-    return nextNumber(this.base, 'purchase_orders', `PO-${datePrefix}`, 3);
-  }
-
-  async insert(data: { po_number: string; supplier_id: number; order_date: string; expected_date: string | null; notes: string | null; user_id: number }): Promise<number> {
-    return await this.base.runReturningId(
-      `INSERT INTO purchase_orders (po_number, supplier_id, order_date, expected_date, notes, user_id) VALUES (?, ?, ?, ?, ?, ?)`,
-      [data.po_number, data.supplier_id, data.order_date, data.expected_date, data.notes, data.user_id]
-    );
-  }
-
-  async updateHeader(id: number, data: { supplier_id: number; order_date: string; expected_date: string | null; notes: string | null }): Promise<void> {
-    await this.base.run(
-      `UPDATE purchase_orders SET supplier_id = ?, order_date = ?, expected_date = ?, notes = ?, updated_at = datetime('now', 'localtime') WHERE id = ?`,
-      [data.supplier_id, data.order_date, data.expected_date, data.notes, id]
-    );
-  }
-
-  async replaceItems(poId: number, items: ReadonlyArray<{ product_id: number; quantity: number; expected_cost_parent: number | null; notes: string | null }>): Promise<void> {
-    await this.base.run(`DELETE FROM purchase_order_items WHERE po_id = ?`, [poId]);
-    for (const i of items) {
-      await this.base.run(
-        `INSERT INTO purchase_order_items (po_id, product_id, quantity, expected_cost_parent, notes) VALUES (?, ?, ?, ?, ?)`,
-        [poId, i.product_id, i.quantity, i.expected_cost_parent, i.notes]
-      );
-    }
-  }
-
-  /** Compare-and-set status change. */
-  async setStatus(id: number, from: readonly PurchaseOrderStatus[], to: PurchaseOrderStatus, extra: { sent?: boolean; closed?: boolean; reason?: string | null } = {}): Promise<number> {
-    return await this.base.runAndGetChanges(
-      `UPDATE purchase_orders SET status = ?, updated_at = datetime('now', 'localtime')
-         ${extra.sent ? `, sent_at = datetime('now', 'localtime')` : ''}
-         ${extra.closed ? `, closed_at = datetime('now', 'localtime'), close_reason = ?` : ''}
-       WHERE id = ? AND status IN (${from.map(() => '?').join(',')})`,
-      [to, ...(extra.closed ? [extra.reason ?? null] : []), id, ...from]
-    );
-  }
-
   async getById(id: number): Promise<PurchaseOrder | undefined> {
     return await this.base.getOne<PurchaseOrder>(`${HEADER} WHERE po.id = ?`, [id]);
   }
@@ -180,25 +140,5 @@ export class PurchaseOrderRepository {
          AND EXISTS (SELECT 1 FROM purchase_order_items i WHERE i.po_id = ? AND i.product_id = purchase_items.product_id)`,
       [poId, purchaseId, poId]
     );
-  }
-
-  /** Last invoice cost per box for each product, from this supplier first, any supplier otherwise. */
-  async getLastCosts(productIds: readonly number[], supplierId: number): Promise<Map<number, number>> {
-    const out = new Map<number, number>();
-    if (productIds.length === 0) return out;
-    const rows = await this.base.getAll<{ product_id: number; same: number | null; any_cost: number | null }>(
-      `SELECT p.id AS product_id,
-              (SELECT pi.cost_per_parent FROM purchase_items pi JOIN purchases pu ON pu.id = pi.purchase_id
-               WHERE pi.product_id = p.id AND pu.supplier_id = ? ORDER BY pu.purchase_date DESC, pi.id DESC LIMIT 1) AS same,
-              (SELECT pi.cost_per_parent FROM purchase_items pi JOIN purchases pu ON pu.id = pi.purchase_id
-               WHERE pi.product_id = p.id ORDER BY pu.purchase_date DESC, pi.id DESC LIMIT 1) AS any_cost
-       FROM products p WHERE p.id IN (${productIds.map(() => '?').join(',')})`,
-      [supplierId, ...productIds]
-    );
-    for (const r of rows) {
-      const cost = r.same ?? r.any_cost;
-      if (cost !== null && cost > 0) out.set(r.product_id, Math.round(cost * 1000) / 1000);
-    }
-    return out;
   }
 }

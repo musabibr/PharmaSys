@@ -9,7 +9,7 @@ import { UNATTENDED_MS, isUserHere, watchInput } from './useIdleLock';
 
 /** Sent to the window with the topics, after the stores have been told. */
 export const OTHERS_CHANGED = 'pharmasys:others-changed';
-export const ALL_TOPICS: LiveTopic[] = ['products', 'stock', 'counts', 'shifts', 'users', 'settings'];
+export const ALL_TOPICS: LiveTopic[] = ['products', 'stock', 'counts', 'shifts', 'users', 'settings', 'orders'];
 
 /** A busy shop has several sales a second. */
 const AT_MOST_EVERY_MS = 3_000;

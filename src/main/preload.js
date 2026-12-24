@@ -633,8 +633,8 @@ contextBridge.exposeInMainWorld('api', answersFailures({
         getProductHistory: (productId, filters) =>
             invoke('purchases:getProductHistory', productId, filters),
 
-        matchContext: (productIds) =>
-            invoke('purchases:matchContext', productIds),
+        matchContext: (productIds, supplierId) =>
+            invoke('purchases:matchContext', productIds, supplierId),
     },
 
     // ════════════════════════════════════════
@@ -647,21 +647,36 @@ contextBridge.exposeInMainWorld('api', answersFailures({
 
         getById: (id) =>
             invoke('purchaseOrders:getById', id),
+    },
 
-        create: (input) =>
-            invoke('purchaseOrders:create', input),
+    // ════════════════════════════════════════
+    //  ORDER LIST: WHAT IS NEEDED
+    // ════════════════════════════════════════
 
-        update: (id, input) =>
-            invoke('purchaseOrders:update', id, input),
+    orderList: {
+        getAll: () =>
+            invoke('orderList:getAll'),
 
-        send: (id) =>
-            invoke('purchaseOrders:send', id),
+        getLow: () =>
+            invoke('orderList:getLow'),
 
-        close: (id, reason) =>
-            invoke('purchaseOrders:close', id, reason),
+        getArrived: (filters) =>
+            invoke('orderList:getArrived', filters),
 
-        receivePrefill: (id) =>
-            invoke('purchaseOrders:receivePrefill', id),
+        add: (input) =>
+            invoke('orderList:add', input),
+
+        addMany: (productIds) =>
+            invoke('orderList:addMany', productIds),
+
+        update: (id, change) =>
+            invoke('orderList:update', id, change),
+
+        remove: (id) =>
+            invoke('orderList:remove', id),
+
+        restore: (id) =>
+            invoke('orderList:restore', id),
     },
 
     // ════════════════════════════════════════
@@ -671,6 +686,8 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     pdf: {
         parsePython: (buffer) =>
             invoke('pdf:parsePython', buffer),
+        save: (html, name) =>
+            invoke('pdf:save', html, name),
     },
 
     // ════════════════════════════════════════

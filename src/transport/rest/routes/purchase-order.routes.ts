@@ -1,13 +1,12 @@
 import { Router } from 'express';
 import type { ServiceContainer } from '../../../core/services/index';
 import type { PurchaseOrderFilters } from '../../../core/services/purchase-order.service';
-import { requireAnyMicroPerm, requireMicroPerm } from '../../middleware/auth.middleware';
+import { requireAnyMicroPerm } from '../../middleware/auth.middleware';
 import { filtersFrom, handle } from '../../middleware/route-helpers';
 
 export function purchaseOrderRoutes(services: ServiceContainer): Router {
   const router = Router();
   const canView = requireAnyMicroPerm(['purchases.view', 'purchases.manage']);
-  const canManage = requireMicroPerm('purchases.manage');
 
   router.get('/', canView, handle(async (req, res) => {
     res.json({ data: await services.purchaseOrder.list(filtersFrom<PurchaseOrderFilters>(req)) });
@@ -15,26 +14,6 @@ export function purchaseOrderRoutes(services: ServiceContainer): Router {
 
   router.get('/:id', canView, handle(async (req, res) => {
     res.json({ data: await services.purchaseOrder.getById(Number(req.params.id)) });
-  }));
-
-  router.get('/:id/receive-prefill', canManage, handle(async (req, res) => {
-    res.json({ data: await services.purchaseOrder.receivePrefill(Number(req.params.id)) });
-  }));
-
-  router.post('/', canManage, handle(async (req, res) => {
-    res.status(201).json({ data: await services.purchaseOrder.create(req.body, req.user!.id) });
-  }));
-
-  router.put('/:id', canManage, handle(async (req, res) => {
-    res.json({ data: await services.purchaseOrder.update(Number(req.params.id), req.body, req.user!.id) });
-  }));
-
-  router.post('/:id/send', canManage, handle(async (req, res) => {
-    res.json({ data: await services.purchaseOrder.send(Number(req.params.id), req.user!.id) });
-  }));
-
-  router.post('/:id/close', canManage, handle(async (req, res) => {
-    res.json({ data: await services.purchaseOrder.close(Number(req.params.id), req.body?.reason, req.user!.id) });
   }));
 
   return router;

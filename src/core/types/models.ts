@@ -1352,7 +1352,7 @@ export interface Purchase {
   alert_days_before: number;
   notes: string | null;
   user_id: number;
-  /** The purchase order this invoice delivers (L4). */
+  /** The order of an earlier version that this invoice delivered. */
   purchase_order_id?: number | null;
   created_at: string;
   updated_at: string;
@@ -1462,6 +1462,10 @@ export interface UpdatePurchaseInput {
 
 export interface CreatePurchaseItemInput {
   product_id?: number;
+  /** The entry of the order list this line brings. Others of the same product are ticked off with it. */
+  needed_id?: number;
+  /** Less came than was wanted, and this much stays on the list. */
+  keep_needed?: { quantity: number; unit?: NeededUnit };
   barcode?: string;
   /** Details from the invoice: an existing product takes them only when it has none. */
   generic_name?: string;
@@ -1518,6 +1522,67 @@ export interface PurchaseMatchContext {
   last_cost_supplier: string | null;
 }
 
+/** One entry of the list of what is needed. */
+export type NeededUnit = 'parent' | 'child';
+export type NeededSource = 'list' | 'till' | 'order';
+
+export interface NeededItem {
+  id: number;
+  /** Null for something the shop never had. */
+  product_id: number | null;
+  name: string;
+  /** In `unit`. Null: not decided. */
+  quantity: number | null;
+  unit: NeededUnit;
+  parent_unit: string;
+  child_unit: string;
+  conversion_factor: number;
+  source: NeededSource;
+  user_id: number | null;
+  username: string | null;
+  created_at: string;
+  /** Sellable stock, in small units. */
+  stock_base: number;
+  /** Sold per week over the last four, in small units. */
+  weekly_base: number;
+}
+
+export interface NeededItemInput {
+  product_id?: number | null;
+  /** For something without a product. If a product has the name, it is that one. */
+  name?: string;
+  quantity?: number | null;
+  unit?: NeededUnit;
+  unit_name?: string | null;
+  source?: 'list' | 'till';
+}
+
+export interface ArrivedItem {
+  id: number;
+  product_id: number | null;
+  name: string;
+  arrived_at: string;
+  parent_unit: string | null;
+  child_unit: string | null;
+  conversion_factor: number;
+  quantity_base: number;
+  purchase_id: number;
+  purchase_number: string;
+  invoice_reference: string | null;
+  supplier_name: string | null;
+}
+
+/** A product that sells and runs out soon. */
+export interface LowProduct {
+  product_id: number;
+  name: string;
+  parent_unit: string;
+  child_unit: string;
+  conversion_factor: number;
+  stock_base: number;
+  weekly_base: number;
+}
+
 export interface CreatePaymentPlanInput {
   type: 'full' | 'installments';
   payment_method?: ExpensePaymentMethod;
@@ -1558,8 +1623,6 @@ export interface CreatePurchaseInput {
     reference_number?: string;
   };
   pending_items?: Array<{ raw_data: string; notes?: string }>;
-  /** The purchase order this invoice delivers (L4). */
-  purchase_order_id?: number | null;
   force_confirm_mismatch?: boolean;
   idempotency_key?: string;
 }

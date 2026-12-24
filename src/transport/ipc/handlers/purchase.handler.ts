@@ -59,8 +59,8 @@ export function registerPurchaseHandlers(router: IpcRouter, services: ServiceCon
   }, { permission: 'purchases.manage' });
 
   // Match step: what each matched product is today (units, stock, prices, last cost).
-  router.handle('purchases:matchContext', async (_user, productIds: number[]) => {
-    return await services.purchase.getMatchContext(productIds);
+  router.handle('purchases:matchContext', async (_user, productIds: number[], supplierId?: number | null) => {
+    return await services.purchase.getMatchContext(productIds, supplierId);
   }, { anyPermission: ['purchases.manage', 'purchases.edit'] });
 
   // "By product": every invoice line for one product.

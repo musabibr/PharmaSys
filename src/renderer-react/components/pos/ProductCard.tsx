@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Package, Info } from 'lucide-react';
+import { Check, ClipboardPlus, Info, Package } from 'lucide-react';
 import type { Product } from '@/api/types';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -22,6 +22,10 @@ interface ProductCardProps {
    *  parent handler (e.g. useCallback((id) => ...)) keeps memo() effective
    *  instead of every card getting a fresh onClick identity every render. */
   onSelect: (productId: number) => void;
+  /** Whether it is on the list of what the shop needs; only shown when it is sold out. */
+  isNeeded: boolean;
+  /** Writes it on that list, or takes it off again. */
+  onNeed: (product: Product) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -50,7 +54,7 @@ function getPrice(product: Product, type: 'parent' | 'child'): number | null {
 // ProductCard
 // ---------------------------------------------------------------------------
 
-function ProductCardImpl({ product, onSelect }: ProductCardProps) {
+function ProductCardImpl({ product, onSelect, isNeeded, onNeed }: ProductCardProps) {
   const { t } = useTranslation();
   const stockLevel = getStockLevel(product);
   const isOutOfStock = stockLevel === 'out';
@@ -63,9 +67,8 @@ function ProductCardImpl({ product, onSelect }: ProductCardProps) {
 
   return (
     <Card
-      role="button"
-      tabIndex={isOutOfStock ? -1 : 0}
-      aria-disabled={isOutOfStock}
+      role={isOutOfStock ? undefined : 'button'}
+      tabIndex={isOutOfStock ? undefined : 0}
       onClick={isOutOfStock ? undefined : handleClick}
       onKeyDown={(e) => {
         if (!isOutOfStock && (e.key === 'Enter' || e.key === ' ')) {
@@ -74,14 +77,14 @@ function ProductCardImpl({ product, onSelect }: ProductCardProps) {
         }
       }}
       className={cn(
-        'group cursor-pointer select-none transition-[transform,box-shadow] duration-150 hover:scale-[0.97] hover:shadow-md',
-        isOutOfStock && 'pointer-events-none opacity-50'
+        'group select-none',
+        isOutOfStock ? 'bg-muted/40' : 'cursor-pointer transition-[transform,box-shadow] duration-150 hover:scale-[0.97] hover:shadow-md'
       )}
     >
       <CardContent className="p-3">
         {/* Product name + usage info icon */}
         <div className="flex items-start gap-1">
-          <p className="min-w-0 flex-1 truncate text-sm font-semibold leading-tight">
+          <p className={cn('min-w-0 flex-1 truncate text-sm font-semibold leading-tight', isOutOfStock && 'opacity-60')}>
             {product.name}
           </p>
           {hasUsageInstructions && (
@@ -118,7 +121,7 @@ function ProductCardImpl({ product, onSelect }: ProductCardProps) {
         )}
 
         {/* Price row */}
-        <div className="mt-2 flex items-baseline gap-2">
+        <div className={cn('mt-2 flex items-baseline gap-2', isOutOfStock && 'opacity-50')}>
           {parentPrice ? (
             <span className="text-sm font-bold tabular-nums text-primary">
               {formatCurrency(parentPrice)}
@@ -135,7 +138,7 @@ function ProductCardImpl({ product, onSelect }: ProductCardProps) {
 
         {/* Stock row */}
         <div className="mt-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+          {!isOutOfStock && <div className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
             <Package className="h-3 w-3 shrink-0" />
             <span className="truncate tabular-nums">
               {formatQuantity(
@@ -145,13 +148,22 @@ function ProductCardImpl({ product, onSelect }: ProductCardProps) {
                 product.conversion_factor
               )}
             </span>
-          </div>
+          </div>}
 
           {/* Stock badge */}
           {stockLevel === 'out' && (
             <Badge variant="destructive" className="shrink-0 px-1.5 py-0 text-[10px] leading-tight">
               {t('Out of Stock')}
             </Badge>
+          )}
+          {isOutOfStock && (
+            <button
+              type="button" aria-pressed={isNeeded} onClick={() => onNeed(product)}
+              className={cn('flex h-7 min-w-0 items-center gap-1 rounded-md border px-2 text-[11px] font-medium', isNeeded ? 'border-success/50 text-success' : 'bg-background hover:bg-accent')}
+            >
+              {isNeeded ? <Check className="h-3.5 w-3.5 shrink-0" /> : <ClipboardPlus className="h-3.5 w-3.5 shrink-0" />}
+              <span className="truncate">{isNeeded ? t('On the list') : t('Write on the list')}</span>
+            </button>
           )}
           {stockLevel === 'low' && (
             <Badge variant="warning" className="shrink-0 px-1.5 py-0 text-[10px] leading-tight">

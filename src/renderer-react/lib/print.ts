@@ -33,19 +33,11 @@ export async function allPages<T>(
   return rows;
 }
 
-/**
- * Print HTML content via a hidden iframe.
- * Handles RTL direction automatically.
- */
-export function printHtml(content: Html) {
-  const iframe = document.createElement('iframe');
-  iframe.style.display = 'none';
-  document.body.appendChild(iframe);
-  const doc = iframe.contentDocument!;
+/** The whole page, as it is printed or saved as a PDF, in the direction of the screens. */
+export function paperPage(content: Html, { portrait = false } = {}): string {
   const dir = document.documentElement.dir || 'ltr';
   const align = dir === 'rtl' ? 'right' : 'left';
-  doc.open();
-  doc.write(`<!DOCTYPE html><html dir="${dir}"><head><style>
+  return `<!DOCTYPE html><html dir="${dir}"><head><meta charset="utf-8"><style>
     body { font-family: 'Noto Kufi Arabic', system-ui, -apple-system, sans-serif; margin: 20px; font-size: ${dir === 'rtl' ? '13px' : '12px'}; ${dir === 'rtl' ? 'line-height: 1.7;' : ''} }
     h2, h3 { margin: 8px 0; }
     table { width: 100%; border-collapse: collapse; margin: 10px 0; }
@@ -59,9 +51,19 @@ export function printHtml(content: Html) {
     .badge-red { background: #fee2e2; color: #dc2626; }
     .badge-yellow { background: #fef3c7; color: #d97706; }
     .badge-green { background: #dcfce7; color: #16a34a; }
-    @page { size: landscape; margin: 10mm; }
+    @page { size: ${portrait ? 'A4 portrait' : 'landscape'}; margin: 10mm; }
     @media print { body { margin: 0; } }
-  </style></head><body>${content.source}</body></html>`);
+  </style></head><body>${content.source}</body></html>`;
+}
+
+/** Prints a page through a hidden frame. */
+export function printHtml(content: Html, options?: { portrait?: boolean }) {
+  const iframe = document.createElement('iframe');
+  iframe.style.display = 'none';
+  document.body.appendChild(iframe);
+  const doc = iframe.contentDocument!;
+  doc.open();
+  doc.write(paperPage(content, options));
   doc.close();
   iframe.contentWindow!.focus();
   iframe.contentWindow!.print();

@@ -106,7 +106,7 @@ export function purchaseRoutes(services: ServiceContainer): Router {
 
   // Match step: what each matched product is today (units, stock, prices, last cost).
   router.post('/match-context', requireAnyMicroPerm(['purchases.manage', 'purchases.edit']), handle(async (req, res) => {
-    res.json({ data: await services.purchase.getMatchContext(req.body?.product_ids) });
+    res.json({ data: await services.purchase.getMatchContext(req.body?.product_ids, req.body?.supplier_id) });
   }));
 
   // "By product": every invoice line for one product.

@@ -22,16 +22,12 @@ interface FormPart {
 interface PurchaseDetailsFormProps extends FormPart {
   /** False while the date is typed in a way that can't be read. */
   onDateValidity: (valid: boolean) => void;
-  /** Received against this order, whose supplier it is. */
-  order?: { po_number: string; supplier_name?: string };
-  /** What the lines add up to; null for an invoice without lines. */
-  linesTotal: number | null;
+  /** What the lines add up to. */
+  linesTotal: number;
   /** The total it is saved with. */
   total: number;
   /** Lines of it that are parked for later. */
   parkedCount: number;
-  /** The total is asked for with the items. */
-  hideTotal?: boolean;
   /** The items. */
   children: ReactNode;
 }
@@ -39,7 +35,7 @@ interface PurchaseDetailsFormProps extends FormPart {
 const whole = (typed: string) => Math.round(Number(typed) || 0);
 
 /** Whose invoice it is, what was bought (`children`), its total, and how it is paid. */
-export function PurchaseDetailsForm({ details, onChange, onDateValidity, order, linesTotal, total, parkedCount, hideTotal, children }: PurchaseDetailsFormProps) {
+export function PurchaseDetailsForm({ details, onChange, onDateValidity, linesTotal, total, parkedCount, children }: PurchaseDetailsFormProps) {
   const { t } = useTranslation();
   return (
     <>
@@ -48,11 +44,6 @@ export function PurchaseDetailsForm({ details, onChange, onDateValidity, order, 
           <CardTitle>{t('Purchase Details')}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          {order && (
-            <div className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
-              {t('Receiving against order {{number}}. Adjust quantities and costs to match the invoice; lines you remove stay open on the order.', { number: order.po_number })}
-            </div>
-          )}
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label>{t('Purchase Date')}</Label>
@@ -65,9 +56,7 @@ export function PurchaseDetailsForm({ details, onChange, onDateValidity, order, 
           </div>
           <div className="space-y-1.5">
             <Label>{t('Supplier')}</Label>
-            {order
-              ? <Input value={order.supplier_name ?? ''} disabled />
-              : <SupplierSelect value={details.supplierId} onChange={supplierId => onChange({ supplierId })} />}
+            <SupplierSelect value={details.supplierId} onChange={supplierId => onChange({ supplierId })} />
           </div>
         </CardContent>
       </Card>
@@ -77,7 +66,7 @@ export function PurchaseDetailsForm({ details, onChange, onDateValidity, order, 
       <Card>
         <CardContent className="pt-5 space-y-4">
           <div className="grid grid-cols-2 gap-4">
-            {!hideTotal && <TotalField details={details} onChange={onChange} linesTotal={linesTotal} parkedCount={parkedCount} />}
+            <TotalField details={details} onChange={onChange} linesTotal={linesTotal} parkedCount={parkedCount} />
             <div className="space-y-1.5">
               <Label>{t('Alert Days Before Due')}</Label>
               <Input type="number" step="1" min="0" max="90" value={details.alertDays} onChange={e => onChange({ alertDays: whole(e.target.value) })} />
@@ -96,10 +85,10 @@ export function PurchaseDetailsForm({ details, onChange, onDateValidity, order, 
   );
 }
 
-/** The invoice's total. With lines it is theirs, unless another one is typed. */
-function TotalField({ details, onChange, linesTotal, parkedCount }: FormPart & { linesTotal: number | null; parkedCount: number }) {
+/** The invoice's total: that of its lines, unless another one is typed. */
+function TotalField({ details, onChange, linesTotal, parkedCount }: FormPart & { linesTotal: number; parkedCount: number }) {
   const { t } = useTranslation();
-  const { totalAmount, totalOverride } = details;
+  const { totalOverride } = details;
   return (
     <div className="space-y-1.5 col-span-2">
       <Label className="flex items-center gap-1.5">
@@ -112,21 +101,14 @@ function TotalField({ details, onChange, linesTotal, parkedCount }: FormPart & {
           </span>
         )}
       </Label>
-      {linesTotal === null ? (
-        <Input
-          type="number" step="1" min="1" placeholder="0" className="text-lg font-semibold h-11"
-          value={totalAmount || ''} onChange={e => onChange({ totalAmount: whole(e.target.value) })}
-        />
-      ) : (
-        <Input
-          type="number" step="1" min="0"
-          className={cn('text-lg font-semibold h-11', totalOverride !== null ? 'border-primary ring-1 ring-primary' : 'bg-muted/50')}
-          value={(totalOverride ?? linesTotal) || ''}
-          onChange={e => { const typed = whole(e.target.value); onChange({ totalOverride: typed === linesTotal ? null : typed }); }}
-        />
-      )}
+      <Input
+        type="number" step="1" min="0"
+        className={cn('text-lg font-semibold h-11', totalOverride !== null ? 'border-primary ring-1 ring-primary' : 'bg-muted/50')}
+        value={(totalOverride ?? linesTotal) || ''}
+        onChange={e => { const typed = whole(e.target.value); onChange({ totalOverride: typed === linesTotal ? null : typed }); }}
+      />
       <p className="text-xs text-muted-foreground">{t('Confirm this matches the supplier invoice total before saving.')}</p>
-      {linesTotal !== null && totalOverride !== null && totalOverride !== linesTotal && (
+      {totalOverride !== null && totalOverride !== linesTotal && (
         <p className="text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1">
           {t('Computed total is {{total}}', { total: formatCurrency(linesTotal) })}
           <button type="button" className="text-primary underline ms-1" onClick={() => onChange({ totalOverride: null })}>{t('Reset')}</button>
@@ -136,7 +118,7 @@ function TotalField({ details, onChange, linesTotal, parkedCount }: FormPart & {
   );
 }
 
-function MethodSelect({ value, onChange, className }: { value: ExpensePaymentMethod; onChange: (method: ExpensePaymentMethod) => void; className?: string }) {
+export function MethodSelect({ value, onChange, className }: { value: ExpensePaymentMethod; onChange: (method: ExpensePaymentMethod) => void; className?: string }) {
   const { t } = useTranslation();
   return (
     <Select value={value} onValueChange={v => onChange(v as ExpensePaymentMethod)}>
@@ -191,7 +173,7 @@ function Payment({ details, onChange, total }: FormPart & { total: number }) {
   );
 }
 
-function AlreadyPaid({ details, onChange, total }: FormPart & { total: number }) {
+export function AlreadyPaid({ details, onChange, total }: FormPart & { total: number }) {
   const { t } = useTranslation();
   const { initialPayment: paid, initialPayMethod, initialPayRef } = details;
   return (
@@ -239,7 +221,7 @@ function AlreadyPaid({ details, onChange, total }: FormPart & { total: number })
 }
 
 /** The instalments still to come, or that they are set later. */
-function Schedule({ details, onChange, total }: FormPart & { total: number }) {
+export function Schedule({ details, onChange, total }: FormPart & { total: number }) {
   const { t } = useTranslation();
   const { initialPayment: paid, deferInstallments, installments } = details;
   // While somebody types in an amount, the box shows what was typed and not what the app would fill in.

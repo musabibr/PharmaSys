@@ -15,6 +15,7 @@ import type {
   PurchasePaymentStatus, StockKept,
 } from '../types/models';
 import type { BatchService } from './batch.service';
+import type { OrderListService } from './order-list.service';
 import type { ProductService, ReceivingProduct } from './product.service';
 import { Validate } from '../common/validation';
 import { Money } from '../common/money';
@@ -26,10 +27,8 @@ import { NotFoundError, ValidationError, BusinessRuleError, InternalError, Total
 import { diffValues } from '../common/audit-diff';
 import { addDaysISO } from '../common/dates';
 
-/** How purchases reach the purchase orders they deliver, without depending on the order service. */
+/** The orders of earlier versions, which an invoice may still belong to. */
 export interface PurchaseOrderLinker {
-  /** Checks the order can take this invoice and links its lines. */
-  attach(purchaseId: number, purchaseOrderId: number, supplierId: number | null): Promise<void>;
   /** Links lines added later to an invoice already matched to an order. */
   relink(purchaseId: number, purchaseOrderId: number): Promise<void>;
 }
@@ -42,8 +41,9 @@ export class PurchaseService {
     private readonly bus:          EventBus,
     private readonly products:     ProductService,
     private readonly batches:      BatchService,
-    /** Matches invoices to purchase orders (L4). */
     private readonly orders?: PurchaseOrderLinker,
+    /** What is needed: goods that arrive are ticked off there. */
+    private readonly needs?: Pick<OrderListService, 'arrived' | 'takenBack' | 'invoicesMerged'>,
   ) {}
 
   // ─── Supplier CRUD ───────────────────────────────────────────────────────────
@@ -405,6 +405,7 @@ export class PurchaseService {
         const changed = await this.batches.takeBack(line, `Purchase ${existing.purchase_number} deleted`, userId);
         if (!changed && !stock_kept.includes(line.product_name!)) stock_kept.push(line.product_name!);
       }
+      await this.needs?.takenBack(id);
     });
 
     this.bus.emit('entity:mutated', {
@@ -545,10 +546,6 @@ export class PurchaseService {
       // 2. Process items (create products/batches/purchase_items)
       if (hasItems) {
         await this._processItems(purchaseId, data.items!, userId);
-      }
-      if (data.purchase_order_id !== undefined && data.purchase_order_id !== null) {
-        if (!this.orders) throw new ValidationError('Purchase orders are not available', 'purchase_order_id');
-        await this.orders.attach(purchaseId, Validate.id(data.purchase_order_id, 'Purchase order'), data.supplier_id ?? null);
       }
 
       // 3. Handle payment plan
@@ -938,6 +935,7 @@ export class PurchaseService {
         batch_number: batch.batch_number,
         conversion_factor_snapshot: packSize,
       });
+      await this.needs?.arrived(product, purchaseId, item, userId);
     }
   }
 
@@ -1222,6 +1220,8 @@ export class PurchaseService {
       await this.purchaseRepo.deleteItem(itemId);
 
       if (!(await this.batches.takeBack(item, 'Invoice line deleted', userId))) stock_kept.push(item.product_name!);
+      const others = await this.purchaseRepo.getItems(item.purchase_id);
+      if (!others.some(other => other.product_id === item.product_id)) await this.needs?.takenBack(item.purchase_id, item.product_id);
 
       // BUG 9 FIX: Use delta, not full recalc (preserves pending item cost)
       const purchase = await this.purchaseRepo.getById(item.purchase_id);
@@ -1311,12 +1311,13 @@ export class PurchaseService {
    * The products invoice lines were matched to, as the Match step compares
    * them: units, stock, the price being charged now (or last, when nothing is
    * on the shelf) and the last invoice cost, scaled to today's pack size.
+   * With a supplier it is what they asked, if they ever brought the product.
    */
-  async getMatchContext(productIds: unknown): Promise<PurchaseMatchContext[]> {
+  async getMatchContext(productIds: unknown, supplierId?: number | null): Promise<PurchaseMatchContext[]> {
     if (!Array.isArray(productIds)) throw new ValidationError('Product ids are required', 'product_ids');
     if (productIds.length > 500) throw new ValidationError('At most 500 products at a time', 'product_ids');
     const ids = [...new Set(productIds.map(id => Validate.id(id, 'Product')))];
-    const rows = await this.purchaseRepo.getMatchContext(ids);
+    const rows = await this.purchaseRepo.getMatchContext(ids, supplierId ? Validate.id(supplierId, 'Supplier') : null);
     return rows.map(r => {
       const cf = Number(r.conversion_factor) || 1;
       const current = Number(r.current_price) > 0;
@@ -1396,6 +1397,7 @@ export class PurchaseService {
         await this.purchaseRepo.reparentItems(src.id, targetId);
         await this.purchaseRepo.reparentPayments(src.id, targetId);
         await this.purchaseRepo.reparentPendingItems(src.id, targetId);
+        await this.needs?.invoicesMerged(src.id, targetId);
         await this.purchaseRepo.delete(src.id);
       }
 

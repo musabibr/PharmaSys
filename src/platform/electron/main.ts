@@ -17,6 +17,7 @@ import { execFile } from 'child_process';
 
 import type { BaseRepository }   from '../../core/repositories/sql/base.repository';
 import { registerBackupDialogs } from './backup-dialogs';
+import { registerPdfSaving } from './pdf-file';
 import { numberSetting }        from '../../core/common/number-settings';
 import { MigrationRepository }  from '../../core/repositories/sql/migration.repository';
 import { recoverDatabase, type Recovery } from '../../core/repositories/sql/database-file';
@@ -636,6 +637,8 @@ app.whenReady().then(async () => {
     // Set license + machine ID paths before any license operations
     setLicensePath(dataPath);
     setMachineIdCachePath(dataPath);
+
+    registerPdfSaving();
 
     // ── IPC handler for device config (available in all modes) ───────────
     ipcMain.handle('device:getConfig', () => ({

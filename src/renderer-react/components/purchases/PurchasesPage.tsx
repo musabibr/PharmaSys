@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
-import { List, PlusCircle, AlertTriangle, Building2, Users, PenLine, Archive, ClipboardList, PackageSearch, Loader2, FileText, PackageCheck } from 'lucide-react';
+import { List, PlusCircle, AlertTriangle, Building2, Users, PenLine, Archive, ClipboardList, PackageSearch, Loader2, FileText } from 'lucide-react';
 import { api } from '@/api';
 import type { Purchase } from '@/api/types';
 import { usePermission, useAnyPermission } from '@/hooks/usePermission';
@@ -13,7 +13,8 @@ import { SupplierTab } from './SupplierTab';
 import { PurchaseDetailDialog } from './PurchaseDetailDialog';
 import { SupplierManagementTab } from './SupplierManagementTab';
 import { InvoiceManagerTab } from './InvoiceManagerTab';
-import { PurchaseOrdersTab, type ReceiveOrder } from './PurchaseOrdersTab';
+import { FastInvoiceTab } from './FastInvoiceTab';
+import { OrderListTab } from './OrderListTab';
 import type { ReorderPrefill } from './ProductPurchasesTab';
 
 // Charts make this tab heavy; load it only when opened.
@@ -39,7 +40,7 @@ export default function PurchasesPage() {
   const stateTab = routeState?.tab;
   const [tab, setTab] = useState(stateTab || 'list');
   // Capture the pre-fill values once so subsequent tab switches don't keep re-injecting them
-  const [reorderPrefill, setReorderPrefill] = useState<{ supplierId?: number; productId?: number; cost?: number; sellPrice?: number } | null>(
+  const [reorderPrefill, setReorderPrefill] = useState<Partial<ReorderPrefill> | null>(
     routeState?.initialSupplierId || routeState?.initialProductId
       ? { supplierId: routeState.initialSupplierId, productId: routeState.initialProductId }
       : null
@@ -51,8 +52,8 @@ export default function PurchasesPage() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [listKey, setListKey] = useState(0);
   const [agingKey, setAgingKey] = useState(0);
-  /** The order an invoice is being received against, while that tab is open. */
-  const [orderReceipt, setOrderReceipt] = useState<Parameters<ReceiveOrder>[0] | null>(null);
+  /** What the order list says when it opens, such as an invoice that was just saved. */
+  const [news, setNews] = useState<string | null>(null);
 
   // When navigating back with a different state.tab, update the active tab
   useEffect(() => {
@@ -67,6 +68,12 @@ export default function PurchasesPage() {
     } catch {
       // The invoice may have been deleted meanwhile; the list will show that on refresh.
     }
+  }, []);
+
+  const changeTab = useCallback((next: string) => {
+    setNews(null);
+    setReorderPrefill(null);
+    setTab(next);
   }, []);
 
   const handleReorder = useCallback((prefill: ReorderPrefill) => {
@@ -91,14 +98,11 @@ export default function PurchasesPage() {
     setTab('list');
   }, []);
 
-  const handleReceiveOrder = useCallback<ReceiveOrder>((prefill) => {
-    setOrderReceipt(prefill);
-    setTab('receive-order');
-  }, []);
-
-  const handleOrderReceiptDone = useCallback(() => {
-    setOrderReceipt(null);
+  /** After an invoice was typed, the order list shows what is still missing. */
+  const handleInvoiceSaved = useCallback((text: string) => {
+    setReorderPrefill(null);
     setListKey(k => k + 1);
+    setNews(text);
     setTab('orders');
   }, []);
 
@@ -130,7 +134,7 @@ export default function PurchasesPage() {
 
   return (
     <>
-      <Tabs value={tab} onValueChange={setTab} className="flex h-full flex-col">
+      <Tabs value={tab} onValueChange={changeTab} className="flex h-full flex-col">
         <TabsList className="mx-4 mt-2 h-auto max-w-[calc(100%-2rem)] flex-wrap justify-start gap-1 self-start">
           <TabsTrigger value="list" className="gap-1.5">
             <List className="h-4 w-4" />
@@ -166,12 +170,6 @@ export default function PurchasesPage() {
             <FileText className="h-4 w-4" />
             {t('Orders')}
           </TabsTrigger>
-          {canManage && orderReceipt && (
-            <TabsTrigger value="receive-order" className="gap-1.5">
-              <PackageCheck className="h-4 w-4" />
-              {t('Receive {{number}}', { number: orderReceipt.po_number })}
-            </TabsTrigger>
-          )}
           {canManage && (
             <TabsTrigger value="manage" className="gap-1.5">
               <ClipboardList className="h-4 w-4" />
@@ -196,21 +194,13 @@ export default function PurchasesPage() {
 
         {canManage && (
           <TabsContent value="create" className="flex-1 overflow-hidden">
-            <CreatePurchaseFlow onComplete={handlePurchaseComplete} />
+            <CreatePurchaseFlow onComplete={handlePurchaseComplete} onManual={() => changeTab('manual')} />
           </TabsContent>
         )}
 
         {canManage && (
           <TabsContent value="manual" className="flex-1 overflow-hidden">
-            <CreatePurchaseFlow
-              key={prefillKey}
-              onComplete={handlePurchaseComplete}
-              startManual
-              initialSupplierId={reorderPrefill?.supplierId}
-              initialProductId={reorderPrefill?.productId}
-              initialCost={reorderPrefill?.cost}
-              initialSellPrice={reorderPrefill?.sellPrice}
-            />
+            <FastInvoiceTab key={prefillKey} prefill={reorderPrefill} onSaved={handleInvoiceSaved} onLeave={() => changeTab('orders')} />
           </TabsContent>
         )}
 
@@ -237,25 +227,8 @@ export default function PurchasesPage() {
         </TabsContent>
 
         <TabsContent value="orders" className="flex-1 overflow-hidden">
-          {tab === 'orders' && <PurchaseOrdersTab onReceive={canManage ? handleReceiveOrder : undefined} onOpenInvoice={openInvoiceById} />}
+          {tab === 'orders' && <OrderListTab news={news} onArrived={canManage ? () => changeTab('manual') : undefined} onOpenInvoice={openInvoiceById} />}
         </TabsContent>
-
-        {canManage && orderReceipt && (
-          <TabsContent value="receive-order" className="flex-1 overflow-hidden">
-            <CreatePurchaseFlow
-              key={`order-${orderReceipt.purchase_order_id}`}
-              onComplete={handleOrderReceiptDone}
-              startManual
-              purchaseOrder={{
-                id: orderReceipt.purchase_order_id,
-                po_number: orderReceipt.po_number,
-                supplier_id: orderReceipt.supplier_id,
-                supplier_name: orderReceipt.supplier_name,
-                items: orderReceipt.items,
-              }}
-            />
-          </TabsContent>
-        )}
 
         {canManage && (
           <TabsContent value="manage" className="flex-1 min-h-0 overflow-hidden data-[state=active]:flex flex-col">

@@ -70,9 +70,10 @@ describe('every method', () => {
       .map((m) => `${m}\n    server: ${onServer[m]}\n    LAN:    ${onLan[m]}`);
     expect(different).toEqual([]);
 
-    // Open to everyone who works here, because selling needs it.
+    // Open to everyone who works here: selling needs it, and whoever finds a shelf empty writes it down.
     expect(Object.keys(onServer).filter((m) => onServer[m] === 'nothing special')).toEqual([
-      'app.info', 'categories.getAll', 'products.findByBarcode', 'products.getAll', 'products.getById', 'products.getList',
+      'app.info', 'categories.getAll', 'orderList.add', 'orderList.addMany', 'orderList.getAll', 'orderList.getLow', 'orderList.remove',
+      'orderList.restore', 'orderList.update', 'products.findByBarcode', 'products.getAll', 'products.getById', 'products.getList',
       'products.search', 'settings.get', 'settings.getAll', 'shifts.getCurrent', 'shifts.getLastCash',
     ]);
     expect(onServer).toMatchObject({

@@ -2,8 +2,11 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Search, PackageSearch } from 'lucide-react';
-import type { Product, Category } from '@/api/types';
+import type { Product, Category, NeededItem } from '@/api/types';
 import { api } from '@/api';
+import { useLiveRefresh } from '@/hooks/useLiveRefresh';
+import { useStable } from '@/hooks/useStable';
+import { useAuthStore } from '@/stores/auth.store';
 import { Input } from '@/components/ui/input';
 import { Combobox } from '@/components/ui/combobox';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -17,6 +20,7 @@ import { ProductCard } from './ProductCard';
 
 const DEBOUNCE_MS = 250;
 const ALL_CATEGORIES = '__all__';
+const NEEDED_REFRESH_SECONDS = 60;
 
 // ---------------------------------------------------------------------------
 // Props
@@ -190,6 +194,33 @@ function ProductGridImpl({ onProductSelect, refreshKey }: ProductGridProps) {
     };
   }, [refocusSearch]);
 
+  // ── What the shop needs: a sold-out product can be written down here ───
+  const me = useAuthStore((s) => s.currentUser?.id);
+  const [needed, setNeeded] = useState<ReadonlyMap<number | null, NeededItem>>(new Map());
+  const loadNeeded = useCallback(async () => {
+    try {
+      setNeeded(new Map((await api.orderList.getAll()).map((item) => [item.product_id, item])));
+    } catch { /* selling doesn't depend on it */ }
+  }, []);
+  useEffect(() => { void loadNeeded(); }, [loadNeeded]);
+  useLiveRefresh(() => void loadNeeded(), NEEDED_REFRESH_SECONDS, true);
+  const toggleNeeded = useStable(async (product: Product) => {
+    const item = needed.get(product.id);
+    refocusSearch();
+    // A wrong click is taken back with another one, unless somebody has worked on it since.
+    if (item && (item.source !== 'till' || item.user_id !== me || item.quantity !== null)) {
+      toast.info(t('{{name}} is on the list already', { name: product.name }));
+      return;
+    }
+    try {
+      if (item) await api.orderList.remove(item.id);
+      else await api.orderList.add({ product_id: product.id, source: 'till' });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+    await loadNeeded();
+  });
+
   // ── Handlers ───────────────────────────────────────────────────────────
   const handleCategoryChange = (value: string) => {
     setCategoryId(value);
@@ -286,6 +317,8 @@ function ProductGridImpl({ onProductSelect, refreshKey }: ProductGridProps) {
                 key={product.id}
                 product={product}
                 onSelect={onProductSelect}
+                isNeeded={needed.has(product.id)}
+                onNeed={toggleNeeded}
               />
             ))}
           </div>

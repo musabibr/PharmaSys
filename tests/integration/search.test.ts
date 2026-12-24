@@ -47,9 +47,8 @@ beforeAll(async () => {
 
     const category = await ctx.services.expense.createCategory(name, ADMIN);
     await ctx.services.expense.create({ category_id: category.id, amount: 100, description: name, expense_date: today, payment_method: 'cash' } as any, ADMIN);
-    await ctx.services.purchaseOrder.create({
-      supplier_id: supplierOf[name], order_date: today, items: [{ product_id: line.product_id, quantity: 1, expected_cost: 200 }],
-    } as any, ADMIN);
+    ctx.repos.base.db.prepare("INSERT INTO purchase_orders (po_number, supplier_id, order_date, user_id) VALUES (?, ?, ?, ?)")
+      .run(`PO-${supplierOf[name]}`, supplierOf[name], today, ADMIN);
   }
   await new Promise((resolve) => setTimeout(resolve, 20)); // audit rows are written after each commit
 });

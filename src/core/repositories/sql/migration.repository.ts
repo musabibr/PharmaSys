@@ -7,6 +7,7 @@
 import type { BaseRepository } from './base.repository';
 import { AuditRepository } from './audit.repository';
 import { correctPastRecords } from './migrations/past-records-correction';
+import { applyNeededItemsSchema } from './migrations/needed-items-schema';
 import { applyPurchaseOrderSchema } from './migrations/purchase-orders-schema';
 import { clearOpenCounts, updateEarlierCounts } from './migrations/earlier-counts';
 import { seedDemoData, seedHistoricalData } from './migrations/demo-data';
@@ -810,6 +811,7 @@ export class MigrationRepository {
 
     // Purchase orders (L4): orders to suppliers, received by invoices.
     await applyPurchaseOrderSchema(this.base);
+    await applyNeededItemsSchema(this.base);
 
   }
 

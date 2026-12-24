@@ -27,6 +27,7 @@ import { SettingsService }    from './settings.service';
 import { BackupService }      from './backup.service';
 import { PurchaseService }          from './purchase.service';
 import { RecurringExpenseService }  from './recurring-expense.service';
+import { OrderListService }         from './order-list.service';
 import { CycleCountService }        from './cycle-count.service';
 import { CountRoundService }        from './count-round.service';
 import { PurchaseOrderService }     from './purchase-order.service';
@@ -53,6 +54,7 @@ export class ServiceContainer {
   private _backup?:     BackupService;
   private _purchase?:          PurchaseService;
   private _recurringExpense?:  RecurringExpenseService;
+  private _orderList?:         OrderListService;
   private _cycleCount?:        CycleCountService;
   private _countRound?:        CountRoundService;
   private _purchaseOrder?:     PurchaseOrderService;
@@ -231,17 +233,17 @@ export class ServiceContainer {
       this.bus,
       this.product,
       this.batch,
-      {
-        attach: (purchaseId, poId, supplierId) => this.purchaseOrder.attachInvoice(purchaseId, poId, supplierId),
-        relink: async (purchaseId, poId) => { await this.repos.purchaseOrder.linkPurchase(purchaseId, poId); },
-      },
+      { relink: async (purchaseId, poId) => { await this.repos.purchaseOrder.linkPurchase(purchaseId, poId); } },
+      this.orderList,
     ));
   }
 
   get purchaseOrder(): PurchaseOrderService {
-    return (this._purchaseOrder ??= new PurchaseOrderService(
-      this.repos.base, this.repos.purchaseOrder, this.repos.supplier, this.repos.product, this.bus,
-    ));
+    return (this._purchaseOrder ??= new PurchaseOrderService(this.repos.purchaseOrder));
+  }
+
+  get orderList(): OrderListService {
+    return (this._orderList ??= new OrderListService(this.repos.neededItem, this.repos.product, this.repos.report, this.bus));
   }
 
   get productPurchaseHistory(): ProductPurchaseHistoryService {
@@ -290,5 +292,6 @@ export {
   BackupService,
   PurchaseService,
   RecurringExpenseService,
+  OrderListService,
   CycleCountService,
 };
