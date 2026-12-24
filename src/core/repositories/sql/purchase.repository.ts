@@ -11,6 +11,7 @@ import type {
 } from '../../types/models';
 import { PAGINATION } from '../../common/constants';
 import { TODAY_SQL } from '../../common/expiry';
+import { nextNumber } from './next-number';
 
 /** Raw row behind PurchaseMatchContext. */
 export interface PurchaseMatchContextRow {
@@ -454,18 +455,7 @@ export class PurchaseRepository implements IPurchaseRepository {
   }
 
   async getNextNumber(datePrefix: string): Promise<string> {
-    const like = `PUR-${datePrefix}-%`;
-    const last = await this.base.getOne<{ purchase_number: string }>(
-      `SELECT purchase_number FROM purchases
-       WHERE purchase_number LIKE ? ORDER BY id DESC LIMIT 1`,
-      [like]
-    );
-    if (last) {
-      const parts = last.purchase_number.split('-');
-      const seq = parseInt(parts[parts.length - 1] ?? '0', 10) + 1;
-      return `PUR-${datePrefix}-${String(seq).padStart(3, '0')}`;
-    }
-    return `PUR-${datePrefix}-001`;
+    return nextNumber(this.base, 'purchases', `PUR-${datePrefix}`, 3);
   }
 
   /**

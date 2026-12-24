@@ -3,6 +3,8 @@ import { containsText, sinceDay, untilDay } from './search';
 import type { ITransactionRepository, ITransactionInsertData, ITransactionItemInsertData } from '../../types/repositories';
 import type { Transaction, TransactionItem, TransactionFilters, PaginatedResult, ReturnedQuantityMap, ProductSaleRecord, ProductSaleFilters, CashExchange } from '../../types/models';
 import { PAGINATION } from '../../common/constants';
+import { nextNumber } from './next-number';
+import { todayLocalISO } from '../../common/dates';
 
 /*
  * "+column" below keeps SQLite from using an index on that column: it would
@@ -264,21 +266,6 @@ export class TransactionRepository implements ITransactionRepository {
   }
 
   async getNextNumber(prefix: string): Promise<string> {
-    const n = new Date();
-    const today = `${n.getFullYear()}${String(n.getMonth() + 1).padStart(2, '0')}${String(n.getDate()).padStart(2, '0')}`;
-    // The highest number that starts like today's: "." comes right after "-",
-    // and 10000 after 9999. LIKE would read every number ever given.
-    const last = await this.base.getOne<{ transaction_number: string }>(
-      `SELECT transaction_number FROM transactions
-       WHERE transaction_number > ? AND transaction_number < ?
-       ORDER BY LENGTH(transaction_number) DESC, transaction_number DESC LIMIT 1`,
-      [`${prefix}-${today}-`, `${prefix}-${today}.`]
-    );
-    if (last) {
-      const parts = last.transaction_number.split('-');
-      const seq = parseInt(parts[parts.length - 1] ?? '0', 10) + 1;
-      return `${prefix}-${today}-${String(seq).padStart(4, '0')}`;
-    }
-    return `${prefix}-${today}-0001`;
+    return nextNumber(this.base, 'transactions', `${prefix}-${todayLocalISO().replace(/-/g, '')}`, 4);
   }
 }
