@@ -14,10 +14,10 @@ interface Options {
 
 /** The rows on paper. Products still to be counted get blanks to write on, so it serves as a count sheet too. */
 export function countSheet(count: CycleCount, items: CycleCountItem[], { open, blind, showValue, t }: Options): Html {
-  const blank = (item: CycleCountItem) => html`______ ${packName(item, t)}${packSize(item) > 1 && html` &nbsp; ______ ${unitName(item, t)}`}`;
+  const blank = (item: CycleCountItem) => html`______ ${packName(item)}${packSize(item) > 1 && html` &nbsp; ______ ${unitName(item)}`}`;
   const difference = (item: CycleCountItem) => {
     if (!isCounted(item) || !item.variance) return isCounted(item) ? '0' : '';
-    return `${item.variance < 0 ? t('Shortage') : t('Overage')}: ${quantityText(Math.abs(item.variance), item, t)}`;
+    return `${item.variance < 0 ? t('Shortage') : t('Overage')}: ${quantityText(Math.abs(item.variance), item)}`;
   };
   // Before anything was counted there are no differences to show.
   const started = items.some(isCounted);
@@ -25,8 +25,8 @@ export function countSheet(count: CycleCount, items: CycleCountItem[], { open, b
   const rows = items.map((item, i) => html`<tr>
     <td>${i + 1}</td>
     <td>${item.product_name}${item.batch_number && ` (${item.batch_number})`}</td>
-    ${!blind && html`<td ${nowrap}>${quantityText(systemQuantity(item, open), item, t)}</td>`}
-    <td ${nowrap}>${isCounted(item) ? quantityText(item.counted_quantity!, item, t) : blank(item)}</td>
+    ${!blind && html`<td ${nowrap}>${quantityText(systemQuantity(item, open), item)}</td>`}
+    <td ${nowrap}>${isCounted(item) ? quantityText(item.counted_quantity!, item) : blank(item)}</td>
     ${!blind && started && html`<td>${difference(item)}</td>`}
     ${showValue && started && html`<td class="num" ${nowrap}>${isCounted(item) && item.variance ? formatCurrency(differenceValue(item)) : ''}</td>`}
   </tr>`);

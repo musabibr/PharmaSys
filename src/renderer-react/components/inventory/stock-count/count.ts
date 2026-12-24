@@ -106,14 +106,13 @@ export function totalsOf(items: CycleCountItem[]): Totals {
 // ─── Quantities ──────────────────────────────────────────────────────────────
 
 type Units = Pick<CycleCountItem, 'parent_unit' | 'child_unit' | 'conversion_factor'>;
-type Translate = (text: string) => string;
 
 export const packSize = (item: Units): number => Math.max(1, item.conversion_factor ?? 1);
-export const packName = (item: Units, t: Translate): string => unitLabel(item.parent_unit, t, t('box'));
-export const unitName = (item: Units, t: Translate): string => unitLabel(item.child_unit, t, t('unit'));
+export const packName = (item: Units): string => unitLabel(item.parent_unit, 'box');
+export const unitName = (item: Units): string => unitLabel(item.child_unit, 'unit');
 
-export const quantityText = (quantity: number, item: Units, t: Translate): string =>
-  formatQuantity(quantity, packName(item, t), unitName(item, t), packSize(item));
+export const quantityText = (quantity: number, item: Units): string =>
+  formatQuantity(quantity, item.parent_unit || 'box', item.child_unit, packSize(item));
 
 /** The two fields of a quantity, as text: packs and, when a pack is sold in parts, small units. */
 export interface Typed {

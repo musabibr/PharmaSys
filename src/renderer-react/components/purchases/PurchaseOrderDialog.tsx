@@ -5,7 +5,7 @@ import { Loader2, Plus, Trash2 } from 'lucide-react';
 import { api } from '@/api';
 import type { Product, PurchaseOrderDetail, PurchaseOrderInput, Supplier } from '@/api/types';
 import { loadProducts } from '@/stores/products.store';
-import { formatCost, formatCurrency } from '@/lib/utils';
+import { formatCost, formatCurrency, unitLabel } from '@/lib/utils';
 import { toLocalISODate } from '../../../core/common/dates';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
@@ -172,7 +172,7 @@ export function PurchaseOrderDialog({ open, onOpenChange, order, initialSupplier
                   <TableRow key={l.key}>
                     <TableCell className="font-medium">
                       {p?.name ?? `#${l.product_id}`}
-                      <span className="block text-xs text-muted-foreground">{p?.parent_unit ?? ''}</span>
+                      <span className="block text-xs text-muted-foreground">{unitLabel(p?.parent_unit)}</span>
                     </TableCell>
                     <TableCell>
                       <Input type="number" min={1} step={1} className="h-8 text-end" value={l.quantity || ''}

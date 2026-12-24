@@ -152,7 +152,7 @@ export function ReceiptModal({ open, onOpenChange, transaction }: ReceiptModalPr
                       {item.product_name ?? `#${item.product_id}`}
                     </td>
                     <td className="py-1 text-center tabular-nums">
-                      {soldQuantity(item, t)}
+                      {soldQuantity(item)}
                     </td>
                     <td className="py-1 text-end tabular-nums">
                       {item.unit_price.toLocaleString()}

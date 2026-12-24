@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { api } from '@/api';
 import type { Transaction, TransactionItem } from '@/api/types';
-import { formatCurrency, cn } from '@/lib/utils';
+import { formatCurrency, cn, unitLabel } from '@/lib/utils';
 import { allocateRefund, refundTotal } from '../../../core/common/sale-math';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -378,7 +378,7 @@ export function ReturnDialog({
                               {t('Unit price')}: {formatCurrency(displayUnitPrice)}
                               {isCrossReturn && cf > 1 && (
                                 <span className="ms-1 text-muted-foreground/70">
-                                  / {ri.item.child_unit ?? t('strip')}
+                                  / {unitLabel(ri.item.child_unit, 'strip')}
                                 </span>
                               )}
                               {priceItem.discount_percent > 0 && (
@@ -401,7 +401,7 @@ export function ReturnDialog({
                                   )}
                                   disabled={submitting}
                                 >
-                                  {ri.item.parent_unit ?? t('Box')}
+                                  {unitLabel(ri.item.parent_unit, 'Box')}
                                 </button>
                                 <button
                                   type="button"
@@ -414,7 +414,7 @@ export function ReturnDialog({
                                   )}
                                   disabled={submitting}
                                 >
-                                  {ri.item.child_unit ?? t('Strip')}
+                                  {unitLabel(ri.item.child_unit, 'Strip')}
                                 </button>
                               </div>
                             )}

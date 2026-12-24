@@ -9,6 +9,7 @@ import { nextBatchNumber } from '@/lib/batch-number';
 import { unitLabel } from '@/lib/utils';
 import { useNumberSetting } from '@/stores/settings.store';
 import { Input } from '@/components/ui/input';
+import { UnitInput } from '@/components/ui/unit-input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -338,28 +339,17 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
             <div className="grid grid-cols-3 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="pf-parent-unit">{t('Base Unit')}</Label>
-                <Input
-                  id="pf-parent-unit"
-                  value={parentUnit}
-                  onChange={(e) => setParentUnit(e.target.value)}
-                  placeholder="Box"
-                />
+                <UnitInput id="pf-parent-unit" value={parentUnit} onChange={setParentUnit} placeholder={t('Box')} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="pf-child-unit">{t('Small Unit')}</Label>
                 <div className="relative">
-                  <Input
-                    id="pf-child-unit"
-                    value={childUnit}
-                    onChange={(e) => setChildUnit(e.target.value)}
-                    placeholder={t('Optional')}
-                    className={childUnit ? 'pr-8' : ''}
-                  />
+                  <UnitInput id="pf-child-unit" value={childUnit} onChange={setChildUnit} placeholder={t('Optional')} className={childUnit ? 'pe-8' : ''} />
                   {childUnit && (
                     <button
                       type="button"
                       onClick={() => { setChildUnit(''); setConversionFactor(1); }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                      className="absolute end-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                       title={t('Clear small unit')}
                     >
                       <X className="h-3.5 w-3.5" />
@@ -384,7 +374,7 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
             {/* ── UOM preview ───────────────────────────────────────────── */}
             {childUnit && conversionFactor > 1 && (
               <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
-                1 {parentUnit || t('Base Unit')} = {conversionFactor} {childUnit || t('Small Unit')}
+                1 {unitLabel(parentUnit, 'Base Unit')} = {conversionFactor} {unitLabel(childUnit, 'Small Unit')}
               </p>
             )}
 
@@ -465,7 +455,7 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
                 {/* Quantity */}
                 <div className="space-y-1.5">
                   <Label htmlFor="pf-qty">
-                    {t('Quantity')} ({unitLabel(parentUnit, t, t('Base Unit'))}) <span className="text-destructive">*</span>
+                    {t('Quantity')} ({unitLabel(parentUnit, 'Base Unit')}) <span className="text-destructive">*</span>
                   </Label>
                   <Input
                     id="pf-qty"

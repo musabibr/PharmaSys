@@ -23,7 +23,7 @@ export function Difference({ item, showValue }: { item: CycleCountItem; showValu
     <div className={short ? 'text-destructive' : 'text-success'}>
       <span className="inline-flex items-center gap-1 font-medium">
         <Arrow className="h-3.5 w-3.5" aria-label={short ? t('Shortage') : t('Overage')} />
-        {quantityText(Math.abs(item.variance), item, t)}
+        {quantityText(Math.abs(item.variance), item)}
       </span>
       {showValue && value > 0 && <div className="text-xs">{formatCurrency(value)}</div>}
     </div>
@@ -66,16 +66,16 @@ export const CountRow = memo(function CountRow({ item, open, editable, blind, sh
       </TableCell>
       {!blind && (
         <TableCell className="whitespace-nowrap text-end">
-          {quantityText(expected, item, t)}
+          {quantityText(expected, item)}
           {blocked > 0 && (
-            <div className="text-xs text-muted-foreground">{t('incl. {{quantity}} expired or in quarantine', { quantity: quantityText(blocked, item, t) })}</div>
+            <div className="text-xs text-muted-foreground">{t('incl. {{quantity}} expired or in quarantine', { quantity: quantityText(blocked, item) })}</div>
           )}
         </TableCell>
       )}
       <TableCell className="whitespace-nowrap">
         {editable
           ? <Entry item={item} onSave={onSave} onClear={onClear} onScan={onScan} onMove={onMove} />
-          : isCounted(item) ? quantityText(item.counted_quantity!, item, t) : <span className="text-muted-foreground">{t('Not counted')}</span>}
+          : isCounted(item) ? quantityText(item.counted_quantity!, item) : <span className="text-muted-foreground">{t('Not counted')}</span>}
       </TableCell>
       {!blind && <TableCell className="whitespace-nowrap text-end"><Difference item={item} showValue={showValue} /></TableCell>}
     </TableRow>
@@ -179,10 +179,10 @@ function Entry({ item, onSave, onClear, onScan, onMove }: Pick<CountRowProps, 'i
       onBlur={(e) => { if (problem !== 'taken' && !e.currentTarget.contains(e.relatedTarget)) save(draft); }}
     >
       {adding && (
-        <span className="text-sm font-medium">{quantityText((draft.add ? item.counted_quantity ?? 0 : 0) + (draft.before ?? 0), item, t)} +</span>
+        <span className="text-sm font-medium">{quantityText((draft.add ? item.counted_quantity ?? 0 : 0) + (draft.before ?? 0), item)} +</span>
       )}
-      {field('packs', packName(item, t))}
-      {size > 1 && <><span className="text-muted-foreground">+</span>{field('units', unitName(item, t))}</>}
+      {field('packs', packName(item))}
+      {size > 1 && <><span className="text-muted-foreground">+</span>{field('units', unitName(item))}</>}
       {isCounted(item) && !adding && (
         <>
           <Button variant="ghost" size="icon" className="h-7 w-7" tabIndex={-1} onClick={more}

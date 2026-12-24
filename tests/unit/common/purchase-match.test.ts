@@ -1,5 +1,5 @@
 import {
-  unitKey, sameUnit, unitsDiffer, guessCountsIn, toReceivingUnits, markupPct,
+  unitKey, sameUnit, unitsDiffer, keptUnits, namedUnit, guessCountsIn, toReceivingUnits, markupPct,
   suggestSellChoice, suggestRescale, stockAfter, priceInUnits, invoiceHasUnits,
   pickForExisting, pickForNew, evaluatePick, lineBasis, restateLine, productFinder,
   type InvoiceLine, type ProductNow, type PriceRules,
@@ -18,6 +18,25 @@ describe('purchase match decisions', () => {
     expect(sameUnit('', '')).toBe(false);
     expect(unitsDiffer({ parentUnit: 'box', childUnit: '', convFactor: 7 }, { parentUnit: 'Box', childUnit: '', convFactor: 1 })).toBe(false);
     expect(unitsDiffer(box10, { ...box10, convFactor: 3 })).toBe(true);
+  });
+
+  it('has one name for a box', () => {
+    expect(['Box', 'boxes', 'صندوق', 'صناديق', 'علبة'].map(unitKey)).toEqual(Array(5).fill('box'));
+    expect(keptUnits('علبة', 'Strip')).toEqual({ parentUnit: 'Box', childUnit: 'Strip' });
+    expect(keptUnits('Carton', ' العلب ')).toEqual({ parentUnit: 'Carton', childUnit: 'Box' });
+    // Two units can't share a name: "1 box + 3 box" would say nothing.
+    expect(keptUnits('صندوق', 'علبة')).toEqual({ parentUnit: 'صندوق', childUnit: 'Pack' });
+    expect(keptUnits('كرتونة', 'شريط')).toEqual({ parentUnit: 'كرتونة', childUnit: 'شريط' });
+  });
+
+  it('tells a carton from the boxes in it', () => {
+    const carton = { parentUnit: 'Carton', childUnit: 'Box', convFactor: 10 };
+    expect(namedUnit('box', carton)).toBe('child');
+    expect(namedUnit('Carton', carton)).toBe('parent');
+    expect(namedUnit('boxes', carton)).toBe('parent');
+    expect(namedUnit('strip', carton)).toBeNull();
+    // Read as cartons, 20 boxes would come into stock as 200.
+    expect(guessCountsIn({ unit: 'Box', cost: 600 }, carton, 6000)).toEqual({ countsIn: 'child', reason: 'unit-name' });
   });
 
   it('reads which unit the invoice counts: by name, then by price, else packs', () => {

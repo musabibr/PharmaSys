@@ -7,7 +7,7 @@ import type { Batch, Product, Category } from '@/api/types';
 import { useDebounce } from '@/hooks/useDebounce';
 import { usePermission } from '@/hooks/usePermission';
 import { useAuthStore } from '@/stores/auth.store';
-import { formatCurrency, formatCost, formatQuantity, formatExpiryMMYY } from '@/lib/utils';
+import { formatCurrency, formatCost, formatQuantity, formatExpiryMMYY, unitLabel } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -424,7 +424,7 @@ export function BatchesTab() {
         <div>
           <h2>${t('Stock Report')}: ${selectedProduct.name}</h2>
           <p>${t('Date')}: ${new Date().toLocaleDateString()}</p>
-          ${selectedProduct.conversion_factor > 1 ? html`<p>${selectedProduct.parent_unit} = ${selectedProduct.conversion_factor} ${selectedProduct.child_unit}</p>` : ''}
+          ${selectedProduct.conversion_factor > 1 ? html`<p>${unitLabel(selectedProduct.parent_unit)} = ${selectedProduct.conversion_factor} ${unitLabel(selectedProduct.child_unit)}</p>` : ''}
         </div>
         <div>
           <p>${t('Total Stock')}: ${formatQuantity(summary.totalStock, selectedProduct.parent_unit, selectedProduct.child_unit, cf)}</p>
@@ -628,8 +628,8 @@ export function BatchesTab() {
                 <p className="text-xs text-muted-foreground">
                   {selectedProduct.category_name ?? ''}
                   {selectedProduct.conversion_factor > 1
-                    ? ` | ${selectedProduct.parent_unit} = ${selectedProduct.conversion_factor} ${selectedProduct.child_unit}`
-                    : ` | ${selectedProduct.parent_unit}`}
+                    ? ` | ${unitLabel(selectedProduct.parent_unit)} = ${selectedProduct.conversion_factor} ${unitLabel(selectedProduct.child_unit)}`
+                    : ` | ${unitLabel(selectedProduct.parent_unit)}`}
                 </p>
               </div>
               <Button
@@ -941,7 +941,7 @@ export function BatchesTab() {
             {t('Batches are sold using FIFO (First-In-First-Out) — earliest expiry is sold first.')}
             {selectedProduct.conversion_factor > 1 && (
               <span className="ms-1">
-                | 1 {selectedProduct.parent_unit} = {selectedProduct.conversion_factor} {selectedProduct.child_unit}
+                | 1 {unitLabel(selectedProduct.parent_unit)} = {selectedProduct.conversion_factor} {unitLabel(selectedProduct.child_unit)}
               </span>
             )}
           </p>

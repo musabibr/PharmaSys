@@ -170,7 +170,7 @@ function ProductPicker({ products, chosen, onChange }: {
               </TableCell>
               <TableCell className="font-medium">{p.name}</TableCell>
               <TableCell className="text-xs text-muted-foreground">{p.category_name}</TableCell>
-              <TableCell className="whitespace-nowrap text-end text-xs text-muted-foreground">{quantityText(p.on_hand, p, t)}</TableCell>
+              <TableCell className="whitespace-nowrap text-end text-xs text-muted-foreground">{quantityText(p.on_hand, p)}</TableCell>
               <TableCell className="whitespace-nowrap text-end text-xs text-muted-foreground">
                 {p.last_counted_at ? formatDate(p.last_counted_at.slice(0, 10)) : t('Never')}
               </TableCell>

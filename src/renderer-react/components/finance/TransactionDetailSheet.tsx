@@ -425,7 +425,7 @@ export function TransactionDetailSheet({
                               </div>
                             </TableCell>
                             <TableCell className="text-center tabular-nums">
-                              {soldQuantity(item, t)}
+                              {soldQuantity(item)}
                             </TableCell>
                             <TableCell className="text-end tabular-nums">
                               {formatCurrency(item.unit_price)}

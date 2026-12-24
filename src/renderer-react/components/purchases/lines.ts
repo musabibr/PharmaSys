@@ -7,7 +7,7 @@ import { nextBatchNumber } from '@/lib/batch-number';
 import { normalizeExpiry } from '@/lib/utils';
 import { lineTotal } from '../../../core/common/purchase-lines';
 import { priceFromMarkup } from '../../../core/common/batch-prices';
-import type { MatchPick, PickResult } from '../../../core/common/purchase-match';
+import { keptUnits, type MatchPick, type PickResult } from '../../../core/common/purchase-match';
 
 export interface ImportItem {
   _key: string;
@@ -49,7 +49,8 @@ const BLANK: Omit<ImportItem, '_key'> = {
 };
 
 export function newLine(values: Partial<ImportItem> = {}): ImportItem {
-  return { ...BLANK, _key: crypto.randomUUID(), ...values };
+  const line = { ...BLANK, _key: crypto.randomUUID(), ...values };
+  return { ...line, ...keptUnits(line.parentUnit, line.childUnit) };
 }
 
 /** The lines read from a PDF invoice, with prices at the usual markup. */
@@ -259,8 +260,7 @@ export function readParkedLine(rawData: string, notes: string | null): ParkedLin
     name: text(p.name),
     genericName: text(p.genericName),
     expiryDate: text(p.expiryDate),
-    parentUnit: text(p.parentUnit, 'Unit'),
-    childUnit: text(p.childUnit),
+    ...keptUnits(text(p.parentUnit, 'Unit'), text(p.childUnit)),
     convFactor: Math.max(1, Number(p.convFactor ?? 1)),
     quantity: Number(p.quantity ?? 1),
     costPerParent: Number(p.costPerParent ?? 0),

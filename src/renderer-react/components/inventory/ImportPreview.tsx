@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, FileSpreadsheet } from 'lucide-react';
 import { useNumberSetting } from '@/stores/settings.store';
-import { cn, formatCost, formatCurrency, formatExpiryMMYY, formatQuantity, pageOf, unitLabel } from '@/lib/utils';
+import { cn, formatCost, formatCurrency, formatExpiryMMYY, formatQuantity, pageOf } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { PageTurner } from '@/components/ui/data-pagination';
@@ -131,7 +131,7 @@ export function ImportPreview({ fileName, rows, onChange, canUpdate }: ImportPre
                   <TableCell className="text-xs">{(stocked && row.batchNumber) || '—'}</TableCell>
                   <TableCell className="text-xs">{(stocked && (formatExpiryMMYY(row.expiryDate) || row.expiryDate)) || '—'}</TableCell>
                   <TableCell className="text-end text-xs tabular-nums">
-                    {stocked ? formatQuantity(baseQuantity(row), unitLabel(row.units.parentUnit, t), unitLabel(row.units.childUnit, t), row.units.convFactor) : '—'}
+                    {stocked ? formatQuantity(baseQuantity(row), row.units.parentUnit, row.units.childUnit, row.units.convFactor) : '—'}
                   </TableCell>
                   <TableCell className="text-end text-xs tabular-nums">{stocked ? formatCost(row.cost) : '—'}</TableCell>
                   <TableCell className="text-end text-xs tabular-nums">{price ? formatCurrency(price) : '—'}</TableCell>

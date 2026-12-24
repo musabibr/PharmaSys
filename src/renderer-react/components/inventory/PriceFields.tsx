@@ -70,8 +70,8 @@ export function PriceFields({ typed, onChange, rules, parentUnit, childUnit, dis
   const id = useId();
   const prices = workOutPrices(typed, rules);
   const linked = !!canLink && !typed.unitPrice;
-  const pack = unitLabel(parentUnit, t, t('unit'));
-  const small = unitLabel(childUnit, t, t('unit'));
+  const pack = unitLabel(parentUnit, 'unit');
+  const small = unitLabel(childUnit, 'unit');
   const change = (field: PriceField, amount: number) => onChange(typePrice(typed, field, amount, rules.packSize, linked));
 
   const amount = (field: PriceField, label: string, read: (text: string) => number, step: number, required = false) => (

@@ -19,7 +19,7 @@ import {
 import type { Product, Category } from '@/api/types';
 import { api, localMessage } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
-import { formatQuantity } from '@/lib/utils';
+import { formatQuantity, unitLabel } from '@/lib/utils';
 import { usePermission } from '@/hooks/usePermission';
 import { useNavigate } from 'react-router-dom';
 import { ProductExportDialog } from './ProductExportDialog';
@@ -757,8 +757,8 @@ export function ProductsTab() {
                   <TableCell>{product.category_name || '\u2014'}</TableCell>
                   <TableCell className="text-sm">
                     {product.conversion_factor > 1
-                      ? `${product.parent_unit} = ${product.conversion_factor} ${product.child_unit}`
-                      : product.parent_unit}
+                      ? `${unitLabel(product.parent_unit)} = ${product.conversion_factor} ${unitLabel(product.child_unit)}`
+                      : unitLabel(product.parent_unit)}
                   </TableCell>
                   <TableCell>
                     <StockBadge

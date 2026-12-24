@@ -7,7 +7,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
-import { formatCurrency } from '@/lib/utils';
+import { formatCurrency, unitLabel } from '@/lib/utils';
 import { lineAmounts } from '../../../core/common/sale-math';
 
 // ---------------------------------------------------------------------------
@@ -90,7 +90,7 @@ export function CartPanel({ onCheckout, onHold, onRetrieveHeld, shiftOpen }: Car
         ) : (
           <div className="divide-y">
             {items.map((item, index) => {
-              const unitLabel = item.unit_type === 'parent' ? item.parent_unit : item.child_unit;
+              const unit = unitLabel(item.unit_type === 'parent' ? item.parent_unit : item.child_unit);
               const lineTotal = lineAmounts(item.unit_price, item.quantity, item.discount_percent).net;
 
               return (
@@ -102,7 +102,7 @@ export function CartPanel({ onCheckout, onHold, onRetrieveHeld, shiftOpen }: Car
                         {item.product_name}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        {item.quantity} &times; {formatCurrency(item.unit_price)}/{unitLabel}
+                        {item.quantity} &times; {formatCurrency(item.unit_price)}/{unit}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">

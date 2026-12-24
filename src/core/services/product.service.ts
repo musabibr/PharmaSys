@@ -11,11 +11,17 @@ import { Validate }                from '../common/validation';
 import { diffValues }              from '../common/audit-diff';
 import { translateSqlError }       from '../common/sql-errors';
 import { batchExpiry }             from '../common/expiry';
-import { restateLine }             from '../common/purchase-match';
+import { keptUnits, restateLine }  from '../common/purchase-match';
 import { NotFoundError, ValidationError, BusinessRuleError } from '../types/errors';
 
 /** What receiving goods needs to know about their product. */
 export type ReceivingProduct = Pick<Product, 'id' | 'name' | 'parent_unit' | 'child_unit' | 'conversion_factor'>;
+
+/** The data with its units under the names they are kept by; `now` is the product it changes. */
+function withKeptUnits<T extends Pick<UpdateProductInput, 'parent_unit' | 'child_unit'>>(data: T, now?: Product): T {
+  const { parentUnit, childUnit } = keptUnits(data.parent_unit ?? now?.parent_unit ?? '', data.child_unit ?? '');
+  return { ...data, ...(data.parent_unit && { parent_unit: parentUnit }), ...(data.child_unit && { child_unit: childUnit }) };
+}
 
 export class ProductService {
   constructor(
@@ -75,7 +81,7 @@ export class ProductService {
     // "An unexpected error occurred" in a packaged build.
     let result;
     try {
-      result = await this.repo.create({ ...data, name }, categoryId);
+      result = await this.repo.create({ ...withKeptUnits(data), name }, categoryId);
     } catch (err) {
       throw translateSqlError(err);
     }
@@ -94,6 +100,7 @@ export class ProductService {
     Validate.id(id);
     const existing = await this.repo.getById(id);
     if (!existing) throw new NotFoundError('Product', id);
+    data = withKeptUnits(data, existing);
 
     // Only validate category if it's being changed to a new value
     if (data.category_id !== undefined && data.category_id !== null && data.category_id !== existing.category_id) {
@@ -237,12 +244,12 @@ export class ProductService {
     }
 
     const packSize = Validate.positiveInteger(details.conversion_factor ?? 1, 'Conversion factor');
-    const product = {
+    const product = withKeptUnits({
       name,
       parent_unit: details.parent_unit || 'Box',
       child_unit: details.child_unit || (packSize > 1 ? 'Strip' : ''),
       conversion_factor: packSize,
-    };
+    });
     const { lastInsertRowid: id } = await this.repo.create({
       ...product, barcode,
       generic_name: details.generic_name,

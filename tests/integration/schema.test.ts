@@ -40,6 +40,18 @@ it('gives an old database the same indexes as a new one at its first start', asy
   expect(complaints).not.toHaveBeenCalled();
 });
 
+it('gives products whose unit was another word for a box the usual one', async () => {
+  await base.exec(`
+    INSERT INTO products (name, parent_unit, child_unit, conversion_factor) VALUES
+      ('one', 'علبة', 'شريط', 3), ('two', 'Carton', ' علبه ', 12), ('three', 'صندوق', 'علبة', 10), ('four', 'Bottle', '', 1);
+  `);
+  await new MigrationRepository(base, '/tmp').prepareSchema();
+  expect(await base.getAll('SELECT parent_unit, child_unit FROM products ORDER BY id')).toEqual([
+    { parent_unit: 'Box', child_unit: 'شريط' }, { parent_unit: 'Carton', child_unit: 'Box' },
+    { parent_unit: 'صندوق', child_unit: 'Pack' }, { parent_unit: 'Bottle', child_unit: '' },
+  ]);
+});
+
 it('changes nothing at the next start', async () => {
   const before = await base.getAll('SELECT * FROM sqlite_master ORDER BY name');
   await new MigrationRepository(base, '/tmp').prepareSchema();

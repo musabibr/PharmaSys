@@ -6,7 +6,7 @@ import { api } from '@/api';
 import type { Batch, Product } from '@/api/types';
 import { usePermission } from '@/hooks/usePermission';
 import { nextBatchNumber } from '@/lib/batch-number';
-import { formatCurrency, formatQuantity, unitLabel } from '@/lib/utils';
+import { formatCurrency, formatQuantity } from '@/lib/utils';
 import { useNumberSetting } from '@/stores/settings.store';
 import { Button } from '@/components/ui/button';
 import {
@@ -164,7 +164,7 @@ export function BatchForm({ product, batch, onClose, onSaved }: BatchFormProps) 
             />
             {packSize > 1 ? (
               <p className="text-xs text-muted-foreground">
-                {t('Total')}: {formatQuantity(quantity, unitLabel(product.parent_unit, t), unitLabel(product.child_unit, t), packSize)}
+                {t('Total')}: {formatQuantity(quantity, product.parent_unit, product.child_unit, packSize)}
               </p>
             ) : batch && (
               <p className="text-xs text-muted-foreground">

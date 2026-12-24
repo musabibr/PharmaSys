@@ -1,6 +1,8 @@
 import { type ClassValue, clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import i18n from '@/i18n';
 import { Money } from '../../core/common/money';
+import { keptUnit, unitKey } from '../../core/common/purchase-match';
 
 /** Merge Tailwind class names (Shadcn/ui convention) */
 export function cn(...inputs: ClassValue[]) {
@@ -50,30 +52,43 @@ export function displayInvoiceId(purchase: { invoice_reference?: string | null; 
 }
 
 /**
- * Translate a stored unit name (e.g. "Box", "strip") for display.
- * Units are free-text user data, so this only maps the common names that have
- * translations (case-insensitively); unknown units pass through unchanged.
+ * The name of a unit in the user's language. Units are typed freely and stored
+ * as typed ("Box", "strips", "Bottl."); one without a translation stays as it is.
  */
-export function unitLabel(
-  unit: string | null | undefined,
-  t: (key: string) => string,
-  fallback = '',
-): string {
-  const u = (unit ?? '').trim();
-  if (!u) return fallback;
-  const norm = u.charAt(0).toUpperCase() + u.slice(1).toLowerCase();
-  const translated = t(norm);
-  return translated === norm ? u : translated;
+export function unitLabel(unit: string | null | undefined, fallback = ''): string {
+  const name = keptUnit((unit ?? '').trim()) || fallback;
+  if (!name) return '';
+  const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
+  const key = unitKey(name);
+  for (const text of [name.toLowerCase(), capital(name), key, capital(key)]) {
+    const translated = i18n.getResource(i18n.language, 'translation', text);
+    if (translated) return translated;
+  }
+  return name;
 }
 
-/** Format base quantity into parent + child units */
+/** The usual units, offered where one is typed. */
+export const UNIT_NAMES = [
+  'Box', 'Carton', 'Pack', 'Strip', 'Tablet', 'Capsule', 'Pill', 'Bottle', 'Syrup', 'Vial', 'Ampoule', 'Injection',
+  'Sachet', 'Tube', 'Cream', 'Gel', 'Suppository', 'Drop', 'Jar', 'Bag', 'Dozen', 'Piece', 'Unit',
+];
+
+/** What is stored for a unit typed in the user's language: the English name of the usual ones, or else the text itself. */
+export function storedUnit(typed: string): string {
+  const text = typed.trim().toLowerCase();
+  return UNIT_NAMES.find((unit) => unitLabel(unit).toLowerCase() === text) ?? typed;
+}
+
+/** A quantity in base units as packs and small units, such as "2 Box + 3 Strip". */
 export function formatQuantity(
   quantityBase: number,
-  parentUnit: string,
-  childUnit: string,
-  conversionFactor: number
+  packUnit: string | null | undefined,
+  smallUnit: string | null | undefined,
+  conversionFactor: number | null | undefined
 ): string {
   const cf = conversionFactor || 1;
+  const parentUnit = unitLabel(packUnit, 'unit');
+  const childUnit = unitLabel(smallUnit, 'unit');
   if (cf <= 1) return `${quantityBase} ${parentUnit}`;
 
   const base = Math.abs(quantityBase);

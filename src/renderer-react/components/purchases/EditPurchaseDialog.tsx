@@ -7,7 +7,7 @@ import { api } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
 import type { Purchase, PurchasePendingItem } from '@/api/types';
 import { useApiCall } from '@/api/hooks';
-import { formatCurrency, formatCost, formatDate, formatQuantity } from '@/lib/utils';
+import { formatCurrency, formatCost, formatDate, formatQuantity, unitLabel } from '@/lib/utils';
 import { saveSheet } from '@/lib/spreadsheet';
 import { editedParkedLine, parkedLineToRaw, readParkedLine, toPurchaseItem, type ParkedLine } from './lines';
 import { LineDialog } from './LineDialog';
@@ -632,7 +632,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                               {parsed.sellPrice > 0 && <span>{t('Sell')}: {formatCurrency(parsed.sellPrice)}</span>}
                               {parsed.expiryDate && <span>{t('Exp')}: {parsed.expiryDate}</span>}
                               {parsed.batchNumber && <span>{t('Batch')}: {parsed.batchNumber}</span>}
-                              {parsed.childUnit && <span>{parsed.parentUnit} → {parsed.convFactor}× {parsed.childUnit}</span>}
+                              {parsed.childUnit && <span>1 {unitLabel(parsed.parentUnit)} = {parsed.convFactor} {unitLabel(parsed.childUnit)}</span>}
                             </div>
                             {parsed.notes && (
                               <p className="text-xs text-muted-foreground mt-0.5 italic">{parsed.notes}</p>

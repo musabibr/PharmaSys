@@ -10,6 +10,7 @@ import { formatCurrency, formatQuantity, unitLabel, parseCost } from '@/lib/util
 import { nextBatchNumber } from '@/lib/batch-number';
 import { useNumberSetting } from '@/stores/settings.store';
 import { Input } from '@/components/ui/input';
+import { UnitInput } from '@/components/ui/unit-input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
@@ -318,8 +319,8 @@ export function QuickStockEntryPage() {
           const hasSmall = r.cf > 1;
           const { cost, price, unitCost, unitPrice } = pricesOf(r);
           const enter = (field: PriceField, amount: number) => update(r._key, { prices: typePrice(r.prices, field, amount, r.cf) });
-          const pUnit = unitLabel(r.parentUnit, t, t('unit'));
-          const cUnit = unitLabel(r.childUnit, t, t('unit'));
+          const pUnit = unitLabel(r.parentUnit, 'unit');
+          const cUnit = unitLabel(r.childUnit, 'unit');
           // Don't repeat the generic name when it's already part of the product name.
           const showGeneric = !!r.genericName
             && !r.productName.toLowerCase().includes(r.genericName.toLowerCase());
@@ -397,14 +398,14 @@ export function QuickStockEntryPage() {
                     <>
                       <div className="space-y-1">
                         <Label className="text-xs text-muted-foreground">{t('Base Unit')}</Label>
-                        <Input value={r.parentUnit}
-                          onChange={(e) => update(r._key, { parentUnit: e.target.value })}
+                        <UnitInput value={r.parentUnit}
+                          onChange={(unit) => update(r._key, { parentUnit: unit })}
                           className="h-8 w-24" placeholder={t('Box')} />
                       </div>
                       <div className="space-y-1">
                         <Label className="text-xs text-muted-foreground">{t('Small Unit')}</Label>
-                        <Input value={r.childUnit}
-                          onChange={(e) => update(r._key, { childUnit: e.target.value, ...(e.target.value ? {} : { cf: 1 }) })}
+                        <UnitInput value={r.childUnit}
+                          onChange={(unit) => update(r._key, { childUnit: unit, ...(unit ? {} : { cf: 1 }) })}
                           className="h-8 w-24" placeholder={t('Optional')} />
                       </div>
                       <div className="space-y-1">

@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { formatCurrency, formatQuantity } from '@/lib/utils';
+import { formatCurrency, formatQuantity, unitLabel } from '@/lib/utils';
 import { usePermission } from '@/hooks/usePermission';
 import { packPrice, unitCost, unitPrice as smallUnitPrice } from '../../../core/common/batch-prices';
 import { lineAmounts } from '../../../core/common/sale-math';
@@ -107,9 +107,7 @@ export function AddToCartModal({ productId, open, onOpenChange }: AddToCartModal
   const unitPrice = firstBatch ? getSellingPrice(firstBatch, unitType) : 0;
   const costPrice = firstBatch ? getCostPrice(firstBatch, unitType) : 0;
 
-  const unitLabel = unitType === 'parent'
-    ? (product?.parent_unit ?? '')
-    : (product?.child_unit ?? '');
+  const unit = unitLabel(unitType === 'parent' ? product?.parent_unit : product?.child_unit);
 
   // Available stock in selected unit type
   const totalBase = totalAvailableBase(batches);
@@ -258,7 +256,7 @@ export function AddToCartModal({ productId, open, onOpenChange }: AddToCartModal
                     className="accent-primary"
                   />
                   <div className="min-w-0">
-                    <p className="text-sm font-medium">{product.parent_unit}</p>
+                    <p className="text-sm font-medium">{unitLabel(product.parent_unit)}</p>
                     <p className="text-xs text-muted-foreground">
                       {formatCurrency(getSellingPrice(firstBatch, 'parent'))}
                     </p>
@@ -283,7 +281,7 @@ export function AddToCartModal({ productId, open, onOpenChange }: AddToCartModal
                       className="accent-primary"
                     />
                     <div className="min-w-0">
-                      <p className="text-sm font-medium">{product.child_unit}</p>
+                      <p className="text-sm font-medium">{unitLabel(product.child_unit)}</p>
                       <p className="text-xs text-muted-foreground">
                         {formatCurrency(getSellingPrice(firstBatch, 'child'))}
                       </p>
@@ -297,7 +295,7 @@ export function AddToCartModal({ productId, open, onOpenChange }: AddToCartModal
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground">{t('Available')}:</span>
               <Badge variant="secondary">
-                {remainingInUnit} {unitLabel}
+                {remainingInUnit} {unit}
               </Badge>
               {inCartInUnit > 0 && (
                 <span className="text-xs text-muted-foreground">

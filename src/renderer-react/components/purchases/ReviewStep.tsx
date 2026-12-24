@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { PageTurner } from '@/components/ui/data-pagination';
 import { Input } from '@/components/ui/input';
+import { UnitInput } from '@/components/ui/unit-input';
 import { QtyInput } from '@/components/ui/qty-input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { LineDialog } from './LineDialog';
@@ -148,10 +149,10 @@ const ReviewRow = memo(function ReviewRow({ line, number, edited, parked, usualM
         <Input value={line.expiryDate} placeholder="YYYY-MM-DD" className={cn('h-8 text-xs w-28', badExpiry(line) && MISSING)} onChange={e => set('expiryDate', e.target.value)} />
       </TableCell>
       <TableCell className="whitespace-nowrap">
-        <Input value={line.parentUnit} placeholder={t('Box')} className="h-8 text-xs w-20" onChange={e => set('parentUnit', e.target.value)} />
+        <UnitInput value={line.parentUnit} placeholder={t('Box')} className="h-8 text-xs w-20" onChange={unit => set('parentUnit', unit)} />
       </TableCell>
       <TableCell className="whitespace-nowrap">
-        <Input value={line.childUnit} placeholder={t('Optional')} className="h-8 text-xs w-20" onChange={e => set('childUnit', e.target.value)} />
+        <UnitInput value={line.childUnit} placeholder={t('Optional')} className="h-8 text-xs w-20" onChange={unit => set('childUnit', unit)} />
       </TableCell>
       <TableCell className="whitespace-nowrap">
         <Input

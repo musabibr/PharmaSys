@@ -4,13 +4,14 @@ import { Loader2, X } from 'lucide-react';
 import { api } from '@/api';
 import { useApiCall } from '@/api/hooks';
 import { useNumberSetting } from '@/stores/settings.store';
-import { formatCurrency, parseCost } from '@/lib/utils';
+import { formatCurrency, parseCost, unitLabel } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { UnitInput } from '@/components/ui/unit-input';
 import { Label } from '@/components/ui/label';
 import { QtyInput } from '@/components/ui/qty-input';
 import { Separator } from '@/components/ui/separator';
@@ -118,11 +119,11 @@ function LineForm<T extends ImportItem>({ line, title, categories, onClose, onSa
 
             <div className="grid grid-cols-3 gap-3">
               <Field id="line-parent-unit" label={t('Base Unit')}>
-                <Input id="line-parent-unit" value={draft.parentUnit} placeholder={t('Box')} onChange={e => change('parentUnit', e.target.value)} />
+                <UnitInput id="line-parent-unit" value={draft.parentUnit} placeholder={t('Box')} onChange={unit => change('parentUnit', unit)} />
               </Field>
               <Field id="line-child-unit" label={t('Small Unit')}>
                 <div className="relative">
-                  <Input id="line-child-unit" value={draft.childUnit} placeholder={t('Optional')} className={draft.childUnit ? 'pe-8' : ''} onChange={e => change('childUnit', e.target.value)} />
+                  <UnitInput id="line-child-unit" value={draft.childUnit} placeholder={t('Optional')} className={draft.childUnit ? 'pe-8' : ''} onChange={unit => change('childUnit', unit)} />
                   {draft.childUnit && (
                     <button type="button" title={t('Clear small unit')} onClick={() => change('childUnit', '')} className="absolute end-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
                       <X className="h-3.5 w-3.5" />
@@ -136,7 +137,7 @@ function LineForm<T extends ImportItem>({ line, title, categories, onClose, onSa
             </div>
             {draft.childUnit && draft.convFactor > 1 && (
               <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
-                <bdi>1 {draft.parentUnit || t('Base Unit')} = {draft.convFactor} {draft.childUnit}</bdi>
+                <bdi>1 {unitLabel(draft.parentUnit, 'Base Unit')} = {draft.convFactor} {unitLabel(draft.childUnit)}</bdi>
               </p>
             )}
 

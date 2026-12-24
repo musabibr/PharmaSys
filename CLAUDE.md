@@ -298,7 +298,7 @@ Both bridges throw them in the renderer with `message`, `code` and `statusCode`.
 - `t('English text')`: the English text is the key, Arabic in `i18n/ar.json`. Texts with a number: `t('Products: {{count}}', { count })`, without plural forms.
 - Tests find missing Arabic texts, and texts in `ar.json` that nothing uses any more.
 - Messages of the server stay in English in the code. Their Arabic is in `i18n/server-ar.json`, with `{{1}}` for values. Thrown errors arrive translated; messages *inside* an answer go through `localMessage()`.
-- Unit names come from the database: `unitLabel(unit, t)`.
+- Unit names come from the database and are shown with `unitLabel(unit)` or `formatQuantity()`, never as they are. Fields for them are a `UnitInput`. A box is always صندوق in Arabic.
 - Use logical classes (`ms-`, `pe-`, `text-start`, `end-0`), not left and right. `globals.css` mirrors arrows, chevrons and switches: don't swap them yourself.
 - Text in `font-mono` stays left-to-right, so keep it for codes and barcodes.
 - Dates next to Arabic text need slashes or a `<bdi>`: hyphens turn them around.

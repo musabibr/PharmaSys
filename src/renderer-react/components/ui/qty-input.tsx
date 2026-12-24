@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Input } from '@/components/ui/input';
 import { cn, unitLabel } from '@/lib/utils';
 
@@ -26,7 +25,6 @@ const whole = (typed: string) => parseInt(typed || '0', 10) || 0;
  * valueBase when the parent resets it externally.
  */
 export function QtyInput({ cf, parentUnit, childUnit, valueBase, onChangeBase, disabled, compact }: QtyInputProps) {
-  const { t } = useTranslation();
   const c = cf > 1 ? cf : 1;
   const dual = cf > 1;
   const [boxes, setBoxes] = useState('');
@@ -47,8 +45,8 @@ export function QtyInput({ cf, parentUnit, childUnit, valueBase, onChangeBase, d
   const emit = (b: string, s: string) => onChangeBase(total(b, s));
 
   const w = compact ? 'w-14' : 'w-16';
-  const parentLabel = unitLabel(parentUnit, t, t('box'));
-  const childLabel = unitLabel(childUnit, t, t('unit'));
+  const parentLabel = unitLabel(parentUnit, 'box');
+  const childLabel = unitLabel(childUnit, 'unit');
 
   if (!dual) {
     return (
@@ -60,7 +58,7 @@ export function QtyInput({ cf, parentUnit, childUnit, valueBase, onChangeBase, d
           value={strips}
           onChange={(e) => { setStrips(e.target.value); emit(boxes, e.target.value); }}
         />
-        <span className="text-xs text-muted-foreground">{childUnit ? childLabel : unitLabel(parentUnit, t, t('unit'))}</span>
+        <span className="text-xs text-muted-foreground">{childUnit ? childLabel : unitLabel(parentUnit, 'unit')}</span>
       </div>
     );
   }

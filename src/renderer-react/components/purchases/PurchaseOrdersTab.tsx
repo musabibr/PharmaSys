@@ -8,7 +8,7 @@ import type {
 } from '@/api/types';
 import { usePermission } from '@/hooks/usePermission';
 import { useDebounce } from '@/hooks/useDebounce';
-import { cn, formatCost, formatCurrency, formatDate } from '@/lib/utils';
+import { cn, formatCost, formatCurrency, formatDate, unitLabel } from '@/lib/utils';
 import { html, printHtml } from '@/lib/print';
 import { toLocalISODate } from '../../../core/common/dates';
 import { usePrompt } from '@/components/ui/prompt-dialog';
@@ -279,7 +279,7 @@ export function PurchaseOrderDetailDialog({ orderId, onOpenChange, onChanged, on
   const print = () => {
     if (!detail) return;
     const rows = detail.items.map((i, n) => html`<tr><td>${n + 1}</td><td>${i.product_name ?? ''}</td>
-      <td class="num">${i.quantity} ${i.parent_unit ?? ''}</td>
+      <td class="num">${i.quantity} ${unitLabel(i.parent_unit)}</td>
       <td class="num">${i.expected_cost_parent === null ? '' : formatCost(i.expected_cost_parent)}</td></tr>`);
     printHtml(html`<div class="header"><h2>${t('Purchase order')} ${detail.po_number}</h2>
       <span>${formatDate(detail.order_date)}</span></div>
@@ -367,7 +367,7 @@ export function PurchaseOrderDetailDialog({ orderId, onOpenChange, onChanged, on
                   return (
                     <TableRow key={i.id}>
                       <TableCell className="font-medium">{i.product_name}</TableCell>
-                      <TableCell className="text-end tabular-nums">{i.quantity} {i.parent_unit ?? ''}</TableCell>
+                      <TableCell className="text-end tabular-nums">{i.quantity} {unitLabel(i.parent_unit)}</TableCell>
                       <TableCell className={cn('text-end tabular-nums', received > i.quantity && 'text-amber-600', received > 0 && received < i.quantity && 'text-muted-foreground')}>{received}</TableCell>
                       <TableCell className="text-end tabular-nums">{i.expected_cost_parent === null ? '—' : formatCost(i.expected_cost_parent)}</TableCell>
                       <TableCell className="text-end tabular-nums">{i.invoiced_cost_parent == null ? '—' : formatCost(i.invoiced_cost_parent)}</TableCell>

@@ -11,21 +11,21 @@ const item = (over: Partial<TransactionItem>): TransactionItem => ({
 
 describe('soldQuantity', () => {
   it('shows boxes as boxes and strips as strips', () => {
-    expect(soldQuantity(item({}), t)).toBe('1 Box');
-    expect(soldQuantity(item({ unit_type: 'child', quantity_base: 12 }), t)).toBe('12 Strip');
+    expect(soldQuantity(item({}))).toBe('1 Box');
+    expect(soldQuantity(item({ unit_type: 'child', quantity_base: 12 }))).toBe('12 Strip');
   });
 
   it('never rounds part of a box away', () => {
-    expect(soldQuantity(item({ quantity_base: 3 }), t)).toBe('3 Strip');
-    expect(soldQuantity(item({ quantity_base: 13 }), t)).toBe('1 Box + 3 Strip');
+    expect(soldQuantity(item({ quantity_base: 3 }))).toBe('3 Strip');
+    expect(soldQuantity(item({ quantity_base: 13 }))).toBe('1 Box + 3 Strip');
   });
 
   it('uses the pack size at the time of the sale', () => {
-    expect(soldQuantity(item({ conversion_factor: 5 }), t)).toBe('1 Box');
+    expect(soldQuantity(item({ conversion_factor: 5 }))).toBe('1 Box');
   });
 
   it('falls back to the generic unit names', () => {
-    expect(soldQuantity(item({ parent_unit: undefined }), t)).toBe('1 Base Unit');
+    expect(soldQuantity(item({ parent_unit: undefined }))).toBe('1 Base Unit');
   });
 });
 
@@ -37,7 +37,7 @@ describe('receiptLines', () => {
     ]);
     expect(lines).toHaveLength(1);
     expect(lines[0].line_total).toBe(1000);
-    expect(soldQuantity(lines[0], t)).toBe('1 Box');
+    expect(soldQuantity(lines[0])).toBe('1 Box');
   });
 
   it('keeps lines with another unit, price or discount apart', () => {

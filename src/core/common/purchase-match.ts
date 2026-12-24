@@ -13,7 +13,7 @@ import { roundPrice, type RoundingRule } from './price-rounding';
 
 /** Spellings seen on invoices and in product records, by the unit they mean. */
 const UNIT_ALIASES: Record<string, string> = {
-  box: 'box', boxes: 'box', bx: 'box', carton: 'box', 'علبة': 'box', 'علب': 'box',
+  box: 'box', boxes: 'box', bx: 'box', carton: 'box', 'صندوق': 'box', 'صناديق': 'box',
   bottle: 'bottle', bottles: 'bottle', bott: 'bottle', bottl: 'bottle', botlle: 'bottle', botell: 'bottle', btl: 'bottle', bot: 'bottle',
   'قارورة': 'bottle', 'زجاجة': 'bottle',
   piece: 'piece', pieces: 'piece', pcs: 'piece', pc: 'piece', 'قطعة': 'piece', 'حبة': 'piece',
@@ -31,9 +31,15 @@ const UNIT_ALIASES: Record<string, string> = {
   suppository: 'suppository', supp: 'suppository', 'تحميلة': 'suppository', 'تحاميل': 'suppository',
 };
 
+/** What invoices, files and older records may call a box. The app's word for it is صندوق. */
+const OTHER_BOX = /^\s*(ال)?علب(ة|ه|ات)?\s*$/;
+
+/** The name a unit is kept under: "Box", shown as صندوق in Arabic, for every other word for it. */
+export const keptUnit = (unit: string): string => (OTHER_BOX.test(unit) ? 'Box' : unit);
+
 /** A unit name reduced to what it means ("Bottl." and "bottle" are the same). Empty for no unit. */
 export function unitKey(unit: string | null | undefined): string {
-  const s = String(unit ?? '').trim().toLowerCase().replace(/\.+$/, '').replace(/\s+/g, ' ');
+  const s = keptUnit(String(unit ?? '')).trim().toLowerCase().replace(/\.+$/, '').replace(/\s+/g, ' ');
   return UNIT_ALIASES[s] ?? s;
 }
 
@@ -45,6 +51,14 @@ export function sameUnit(a: string | null | undefined, b: string | null | undefi
 /** A product name as compared: without case, and with single spaces. */
 export function nameKey(name: string | null | undefined): string {
   return String(name ?? '').toLowerCase().trim().replace(/\s+/g, ' ');
+}
+
+/** Both units of a product as they are kept. A box in a box is a "Pack": two units need two names. */
+export function keptUnits(parentUnit: string, childUnit: string): { parentUnit: string; childUnit: string } {
+  const parent = keptUnit(parentUnit);
+  const child = keptUnit(childUnit);
+  const inBox = child !== childUnit && unitKey(parent) === 'box' && nameKey(parent) !== 'carton';
+  return { parentUnit: parent, childUnit: inBox ? 'Pack' : child };
 }
 
 /**
@@ -84,6 +98,13 @@ export interface Units {
   childUnit: string;
   /** Small units per pack; 1 when there is no small unit. */
   convFactor: number;
+}
+
+/** Which of a product's units a name means. Where both are boxes, as in a carton of boxes, its spelling decides. */
+export function namedUnit(name: string, { parentUnit, childUnit }: Units): 'parent' | 'child' | null {
+  const small = sameUnit(name, childUnit);
+  if (!sameUnit(name, parentUnit)) return small ? 'child' : null;
+  return small && nameKey(name) === nameKey(childUnit) && nameKey(name) !== nameKey(parentUnit) ? 'child' : 'parent';
 }
 
 /** Units as stored: no small unit means one unit per pack, and one per pack means no small unit. */
@@ -171,8 +192,8 @@ export function guessCountsIn(
   const invoice = { parentUnit: line.unit, childUnit: line.childUnit ?? '', convFactor: line.convFactor ?? 1 };
   if (countingOptions(invoice, t).some(o => o.countsIn === 'pack')) return { countsIn: 'pack', reason: 'pack-size' };
   if (t.convFactor <= 1 || !t.childUnit) return { countsIn: 'parent', reason: 'default' };
-  if (sameUnit(line.unit, t.childUnit) && !sameUnit(line.unit, t.parentUnit)) return { countsIn: 'child', reason: 'unit-name' };
-  if (sameUnit(line.unit, t.parentUnit)) return { countsIn: 'parent', reason: 'unit-name' };
+  const named = namedUnit(line.unit, t);
+  if (named) return { countsIn: named, reason: 'unit-name' };
   const cost = Number(line.cost) || 0;
   const pack = Number(lastCostParent) || 0;
   if (cost > 0 && pack > 0) {

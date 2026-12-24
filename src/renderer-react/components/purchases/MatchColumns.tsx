@@ -1,22 +1,23 @@
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Check, Lock, SlidersHorizontal } from 'lucide-react';
-import { cn, formatCost, formatCurrency, formatQuantity } from '@/lib/utils';
+import { cn, formatCost, formatCurrency, formatQuantity, unitLabel } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { UnitInput } from '@/components/ui/unit-input';
 import { Label } from '@/components/ui/label';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { RoundingSelect, type usePriceRounding } from './RoundingRules';
 import type { MatchSummary } from './match';
 import {
-  invoiceHasUnits, normalizeUnits, sameUnit, stockAfter, suggestRescale,
+  invoiceHasUnits, namedUnit, normalizeUnits, sameUnit, stockAfter, suggestRescale,
   type CountsIn, type MatchPick, type PickResult, type ProductNow, type Units,
 } from '../../../core/common/purchase-match';
 
 /** "Box = 10 Strip", or just "Box". */
 function describeUnits(u: Units): string {
   const n = normalizeUnits(u);
-  return n.convFactor > 1 ? `${n.parentUnit} = ${n.convFactor} ${n.childUnit}` : n.parentUnit;
+  return n.convFactor > 1 ? `${unitLabel(n.parentUnit)} = ${n.convFactor} ${unitLabel(n.childUnit)}` : unitLabel(n.parentUnit);
 }
 
 const qty = (n: number) => String(Math.round(n * 1000) / 1000);
@@ -78,7 +79,7 @@ export function UnitCells({ pick, invoice, now, canChange, onUnits }: {
   const locked = !!product && !canChange;
   const lockTitle = t("Changing a product's units needs permission to manage products");
   // Nothing to compare when the invoice gives no units, or just counts the product's small unit.
-  const countsSmall = !!product && inv.convFactor <= 1 && sameUnit(inv.parentUnit, product.childUnit);
+  const countsSmall = !!product && inv.convFactor <= 1 && namedUnit(inv.parentUnit, product) === 'child';
   const quiet = !!product && (!invoiceHasUnits(inv) || countsSmall);
 
   const cell = (field: UnitField, input: React.ReactNode, invValue: string | number, prodValue: string | number | undefined, show: (v: string | number) => string) => {
@@ -88,7 +89,7 @@ export function UnitCells({ pick, invoice, now, canChange, onUnits }: {
         <TableCell className="align-top">
           {locked ? <span className="flex items-center gap-1 text-sm" title={lockTitle}>{show(prodValue ?? '') || '—'}<Lock className="h-3 w-3 text-muted-foreground" /></span> : input}
           {field === 'parentUnit' && countsSmall && (
-            <span className="mt-1 block text-[10px] text-muted-foreground">{t('Invoice counts {{unit}}', { unit: inv.parentUnit })}</span>
+            <span className="mt-1 block text-[10px] text-muted-foreground">{t('Invoice counts {{unit}}', { unit: unitLabel(inv.parentUnit) })}</span>
           )}
         </TableCell>
       );
@@ -121,11 +122,11 @@ export function UnitCells({ pick, invoice, now, canChange, onUnits }: {
   return (
     <>
       {cell('parentUnit',
-        <Input value={pick.parentUnit} maxLength={30} className="h-7 w-24 text-xs" aria-label={t('Base unit')} onChange={e => onUnits({ parentUnit: e.target.value })} />,
-        inv.parentUnit, product?.parentUnit, v => String(v))}
+        <UnitInput value={pick.parentUnit} maxLength={30} className="h-7 w-24 text-xs" aria-label={t('Base unit')} onChange={unit => onUnits({ parentUnit: unit })} />,
+        inv.parentUnit, product?.parentUnit, v => unitLabel(String(v)))}
       {cell('childUnit',
-        <Input value={pick.childUnit} maxLength={30} className="h-7 w-24 text-xs" placeholder="—" aria-label={t('Small unit')} onChange={e => onUnits({ childUnit: e.target.value })} />,
-        inv.childUnit, product?.childUnit, v => String(v))}
+        <UnitInput value={pick.childUnit} maxLength={30} className="h-7 w-24 text-xs" placeholder="—" aria-label={t('Small unit')} onChange={unit => onUnits({ childUnit: unit })} />,
+        inv.childUnit, product?.childUnit, v => unitLabel(String(v)))}
       {cell('convFactor',
         <Input type="number" min={1} step={1} value={hasChild ? (pick.convFactor || '') : 1} disabled={!hasChild} className="h-7 w-16 text-xs"
           aria-label={t('Conversion factor')} title={hasChild ? undefined : t('Add a small unit first')}
@@ -148,7 +149,7 @@ export function ReceivedCell({ pick, result, invoice, invoiceQty, invoiceCost, o
   const { t } = useTranslation();
   const u = result.units;
   const inv = normalizeUnits(invoice);
-  const label = (c: CountsIn) => (c === 'parent' ? u.parentUnit : c === 'child' ? u.childUnit : `${inv.parentUnit} (${inv.convFactor} ${inv.childUnit})`);
+  const label = (c: CountsIn) => (c === 'parent' ? unitLabel(u.parentUnit) : c === 'child' ? unitLabel(u.childUnit) : `${unitLabel(inv.parentUnit)} (${inv.convFactor} ${unitLabel(inv.childUnit)})`);
   const converted = result.reading.num !== result.reading.den;
   return (
     <TableCell className="align-top text-xs">
@@ -173,7 +174,7 @@ export function ReceivedCell({ pick, result, invoice, invoiceQty, invoiceCost, o
       )}
       {converted && (
         <span className="mt-1 block whitespace-nowrap font-medium tabular-nums">
-          <bdi>= {qty(result.quantity)} {u.parentUnit} × {formatCost(result.costPerParent)}</bdi>
+          <bdi>= {qty(result.quantity)} {unitLabel(u.parentUnit)} × {formatCost(result.costPerParent)}</bdi>
         </span>
       )}
       {converted && pick.countsInReason === 'price' && (

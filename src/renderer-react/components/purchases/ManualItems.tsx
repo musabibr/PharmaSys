@@ -4,7 +4,7 @@ import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useApiCall } from '@/api/hooks';
 import type { Product } from '@/api/types';
 import { nextBatchNumber } from '@/lib/batch-number';
-import { cn, formatCost, formatCurrency } from '@/lib/utils';
+import { cn, formatCost, formatCurrency, unitLabel } from '@/lib/utils';
 import { loadProducts } from '@/stores/products.store';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -180,7 +180,7 @@ function TypedLine({ item, number, onEdit, onRemove }: { item: MatchedItem; numb
           <span>{t('Qty')}: {item.quantity}</span>
           <span>{t('Cost')}: {formatCost(item.costPerParent)}</span>
           <span>{t('Sell')}: {formatCurrency(item.sellPrice)}</span>
-          {item.childUnit && <span>{item.parentUnit} → {item.childUnit} (×{item.convFactor})</span>}
+          {item.childUnit && <span>1 {unitLabel(item.parentUnit)} = {item.convFactor} {unitLabel(item.childUnit)}</span>}
           {item.expiryDate && <span>{t('Exp')}: {item.expiryDate}</span>}
           {item.batchNumber && <span>{t('Batch')}: {item.batchNumber}</span>}
         </div>

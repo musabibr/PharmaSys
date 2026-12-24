@@ -99,12 +99,12 @@ function UpdatePricesDialog({
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label>{t('Selling price')} ({unitLabel(product.parent_unit, t)})</Label>
+            <Label>{t('Selling price')} ({unitLabel(product.parent_unit)})</Label>
             <Input type="number" min={1} value={parentPrice} onChange={(e) => setParentPrice(e.target.value)} autoFocus />
           </div>
           {hasChildUnit && (
             <div className="space-y-1.5">
-              <Label>{t('Selling price')} ({unitLabel(product.child_unit, t)}) <span className="text-muted-foreground">({t('optional — derived if blank')})</span></Label>
+              <Label>{t('Selling price')} ({unitLabel(product.child_unit)}) <span className="text-muted-foreground">({t('optional — derived if blank')})</span></Label>
               <Input type="number" min={0} value={childPrice} onChange={(e) => setChildPrice(e.target.value)} />
             </div>
           )}
@@ -181,8 +181,8 @@ export function ProductProfilePage() {
     refresh();
   }, [refresh]);
 
-  const pUnit = unitLabel(product?.parent_unit, t);
-  const cUnit = unitLabel(product?.child_unit, t);
+  const pUnit = unitLabel(product?.parent_unit);
+  const cUnit = unitLabel(product?.child_unit);
   const cf = product?.conversion_factor ?? 1;
   const qtyBase = (base: number) => formatQuantity(base, pUnit, cUnit, cf);
   const totalStock = batches.filter(b => b.status === 'active').reduce((s, b) => s + b.quantity_base, 0);

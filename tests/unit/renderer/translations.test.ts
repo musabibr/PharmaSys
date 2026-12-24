@@ -6,8 +6,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as ts from 'typescript';
 import ar from '../../../src/renderer-react/i18n/ar.json';
+import serverAr from '../../../src/renderer-react/i18n/server-ar.json';
 import * as auditLabels from '@/lib/audit-labels';
 import * as labels from '@/lib/labels';
+import { UNIT_NAMES } from '@/lib/utils';
 import { PERMISSION_REGISTRY } from '@core/common/permissions';
 
 const RENDERER = path.resolve(__dirname, '../../../src/renderer-react');
@@ -28,11 +30,8 @@ function textsOf(node: ts.Expression): string[] {
   return [];
 }
 
-/** Texts put together while the app runs: units as they are stored with products, and a message with a number in it. */
-const AT_RUNTIME = [
-  'Pack', 'Tablet', 'Capsule', 'Bottle', 'Vial', 'Ampoule', 'Sachet', 'Tube', 'Carton', 'Syrup', 'Injection', 'Suppository',
-  'Cream', 'Gel', 'Pill', 'Blister', 'Jar', 'Piece', 'Drop', 'Bag', 'At most 10 bands',
-];
+/** Texts put together while the app runs: other names of units, and a message with a number in it. */
+const AT_RUNTIME = ['Packet', 'Blister', 'At most 10 bands'];
 
 const passedToT: string[] = [];
 const allTexts = new Set<string>(AT_RUNTIME);
@@ -57,7 +56,12 @@ it('of the screens', () => {
 });
 
 it('of the units', () => {
-  expect(missing(AT_RUNTIME)).toEqual([]);
+  expect(missing([...AT_RUNTIME, ...UNIT_NAMES])).toEqual([]);
+});
+
+it('and calls a box صندوق everywhere', () => {
+  expect(ar.Box).toBe('صندوق');
+  expect(Object.values({ ...ar, ...serverAr }).filter((text) => /علب/.test(text))).toEqual([]);
 });
 
 it('and there is none for a text that is gone', () => {

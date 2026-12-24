@@ -10,6 +10,7 @@ import { correctPastRecords } from './migrations/past-records-correction';
 import { applyPurchaseOrderSchema } from './migrations/purchase-orders-schema';
 import { seedDemoData, seedHistoricalData } from './migrations/demo-data';
 import { hashPassword } from '../../common/passwords';
+import { keptUnits } from '../../common/purchase-match';
 
 export class MigrationRepository {
   constructor(
@@ -577,6 +578,8 @@ export class MigrationRepository {
     // Backfill usage_instructions for demo products that don't have them yet
     await this._migrateUsageInstructions();
 
+    await this._renameBoxes();
+
     // Unique index on product name (case-insensitive) to prevent duplicates
     await this._migrateUniqueProductName();
 
@@ -729,6 +732,17 @@ export class MigrationRepository {
     // Purchase orders (L4): orders to suppliers, received by invoices.
     await applyPurchaseOrderSchema(this.base);
 
+  }
+
+  /** Products whose unit was typed as another word for a box get the usual one (see keptUnits). */
+  private async _renameBoxes(): Promise<void> {
+    const products = await this.base.getAll<{ id: number; parent_unit: string | null; child_unit: string | null }>(
+      `SELECT id, parent_unit, child_unit FROM products WHERE parent_unit LIKE '%علب%' OR child_unit LIKE '%علب%'`
+    );
+    for (const p of products) {
+      const { parentUnit, childUnit } = keptUnits(p.parent_unit ?? '', p.child_unit ?? '');
+      await this.base.rawRun('UPDATE products SET parent_unit = ?, child_unit = ? WHERE id = ?', [parentUnit, childUnit, p.id]);
+    }
   }
 
   /** Populate usage_instructions on existing demo products (idempotent). */

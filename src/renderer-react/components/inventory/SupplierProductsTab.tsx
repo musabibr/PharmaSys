@@ -20,7 +20,7 @@ import {
 } from '@/components/ui/table';
 import { DataPagination } from '@/components/ui/data-pagination';
 import { usePermission } from '@/hooks/usePermission';
-import { formatCurrency, formatDate } from '@/lib/utils';
+import { formatCurrency, formatDate, unitLabel } from '@/lib/utils';
 import { html, printHtml } from '@/lib/print';
 
 const PAGE_SIZE = 20;
@@ -179,8 +179,8 @@ export function SupplierProductsTab() {
                 <Badge variant="outline" className="tabular-nums">{selectedProduct.barcode}</Badge>
               )}
               <Badge variant="secondary">
-                {selectedProduct.parent_unit}
-                {selectedProduct.child_unit && ` / ${selectedProduct.child_unit}`}
+                {unitLabel(selectedProduct.parent_unit)}
+                {selectedProduct.child_unit && ` / ${unitLabel(selectedProduct.child_unit)}`}
               </Badge>
             </div>
           </CardContent>

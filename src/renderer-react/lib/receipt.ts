@@ -1,17 +1,16 @@
 import type { Transaction, TransactionItem } from '@/api/types';
 import { html, type Html } from '@/lib/print';
-import { formatCurrency, formatQuantity } from '@/lib/utils';
+import { formatCurrency, formatQuantity, unitLabel } from '@/lib/utils';
 
 type Translate = (key: string) => string;
 
 /** A sold quantity in the unit it was sold in: "2 Box", "12 Strip", or "1 Box + 3 Strip" for part of a box. */
-export function soldQuantity(item: TransactionItem, t: Translate): string {
-  const box = item.parent_unit || t('Base Unit');
-  const strip = item.child_unit || t('Small Unit');
+export function soldQuantity(item: TransactionItem): string {
+  const strip = item.child_unit || 'Small Unit';
   // The pack size at the time of the sale, not today's.
   return item.unit_type === 'child'
-    ? `${item.quantity_base} ${strip}`
-    : formatQuantity(item.quantity_base, box, strip, item.conversion_factor_snapshot ?? 1);
+    ? `${item.quantity_base} ${unitLabel(strip)}`
+    : formatQuantity(item.quantity_base, item.parent_unit || 'Base Unit', strip, item.conversion_factor_snapshot ?? 1);
 }
 
 /**
@@ -72,7 +71,7 @@ export function receiptHtml(transaction: Transaction, shop: ReceiptShop, t: Tran
       (item) => html`
       <tr>
         <td style="text-align:${startAlign};padding:2px 4px;">${item.product_name ?? `#${item.product_id}`}</td>
-        <td style="text-align:center;padding:2px 4px;">${soldQuantity(item, t)}</td>
+        <td style="text-align:center;padding:2px 4px;">${soldQuantity(item)}</td>
         <td style="text-align:${endAlign};padding:2px 4px;">${item.unit_price.toLocaleString()}</td>
         <td style="text-align:center;padding:2px 4px;">${item.discount_percent > 0 ? `${item.discount_percent}%` : '-'}</td>
         <td style="text-align:${endAlign};padding:2px 4px;">${item.line_total.toLocaleString()}</td>

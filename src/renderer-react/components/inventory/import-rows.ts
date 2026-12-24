@@ -2,7 +2,7 @@
 import type { BulkCreateProductInput, CreatePurchaseItemInput, ImportedRow, Product } from '@/api/types';
 import { expiryFromCell, numberFromCell, rowNumber } from '@/lib/spreadsheet';
 import { isCanonicalISODate, todayLocalISO } from '../../../core/common/dates';
-import { nameKey, productFinder, restateLine, sameUnit, unitKey, usualPrices, type Units } from '../../../core/common/purchase-match';
+import { keptUnits, nameKey, productFinder, restateLine, sameUnit, unitKey, usualPrices, type Units } from '../../../core/common/purchase-match';
 import { matchColumns } from './productIeSchema';
 
 type Translate = (text: string, values?: Record<string, unknown>) => string;
@@ -94,7 +94,7 @@ export function readRows(sheet: Array<Record<string, unknown>>, products: Produc
     if (packSize !== null && !(packSize >= 1 && Number.isInteger(packSize))) {
       errors.push(t('Conversion factor must be a whole number of at least 1'));
     }
-    const units = unitsOfRow({ parentUnit: text('parent_unit'), childUnit: text('child_unit'), packSize }, product);
+    const units = unitsOfRow({ ...keptUnits(text('parent_unit'), text('child_unit')), packSize }, product);
     if (units.convFactor > 1 && !units.childUnit) errors.push(t('Small unit is required when conversion factor > 1'));
 
     const row: ImportRow = {

@@ -126,3 +126,13 @@ describe('a selling price corrected on the invoice', () => {
     expect(await prices(product.id)).toEqual([[1800, 600], [1800, 600]]);
   });
 });
+
+it('a box is kept under one name, whatever a form or a file calls it', async () => {
+  const typed = await ctx.services.product.create({ name: 'Typed', parent_unit: 'علبة', child_unit: 'Strip', conversion_factor: 10 }, ADMIN);
+  expect(typed).toMatchObject({ parent_unit: 'Box', child_unit: 'Strip' });
+  const changed = await ctx.services.product.update(typed.id, { child_unit: 'علبة' }, ADMIN);
+  expect(changed).toMatchObject({ parent_unit: 'Box', child_unit: 'Pack' });
+  const [row] = await ctx.services.product.bulkCreate([{ name: 'From a file', parent_unit: 'علب', quantity: 2, cost_per_parent: 100, expiry_date: '2099-12-31' } as never], ADMIN);
+  expect(row).toMatchObject({ success: true });
+  expect(await ctx.services.product.getById(row.id!)).toMatchObject({ parent_unit: 'Box' });
+});

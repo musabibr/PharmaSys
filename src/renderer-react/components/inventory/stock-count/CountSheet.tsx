@@ -134,7 +134,7 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
     try {
       const { row, other } = await record(item.id, quantity, add, seen);
       if (other) {
-        const values = { name: row.counted_by_username, product: row.product_name, quantity: quantityText(row.counted_quantity!, row, t) };
+        const values = { name: row.counted_by_username, product: row.product_name, quantity: quantityText(row.counted_quantity!, row) };
         toast.warning(seen // both corrected the same entry
           ? t('{{name}} has just counted {{product}} again: {{quantity}}. If that is wrong, enter yours once more.', values)
           : t('{{name}} has already counted {{product}}: {{quantity}}. Press Enter to add yours to it, or Escape to leave it.', values));
@@ -169,7 +169,7 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
     const row = inCount.get(productId) ?? await addProduct(productId);
     if (scanned && view.scanOne) {
       const { row: { counted_quantity } } = await record(row.id, packSize(row), true, null);
-      if (document.activeElement !== searchField.current) toast.success(`${row.product_name}: ${quantityText(counted_quantity!, row, t)}`);
+      if (document.activeElement !== searchField.current) toast.success(`${row.product_name}: ${quantityText(counted_quantity!, row)}`);
       return;
     }
     setSearch(text);
