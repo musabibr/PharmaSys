@@ -1,4 +1,7 @@
-import { editedPrices, packPrice, priceColumns, priceFromMarkup, unitCost, unitPrice, type BatchPrices } from '@core/common/batch-prices';
+import {
+  baseUnitCost, baseUnitPrice, editedPrices, hasOwnUnitCost, hasOwnUnitPrice, packPrice, priceColumns, priceFromMarkup, stockCost,
+  unitCost, unitPrice, type BatchPrices,
+} from '@core/common/batch-prices';
 
 describe('priceFromMarkup', () => {
   it.each([[6000, 20, 7200], [1150, 15, 1323], [833.9, 20, 1001], [0.5, 20, 1], [1000, 0, 1000], [1000, -10, 900]])(
@@ -15,6 +18,29 @@ describe('priceColumns', () => {
     const prices = priceColumns({ cost: 1000, price: 1500, pricePerUnit: 600, costPerUnit: 340 }, 3);
     expect(prices).toMatchObject({ selling_price_child: 500, selling_price_child_override: 600, cost_per_child: 333.333, cost_per_child_override: 340 });
     expect([unitPrice(prices), unitCost(prices)]).toEqual([600, 340]);
+  });
+});
+
+describe('a base unit', () => {
+  const box3 = priceColumns({ cost: 1000, price: 1501 }, 3);
+  const bottle = priceColumns({ cost: 12.5, price: 20 }, 1);
+
+  it('is a small unit, or the pack when it is not sold in parts', () => {
+    expect([baseUnitCost(box3, 3), baseUnitPrice(box3, 3)]).toEqual([333.333, 500]);
+    expect([baseUnitCost(bottle, 1), baseUnitPrice(bottle, 1)]).toEqual([12.5, 20]);
+    expect(stockCost({ ...bottle, quantity_base: 4 }, 1)).toBe(50);
+  });
+
+  it('costs its share of the pack when nothing is stored for it', () => {
+    const empty = { cost_per_parent: 1000, cost_per_child: null, cost_per_child_override: 0, selling_price_parent: 1501 };
+    expect([baseUnitCost(empty, 3), baseUnitPrice(empty, 3)]).toEqual([333.333, 500]);
+  });
+
+  it('has a cost or price of its own only when that differs from its share', () => {
+    expect([hasOwnUnitCost(box3, 3), hasOwnUnitPrice(box3, 3), hasOwnUnitCost(bottle, 1), hasOwnUnitPrice(bottle, 1)]).toEqual([false, false, false, false]);
+    const own = priceColumns({ cost: 1000, costPerUnit: 340, price: 1500, pricePerUnit: 550 }, 3);
+    expect([hasOwnUnitCost(own, 3), hasOwnUnitPrice(own, 3)]).toEqual([true, true]);
+    expect(hasOwnUnitCost({ cost_per_parent: 1000, cost_per_child: 333, cost_per_child_override: 333 }, 3)).toBe(false);
   });
 });
 

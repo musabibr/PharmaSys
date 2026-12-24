@@ -342,16 +342,6 @@ export class BatchRepository implements IBatchRepository {
     );
   }
 
-  async getActiveBatchesForPriceUpdate(productId: number): Promise<Array<{ id: number; batch_number: string | null; quantity_base: number; expiry_date: string }>> {
-    return await this.base.getAll(
-      `SELECT id, batch_number, quantity_base, expiry_date FROM batches
-       WHERE product_id = ? AND status = 'active' AND quantity_base > 0
-         AND expiry_date >= ${TODAY_SQL}
-       ORDER BY expiry_date, id`,
-      [productId]
-    );
-  }
-
   /**
    * One row per active product that has at least one in-stock, unexpired active
    * batch: the product's latest batch cost and its current effective (FIFO,

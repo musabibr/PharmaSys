@@ -82,7 +82,6 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('batches.getAllAvailable', { search: 'B-1' });
   await ask('batches.getExpiring', 60);
   await ask('batches.getExpired');
-  await ask('batches.getActiveBatchesForPriceUpdate', product.id);
   await ask('batches.updatePricesByProduct', { productId: product.id, sellingPriceParent: 8000 });
   const prices = { mode: 'increase_current', percent: 10, rounding: 50, exclude_category_ids: [category.id] };
   await ask('batches.previewBulkPriceUpdate', prices);

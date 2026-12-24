@@ -17,6 +17,7 @@ import type {
 import type { IFIFOBatch } from '../types/repositories';
 import { Validate }        from '../common/validation';
 import { Money }           from '../common/money';
+import { packPrice, unitCost, unitPrice as smallUnitPrice } from '../common/batch-prices';
 import { allocateRefund, cashPartOfRefund, lineAmounts, splitAmount } from '../common/sale-math';
 import { isExpired, todayLocalISO } from '../common/expiry';
 import { numberSetting } from '../common/number-settings';
@@ -735,15 +736,10 @@ export class TransactionService {
         );
         if (!success) throw new ConflictError('Batch modified concurrently. Please retry.');
 
-        const shelfPrice = item.unit_type === 'parent'
-          ? (batch.selling_price_parent_override || batch.selling_price_parent || 0)
-          : (batch.selling_price_child_override  || batch.selling_price_child  || 0);
+        const shelfPrice = item.unit_type === 'parent' ? packPrice(batch) : smallUnitPrice(batch);
         const unitPrice = item.unit_price ?? shelfPrice;
 
-        const costPrice =
-          item.unit_type === 'parent'
-            ? batch.cost_per_parent
-            : (batch.cost_per_child_override || batch.cost_per_child || 0);
+        const costPrice = item.unit_type === 'parent' ? batch.cost_per_parent : unitCost(batch);
 
         fragments.push({ batchId: batch.id, take, shelfPrice, unitPrice, costPrice });
         remainingBase -= take;

@@ -34,6 +34,31 @@ export function unitCost(b: Pick<BatchPrices, 'cost_per_child' | 'cost_per_child
   return b.cost_per_child_override || b.cost_per_child || 0;
 }
 
+/** What a base unit cost: a small unit, or the pack when it isn't sold in parts. */
+export function baseUnitCost(b: Pick<BatchPrices, 'cost_per_parent' | 'cost_per_child' | 'cost_per_child_override'>, packSize: number): number {
+  return packSize > 1 ? unitCost(b) || Money.costPerChild(b.cost_per_parent, packSize) : b.cost_per_parent;
+}
+
+/** What the till charges for a base unit. */
+export function baseUnitPrice(b: Omit<BatchPrices, 'cost_per_parent'>, packSize: number): number {
+  return packSize > 1 ? unitPrice(b) || Money.divideToChild(packPrice(b), packSize) : packPrice(b);
+}
+
+/** What the stock left of a batch cost. */
+export function stockCost(b: Parameters<typeof baseUnitCost>[0] & { quantity_base: number }, packSize: number): number {
+  return b.quantity_base * baseUnitCost(b, packSize);
+}
+
+/** Whether a small unit has a cost of its own instead of its share of the pack's, which older versions rounded down. */
+export function hasOwnUnitCost(b: Pick<BatchPrices, 'cost_per_parent' | 'cost_per_child' | 'cost_per_child_override'>, packSize: number): boolean {
+  return Math.abs(baseUnitCost(b, packSize) - Money.costPerChild(b.cost_per_parent, packSize)) >= 1;
+}
+
+/** Whether a small unit has a price of its own instead of its share of the pack's. */
+export function hasOwnUnitPrice(b: Omit<BatchPrices, 'cost_per_parent'>, packSize: number): boolean {
+  return baseUnitPrice(b, packSize) !== Money.divideToChild(packPrice(b), packSize);
+}
+
 /** The price that earns `percent` % over the cost, in whole SDG. */
 export function priceFromMarkup(cost: number, percent: number): number {
   return Math.round(((Number(cost) || 0) * (100 + (Number(percent) || 0))) / 100);

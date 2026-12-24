@@ -55,10 +55,6 @@ export function registerBatchHandlers(router: IpcRouter, services: ServiceContai
     return { success: true };
   }, { adminOnly: true });
 
-  router.handle('batches:getActiveBatchesForPriceUpdate', async (_user, productId: number) => {
-    return await services.batch.getActiveBatchesForPriceUpdate(productId);
-  }, { permission: 'inventory.batches.view' });
-
   router.handle('batches:updatePricesByProduct', async (user, payload: { productId: number; sellingPriceParent: number; sellingPriceChild?: number }) => {
     return await services.batch.updateSellingPricesByProduct(
       payload.productId, payload.sellingPriceParent, payload.sellingPriceChild ?? null, user!.id

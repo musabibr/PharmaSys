@@ -1,5 +1,5 @@
-import type { BulkCreateProductInput, ImportedRow } from '../../core/types/models';
-export type { BulkCreateProductInput, ImportedRow };
+import type { Batch, BulkCreateProductInput, CreateBatchInput, ImportedRow, UpdateBatchInput } from '../../core/types/models';
+export type { Batch, BulkCreateProductInput, ImportedRow };
 
 // ─── Domain types (public-facing subset from core/types/models.ts) ──────────
 // These are duplicated from the backend to decouple the Vite build pipeline.
@@ -170,29 +170,6 @@ export interface Product {
   selling_price?: number;
   /** Effective child selling price from FIFO batch (override > base) */
   selling_price_child?: number;
-}
-
-export interface Batch {
-  id: number;
-  product_id: number;
-  product_name?: string;
-  batch_number: string | null;
-  expiry_date: string;
-  quantity_base: number;
-  cost_per_parent: number;
-  cost_per_child: number | null;
-  cost_per_child_override: number;
-  selling_price_parent: number | null;
-  selling_price_child: number | null;
-  selling_price_parent_override: number;
-  selling_price_child_override: number;
-  status: BatchStatus;
-  version: number;
-  parent_unit?: string;
-  child_unit?: string;
-  conversion_factor?: number;
-  created_at: string;
-  updated_at: string;
 }
 
 export interface Transaction {
@@ -1116,11 +1093,10 @@ export interface PharmaSysApi {
     getByProduct(productId: number): Promise<Batch[]>;
     getAvailable(productId: number): Promise<Batch[]>;
     getAllAvailable(filters?: unknown): Promise<Batch[]>;
-    create(batchData: Partial<Batch>): Promise<Batch>;
-    update(id: number, data: Partial<Batch>): Promise<Batch>;
+    create(batchData: CreateBatchInput): Promise<Batch>;
+    update(id: number, data: Partial<UpdateBatchInput>): Promise<Batch>;
     getExpiring(days: number): Promise<(Batch & { product_name: string; parent_unit: string; child_unit: string; conversion_factor: number })[]>;
     getExpired(): Promise<Batch[]>;
-    getActiveBatchesForPriceUpdate(productId: number): Promise<Array<{ id: number; batch_number: string | null; quantity_base: number; expiry_date: string }>>;
     updatePricesByProduct(data: { productId: number; sellingPriceParent: number; sellingPriceChild?: number }): Promise<number>;
     previewBulkPriceUpdate(opts: BulkPriceUpdateOptions): Promise<BulkPriceUpdatePreviewRow[]>;
     applyBulkPriceUpdate(opts: BulkPriceUpdateOptions): Promise<BulkPriceUpdateResult>;

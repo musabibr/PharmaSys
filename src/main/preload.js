@@ -165,8 +165,6 @@ contextBridge.exposeInMainWorld('api', {
         getExpired: () =>
             invoke('batches:getExpired'),
 
-        getActiveBatchesForPriceUpdate: (productId) =>
-            invoke('batches:getActiveBatchesForPriceUpdate', productId),
 
         updatePricesByProduct: (data) =>
             invoke('batches:updatePricesByProduct', data),

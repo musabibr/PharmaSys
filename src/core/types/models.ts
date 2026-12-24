@@ -130,6 +130,8 @@ export interface Batch {
   selling_price_child: number | null;
   selling_price_parent_override: number;
   selling_price_child_override: number;
+  /** When its price was set by hand; new deliveries then leave it alone (D2). */
+  price_manually_set_at?: string | null;
   status: BatchStatus;
   version: number;
   created_at: string;
@@ -594,6 +596,8 @@ export interface CreateBatchInput {
   /** B7: a batch created with an already-past/-today expiry must start in
    *  quarantine, not active — the caller computes this against expiry_date. */
   status?: BatchStatus;
+  /** Its price also goes to batches whose price was set by hand. */
+  replace_own_prices?: boolean;
 }
 
 export interface UpdateBatchInput {

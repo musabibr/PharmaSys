@@ -16,7 +16,7 @@ const batch = (id: number) => ctx.services.batch.getById(id);
 /** What the till charges for a box and for a strip. */
 const charged = (b: Batch) => [b.selling_price_parent_override || b.selling_price_parent, b.selling_price_child_override || b.selling_price_child];
 
-/** Exactly what the batch form sends, whatever was changed in it. */
+/** A form that sends back every price it shows, changed or not. */
 async function saveForm(id: number, change: { expiry_date?: string; quantity_base?: number; price?: number; childPrice?: number; reason?: string }) {
   const b = await batch(id);
   const [parent, child] = charged(b);
@@ -79,6 +79,25 @@ describe('a batch follows the price of the newest delivery', () => {
     await saveForm(old.id, { expiry_date: day(300) });
     await deliver(product.id, 1800);
     expect(charged(await batch(old.id))).toEqual([1200, 400]);
+  });
+});
+
+describe('a price set by hand', () => {
+  it('is replaced by a new batch only on request, together with the rest or not at all', async () => {
+    const { id } = await newProduct();
+    const [first, byHand] = [await deliver(id, 1500), await deliver(id, 1500)];
+    await saveForm(byHand.id, { price: 1900, childPrice: 700 });
+    const next = (batch_number: string, selling_price_child?: number) => ctx.services.batch.create({
+      product_id: id, batch_number, expiry_date: day(700), quantity_base: 30, cost_per_parent: 1000,
+      selling_price_parent: 2100, selling_price_child, replace_own_prices: true,
+    }, ADMIN);
+    const added = await next('N1', 750);
+    for (const b of [first, byHand, added]) expect(charged(await batch(b.id))).toEqual([2100, 750]);
+    expect((await batch(byHand.id)).price_manually_set_at).toBeNull();
+
+    await saveForm(byHand.id, { price: 1900 });
+    await expect(next('N1')).rejects.toThrow('already exists');
+    expect(charged(await batch(byHand.id))[0]).toBe(1900);
   });
 });
 

@@ -36,6 +36,7 @@ import { Button } from '@/components/ui/button';
 import { usePermission } from '@/hooks/usePermission';
 import { html, printHtml } from '@/lib/print';
 import { DataPagination } from '@/components/ui/data-pagination';
+import { stockCost } from '../../../core/common/batch-prices';
 import { daysBetweenISO, todayLocalISO } from '../../../core/common/dates';
 
 // ---------------------------------------------------------------------------
@@ -263,11 +264,7 @@ export function ExpiryTab() {
           badgeClass = 'badge badge-green';
         }
 
-        const cf = batch.conversion_factor ?? 1;
-        const costPerBase = cf > 1
-          ? (batch.cost_per_child_override || batch.cost_per_child || Math.floor(batch.cost_per_parent / cf))
-          : batch.cost_per_parent;
-        const costValue = batch.quantity_base * costPerBase;
+        const costValue = stockCost(batch, batch.conversion_factor ?? 1);
 
         const stock = formatQuantity(
           batch.quantity_base,
@@ -286,11 +283,7 @@ export function ExpiryTab() {
         </tr>`;
       });
 
-    const totalCostValue = filteredBatches.reduce((sum, batch) => {
-      const costPerChild =
-        batch.cost_per_child_override || batch.cost_per_child || 0;
-      return sum + batch.quantity_base * costPerChild;
-    }, 0);
+    const totalCostValue = filteredBatches.reduce((sum, batch) => sum + stockCost(batch, batch.conversion_factor ?? 1), 0);
 
     const printout = html`
       <div class="header">
@@ -509,12 +502,7 @@ export function ExpiryTab() {
                   statusLabel = t('OK') + ` (${days}d)`;
                 }
 
-                // Cost value = quantity_base * cost per base unit
-                const cf = batch.conversion_factor ?? 1;
-                const costPerBase = cf > 1
-                  ? (batch.cost_per_child_override || batch.cost_per_child || Math.floor(batch.cost_per_parent / cf))
-                  : batch.cost_per_parent;
-                const costValue = batch.quantity_base * costPerBase;
+                const costValue = stockCost(batch, batch.conversion_factor ?? 1);
 
                 return (
                   <TableRow key={batch.id}>

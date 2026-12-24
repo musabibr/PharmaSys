@@ -76,6 +76,9 @@ export class BatchService {
       cost_per_child: data.cost_per_child_override ?? data.cost_per_child,
       selling_price_child: data.selling_price_child_override ?? data.selling_price_child,
     }, userId);
+    if (data.replace_own_prices) {
+      await this.updateSellingPricesByProduct(product.id, packPrice(batch), unitPrice(batch), userId);
+    }
 
     this.bus.emit('entity:mutated', {
       action: 'CREATE_BATCH', table: 'batches',
@@ -457,11 +460,6 @@ export class BatchService {
 
   async getBatchDeleteInfo(id: number): Promise<{ quantity_base: number; txn_count: number; adj_count: number } | undefined> {
     return await this.repo.getBatchDeleteInfo(id);
-  }
-
-  async getActiveBatchesForPriceUpdate(productId: number): Promise<Array<{ id: number; batch_number: string | null; quantity_base: number; expiry_date: string }>> {
-    Validate.id(productId, 'Product');
-    return await this.repo.getActiveBatchesForPriceUpdate(productId);
   }
 
   /** One price for all of a product's stock on sale, set by hand. Returns how many batches changed. */

@@ -35,12 +35,6 @@ export function batchRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.batch.getAdjustments(filtersFrom<AdjustmentFilters>(req)) });
   }));
 
-  // Active batches of a product (for the price-update flow). Literal "active" segment —
-  // declared before GET /:id so it isn't matched as a batch id.
-  router.get('/active/:productId', requireMicroPerm('inventory.batches.view'), handle(async (req, res) => {
-    res.json({ data: await services.batch.getActiveBatchesForPriceUpdate(Number(req.params.productId)) });
-  }));
-
   router.get('/:id/delete-info', requireAdmin, handle(async (req, res) => {
     res.json({ data: await services.batch.getBatchDeleteInfo(Number(req.params.id)) });
   }));

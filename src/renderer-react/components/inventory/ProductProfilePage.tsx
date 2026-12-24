@@ -30,6 +30,7 @@ import {
   ArrowLeft, Pencil, Plus, DollarSign, Power, PowerOff, Loader2,
   AlertTriangle, Trash2, ShieldAlert,
 } from 'lucide-react';
+import { packPrice } from '../../../core/common/batch-prices';
 
 // ---------------------------------------------------------------------------
 // Update-prices-by-product — small scoped dialog for the "Price updates"
@@ -155,42 +156,29 @@ export function ProductProfilePage() {
   const [detailEntry, setDetailEntry] = useState<AuditEntry | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
 
-  const loadProduct = useCallback(async () => {
+  /** Any change here can touch the price, the stock, the movements and the history. */
+  const refresh = useCallback(async () => {
     if (!id) return;
-    setLoadingProduct(true);
-    try { setProduct(await api.products.getById(id)); }
-    catch { toast.error(t('Failed to load product')); setProduct(null); }
-    finally { setLoadingProduct(false); }
-  }, [id, t]);
+    await Promise.all([
+      api.products.getById(id).then(setProduct)
+        .catch(() => { toast.error(t('Failed to load product')); setProduct(null); })
+        .finally(() => setLoadingProduct(false)),
+      api.batches.getByProduct(id).then(setBatches)
+        .catch(() => setBatches([]))
+        .finally(() => setLoadingBatches(false)),
+      api.reports.productMovements(id).then(setMovements)
+        .catch(() => setMovements({ purchases: [], sales: [], adjustments: [] }))
+        .finally(() => setLoadingMovements(false)),
+      isAdmin && api.audit.getProductHistory(id).then(setHistory)
+        .catch(() => setHistory([]))
+        .finally(() => setLoadingHistory(false)),
+    ]);
+  }, [id, isAdmin, t]);
 
-  const loadBatches = useCallback(async () => {
-    if (!id) return;
-    setLoadingBatches(true);
-    try { setBatches(await api.batches.getByProduct(id)); }
-    catch { setBatches([]); }
-    finally { setLoadingBatches(false); }
-  }, [id]);
-
-  const loadMovements = useCallback(async () => {
-    if (!id) return;
-    setLoadingMovements(true);
-    try { setMovements(await api.reports.productMovements(id)); }
-    catch { setMovements({ purchases: [], sales: [], adjustments: [] }); }
-    finally { setLoadingMovements(false); }
-  }, [id]);
-
-  const loadHistory = useCallback(async () => {
-    if (!id || !isAdmin) return;
-    setLoadingHistory(true);
-    try { setHistory(await api.audit.getProductHistory(id)); }
-    catch { setHistory([]); }
-    finally { setLoadingHistory(false); }
-  }, [id, isAdmin]);
-
-  useEffect(() => { loadProduct(); }, [loadProduct]);
-  useEffect(() => { loadBatches(); }, [loadBatches]);
-  useEffect(() => { loadMovements(); }, [loadMovements]);
-  useEffect(() => { loadHistory(); }, [loadHistory]);
+  useEffect(() => {
+    setLoadingProduct(true); setLoadingBatches(true); setLoadingMovements(true); setLoadingHistory(true);
+    refresh();
+  }, [refresh]);
 
   const pUnit = unitLabel(product?.parent_unit, t);
   const cUnit = unitLabel(product?.child_unit, t);
@@ -213,7 +201,7 @@ export function ProductProfilePage() {
       await api.products.delete(product.id);
       invalidateProducts();
       toast.success(t('Product deactivated'));
-      loadProduct();
+      refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('Failed to deactivate product'));
     }
@@ -225,7 +213,7 @@ export function ProductProfilePage() {
       await api.products.update(product.id, { is_active: 1 });
       invalidateProducts();
       toast.success(t('Product reactivated'));
-      loadProduct();
+      refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('Failed to reactivate product'));
     }
@@ -247,12 +235,13 @@ export function ProductProfilePage() {
       confirmLabel: t('Delete'),
     });
     if (!ok) return;
-    const result = await api.batches.bulkDelete([batch.id]);
-    if (result.deleted.length > 0) {
+    try {
+      const result = await api.batches.bulkDelete([batch.id]);
+      if (result.deleted.length === 0) throw new Error(localMessage(result.errors[0]?.reason ?? ''));
       toast.success(t('Batch deleted'));
-      loadBatches();
-    } else {
-      toast.error(localMessage(result.errors[0]?.reason ?? '') || t('Failed to delete batch'));
+      refresh();
+    } catch (err) {
+      toast.error((err as Error).message || t('Failed to delete batch'));
     }
   }
 
@@ -400,7 +389,7 @@ export function ProductProfilePage() {
                     <TableCell>{formatDate(b.expiry_date)}</TableCell>
                     <TableCell className="text-end tabular-nums">{qtyBase(b.quantity_base)}</TableCell>
                     <TableCell className="text-end tabular-nums">{formatCost(b.cost_per_parent)}</TableCell>
-                    <TableCell className="text-end tabular-nums">{formatCurrency(b.selling_price_parent_override || b.selling_price_parent || 0)}</TableCell>
+                    <TableCell className="text-end tabular-nums">{formatCurrency(packPrice(b))}</TableCell>
                     <TableCell>
                       <Badge variant={b.status === 'active' ? 'success' : b.status === 'quarantine' ? 'warning' : 'secondary'}>
                         {t(b.status.charAt(0).toUpperCase() + b.status.slice(1))}
@@ -583,19 +572,11 @@ export function ProductProfilePage() {
         open={productFormOpen}
         onOpenChange={setProductFormOpen}
         product={product}
-        onSaved={loadProduct}
+        onSaved={refresh}
       />
-      <BatchForm
-        open={batchFormOpen}
-        onOpenChange={setBatchFormOpen}
-        productId={product.id}
-        productName={product.name}
-        parentUnit={pUnit}
-        childUnit={cUnit}
-        conversionFactor={cf}
-        batch={editingBatch}
-        onSaved={loadBatches}
-      />
+      {batchFormOpen && (
+        <BatchForm product={product} batch={editingBatch} onClose={() => setBatchFormOpen(false)} onSaved={refresh} />
+      )}
       <DamageReportForm
         open={!!damageBatch}
         onOpenChange={(o) => { if (!o) setDamageBatch(null); }}
@@ -604,13 +585,13 @@ export function ProductProfilePage() {
         parentUnit={pUnit}
         childUnit={cUnit}
         conversionFactor={cf}
-        onSaved={() => { loadBatches(); loadMovements(); }}
+        onSaved={refresh}
       />
       <UpdatePricesDialog
         open={priceDialogOpen}
         onOpenChange={setPriceDialogOpen}
         product={product}
-        onSaved={() => { loadProduct(); loadBatches(); }}
+        onSaved={refresh}
       />
       <AuditDetailDialog open={detailOpen} onOpenChange={setDetailOpen} entry={detailEntry} />
     </div>

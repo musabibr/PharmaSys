@@ -18,6 +18,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { formatCurrency, formatQuantity } from '@/lib/utils';
 import { usePermission } from '@/hooks/usePermission';
+import { packPrice, unitCost, unitPrice as smallUnitPrice } from '../../../core/common/batch-prices';
 import { lineAmounts } from '../../../core/common/sale-math';
 
 // ---------------------------------------------------------------------------
@@ -34,21 +35,11 @@ interface AddToCartModalProps {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Resolve selling price from a batch, using override-or-fallback logic. */
-function getSellingPrice(batch: Batch, unitType: 'parent' | 'child'): number {
-  if (unitType === 'parent') {
-    return batch.selling_price_parent_override || batch.selling_price_parent || 0;
-  }
-  return batch.selling_price_child_override || batch.selling_price_child || 0;
-}
+const getSellingPrice = (batch: Batch, unitType: 'parent' | 'child') =>
+  unitType === 'parent' ? packPrice(batch) : smallUnitPrice(batch);
 
-/** Resolve cost price from a batch. */
-function getCostPrice(batch: Batch, unitType: 'parent' | 'child'): number {
-  if (unitType === 'parent') {
-    return batch.cost_per_parent || 0;
-  }
-  return batch.cost_per_child_override || batch.cost_per_child || 0;
-}
+const getCostPrice = (batch: Batch, unitType: 'parent' | 'child') =>
+  unitType === 'parent' ? batch.cost_per_parent : unitCost(batch);
 
 /** Total available stock in base units across all batches. */
 function totalAvailableBase(batches: Batch[]): number {

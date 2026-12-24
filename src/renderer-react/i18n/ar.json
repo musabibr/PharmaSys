@@ -1904,9 +1904,6 @@
   "Delete {{count}} Batch(es)": "حذف {{count}} دفعة",
   "Deleting...": "جاري الحذف...",
   "This action cannot be undone. Review the impact below before confirming.": "لا يمكن التراجع عن هذا الإجراء. راجع التأثير أدناه قبل التأكيد.",
-  "Batch created and {{count}} existing prices updated": "تم إنشاء الدفعة وتحديث {{count}} سعر موجود",
-  "There are {{count}} active batch(es) with older expiry dates.": "يوجد {{count}} دفعة نشطة بتواريخ انتهاء أقدم.",
-  "Also update their selling prices to match this batch": "تحديث أسعار البيع لتتطابق مع هذه الدفعة",
   "Bulk Delete Products": "حذف منتجات متعددة",
   "Search and add products to the delete list, then confirm.": "ابحث عن المنتجات وأضفها لقائمة الحذف ثم أكد.",
   "Type to search...": "اكتب للبحث...",
@@ -2535,5 +2532,11 @@
   "Rows not imported": "صفوف لم تُستورد",
   "Other rows have another price for this product. The last one counts.": "صفوف أخرى بها سعر مختلف لهذا المنتج. يُعتمد السعر الأخير.",
   "Show all rows": "عرض كل الصفوف",
+  "The product sells for {{price}} now. The rest of its stock changes to the new price too.": "يُباع المنتج الآن بسعر {{price}}. سيتغير سعر بقية مخزونه إلى السعر الجديد أيضاً.",
+  "Only this batch changes its price, and new deliveries leave it alone.": "يتغير سعر هذه الدفعة فقط، ولن تغيّره الدفعات الجديدة.",
+  "The rest of the stock keeps its price, because that was set by hand.": "تبقى بقية المخزون بسعرها لأنه حُدِّد يدوياً.",
+  "Also change batches with a price set by hand: {{n}}": "تغيير الدفعات التي حُدِّد سعرها يدوياً أيضاً: {{n}}",
+  "Set separately, not worked out from the pack": "محدد بشكل مستقل، وليس محسوباً من العبوة",
+  "Price set by hand: new deliveries leave it alone": "سعر محدد يدوياً: لا تغيّره الدفعات الجديدة",
   "Enter the expiry date as month/year, for example 06/28": "أدخل تاريخ الصلاحية بصيغة شهر/سنة، مثل 06/28"
 }
