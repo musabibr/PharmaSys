@@ -6,18 +6,12 @@
  * established but BEFORE any service or repository is used.
  */
 
-import * as crypto from 'crypto';
 import type { BaseRepository } from './base.repository';
 import { AuditRepository } from './audit.repository';
 import { correctPastRecords } from './migrations/past-records-correction';
 import { toLocalISODate } from '../../common/dates';
 import { applyPurchaseOrderSchema } from './migrations/purchase-orders-schema';
-
-function hashPassword(password: string): string {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${hash}`;
-}
+import { hashPassword } from '../../common/passwords';
 
 export class MigrationRepository {
   constructor(

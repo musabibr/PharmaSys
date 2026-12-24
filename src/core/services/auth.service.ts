@@ -1,4 +1,3 @@
-import * as crypto from 'crypto';
 import * as fs     from 'fs';
 import * as path   from 'path';
 import type { AuthRepository } from '../repositories/sql/auth.repository';
@@ -7,28 +6,14 @@ import type { SettingsRepository } from '../repositories/sql/settings.repository
 import type { EventBus }       from '../events/event-bus';
 import type { UserPublic } from '../types/models';
 import { Validate }             from '../common/validation';
+import { hashPassword, verifyPassword } from '../common/passwords';
 import { numberSetting }        from '../common/number-settings';
 import { ValidationError, NotFoundError, AuthenticationError, PermissionError } from '../types/errors';
 
 const MAX_SECURITY_ATTEMPTS   = 3;
 const SECURITY_LOCKOUT_MINUTES = 15;
-
-function hashPassword(password: string): string {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${hash}`;
-}
-
-function verifyPassword(password: string, stored: string): boolean {
-  const [salt, hash] = stored.split(':');
-  if (!salt || !hash) return false;
-  try {
-    const attempt = crypto.scryptSync(password, salt, 64).toString('hex');
-    return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(attempt, 'hex'));
-  } catch {
-    return false;
-  }
-}
+/** What an unknown username is checked against, so that it takes as long as a wrong password. */
+const NO_PASSWORD = `${'0'.repeat(32)}:${'0'.repeat(128)}`;
 
 function isLocked(lockedUntil: string | null): boolean {
   if (!lockedUntil) return false;
@@ -71,7 +56,7 @@ export class AuthService {
 
     if (!user) {
       // Consistent timing: still hash to prevent timing-based username enumeration
-      crypto.scryptSync('__fake__', 'aabbccddeeff00112233445566778899', 64);
+      verifyPassword(password, NO_PASSWORD);
       throw new AuthenticationError('Invalid username or password');
     }
 

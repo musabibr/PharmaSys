@@ -1,19 +1,13 @@
-import * as crypto from 'crypto';
 import type { UserRepository } from '../repositories/sql/user.repository';
 import type { EventBus }       from '../events/event-bus';
 import type { UserPublic, CreateUserInput, UpdateUserInput } from '../types/models';
 import { Validate }            from '../common/validation';
+import { hashPassword }        from '../common/passwords';
 import { BusinessRuleError, NotFoundError, ValidationError } from '../types/errors';
 import { ALL_PERMISSION_KEYS, deriveLegacyPermissions } from '../common/permissions';
 import type { PermissionKey } from '../common/permissions';
 import { diffValues } from '../common/audit-diff';
 import { translateSqlError } from '../common/sql-errors';
-
-function hashPassword(password: string): string {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${hash}`;
-}
 
 export class UserService {
   constructor(
