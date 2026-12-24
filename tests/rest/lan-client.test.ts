@@ -223,7 +223,6 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('purchaseOrders.update', order.id, { supplier_id: supplier.id, items: [{ product_id: product.id, quantity: 6 }] });
   await ask('purchaseOrders.getById', order.id);
   await ask('purchaseOrders.send', order.id);
-  await ask('purchaseOrders.shareText', order.id);
   await ask('purchaseOrders.receivePrefill', order.id);
   await ask('purchaseOrders.close', order.id, 'supplier closed');
   await ask('purchaseOrders.list', { supplier_id: supplier.id, status: 'cancelled', page: 1, limit: 5 });

@@ -80,8 +80,6 @@ describe('purchase orders', () => {
     const sent = await ctx.services.purchaseOrder.send(po.id, adminId);
     expect(sent.status).toBe('sent');
     expect(sent.sent_at).toBeTruthy();
-    expect(sent.share_text).toContain(po.po_number);
-    expect(sent.share_text).toContain('Order Amox — 12 Box');
     await expect(ctx.services.purchaseOrder.update(po.id, { supplier_id: supplier.id, items: [{ product_id: amox, quantity: 1 }] }, adminId))
       .rejects.toThrow(/already sent/);
     await expect(ctx.services.purchaseOrder.send(po.id, adminId)).rejects.toThrow(/not a draft/);

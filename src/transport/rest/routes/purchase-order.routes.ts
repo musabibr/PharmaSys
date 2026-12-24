@@ -17,10 +17,6 @@ export function purchaseOrderRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.purchaseOrder.getById(Number(req.params.id)) });
   }));
 
-  router.get('/:id/share-text', canView, handle(async (req, res) => {
-    res.json({ data: await services.purchaseOrder.shareText(Number(req.params.id)) });
-  }));
-
   router.get('/:id/receive-prefill', canManage, handle(async (req, res) => {
     res.json({ data: await services.purchaseOrder.receivePrefill(Number(req.params.id)) });
   }));

@@ -491,7 +491,6 @@ contextBridge.exposeInMainWorld('api', {
     create:         async (input)       => post('/api/v1/purchase-orders', input),
     update:         async (id, input)   => put(`/api/v1/purchase-orders/${id}`, input),
     send:           async (id)          => post(`/api/v1/purchase-orders/${id}/send`, {}),
-    shareText:      async (id)          => get(`/api/v1/purchase-orders/${id}/share-text`),
     close:          async (id, reason)  => post(`/api/v1/purchase-orders/${id}/close`, { reason }),
     receivePrefill: async (id)          => get(`/api/v1/purchase-orders/${id}/receive-prefill`),
   },

@@ -606,9 +606,6 @@ contextBridge.exposeInMainWorld('api', {
         send: (id) =>
             invoke('purchaseOrders:send', id),
 
-        shareText: (id) =>
-            invoke('purchaseOrders:shareText', id),
-
         close: (id, reason) =>
             invoke('purchaseOrders:close', id, reason),
 

@@ -23,6 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { PurchaseOrderDialog } from './PurchaseOrderDialog';
+import { orderMessage } from './order-message';
 
 const ALL = '__all__';
 const PAGE_SIZE = 20;
@@ -191,10 +192,10 @@ export function PurchaseOrderDetailDialog({ orderId, onOpenChange, onChanged, on
   const [detail, setDetail] = useState<PurchaseOrderDetail | null>(null);
   const [busy, setBusy] = useState<null | 'send' | 'close' | 'receive'>(null);
   const [editOpen, setEditOpen] = useState(false);
-  const [shareText, setShareText] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    setShareText(null);
+    setMessage(null);
     if (!orderId) { setDetail(null); return; }
     let cancelled = false;
     api.purchaseOrders.getById(orderId)
@@ -211,7 +212,7 @@ export function PurchaseOrderDetailDialog({ orderId, onOpenChange, onChanged, on
     try {
       const sent = await api.purchaseOrders.send(detail.id);
       changed(sent);
-      setShareText(sent.share_text);
+      setMessage(orderMessage(sent, t));
       toast.success(t('Order marked as sent'));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('Failed to send the order'));
@@ -266,9 +267,9 @@ export function PurchaseOrderDetailDialog({ orderId, onOpenChange, onChanged, on
 
   const copyShare = async () => {
     if (!detail) return;
+    const text = orderMessage(detail, t);
+    setMessage(text);
     try {
-      const text = shareText ?? await api.purchaseOrders.shareText(detail.id);
-      setShareText(text);
       await navigator.clipboard.writeText(text);
       toast.success(t('Copied — paste it into WhatsApp or SMS'));
     } catch {
@@ -337,7 +338,7 @@ export function PurchaseOrderDetailDialog({ orderId, onOpenChange, onChanged, on
               )}
             </div>
 
-            {shareText && <Textarea readOnly rows={Math.min(10, shareText.split('\n').length)} value={shareText} className="font-mono text-xs" onFocus={e => e.currentTarget.select()} />}
+            {message && <Textarea readOnly dir="auto" rows={Math.min(10, message.split('\n').length)} value={message} className="text-xs" onFocus={e => e.currentTarget.select()} />}
 
             {detail.close_reason && (
               <p className="rounded-md border bg-muted/40 p-2 text-sm">

@@ -1305,8 +1305,7 @@ export interface PharmaSysApi {
     /** Needs purchases.manage. Drafts only. */
     update(id: number, input: PurchaseOrderInput): Promise<PurchaseOrderDetail>;
     /** Needs purchases.manage. Marks the draft sent and returns a message to share. */
-    send(id: number): Promise<PurchaseOrderDetail & { share_text: string }>;
-    shareText(id: number): Promise<string>;
+    send(id: number): Promise<PurchaseOrderDetail>;
     /** Needs purchases.manage. Closed when partly received, cancelled otherwise. */
     close(id: number, reason: string): Promise<PurchaseOrderDetail>;
     /** Needs purchases.manage. Quantities still to come, for a new invoice. */
