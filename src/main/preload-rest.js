@@ -849,6 +849,12 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     save: async (html, name) => ipcRenderer.invoke('pdf:save', html, name),
   },
 
+  windowBar: {
+    isOurs: () => process.argv.includes('--own-window-bar'),
+    act: async (action) => ipcRenderer.invoke('window:act', action),
+    setColors: async (color, symbolColor) => ipcRenderer.invoke('window:colors', color, symbolColor),
+  },
+
   // ════════════════════════════════════════
   //  STARTUP NOTIFICATIONS
   // ════════════════════════════════════════

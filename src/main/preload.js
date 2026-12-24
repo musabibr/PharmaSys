@@ -852,6 +852,19 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     },
 
     // ════════════════════════════════════════
+    //  THE WINDOW ITSELF
+    // ════════════════════════════════════════
+
+    windowBar: {
+        /** The screens draw the top edge of the window. */
+        isOurs: () => process.argv.includes('--own-window-bar'),
+        act: (action) =>
+            invoke('window:act', action),
+        setColors: (color, symbolColor) =>
+            invoke('window:colors', color, symbolColor),
+    },
+
+    // ════════════════════════════════════════
     //  STARTUP NOTIFICATIONS
     // ════════════════════════════════════════
 

@@ -5,6 +5,7 @@ import './styles/globals.css';
 import './tours/tour-styles.css';
 import i18n from './i18n';
 import { App } from './App';
+import { hasWindowBar, WindowBar } from './components/layout/WindowBar';
 import { html } from './lib/print';
 
 // Error boundary to catch rendering failures
@@ -56,6 +57,7 @@ try {
 
   ReactDOM.createRoot(rootEl).render(
     <React.StrictMode>
+      {hasWindowBar && <WindowBar />}
       <ErrorBoundary>
         <HashRouter>
           <App />

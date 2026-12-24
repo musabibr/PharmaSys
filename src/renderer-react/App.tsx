@@ -15,6 +15,7 @@ import { TourProvider } from '@/tours/TourProvider';
 import { LoginPage } from '@/components/auth/LoginPage';
 import { SessionLock } from '@/components/auth/SessionLock';
 import { DeviceSetupWizard } from '@/components/setup/DeviceSetupWizard';
+import { hasWindowBar } from '@/components/layout/WindowBar';
 import { AppShell } from '@/components/layout/AppShell';
 import { useFirstPage } from '@/components/layout/Sidebar';
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute';
@@ -166,6 +167,7 @@ export function App() {
         dir={dir}
         richColors
         closeButton
+        offset={hasWindowBar ? 48 : undefined}
         toastOptions={{ duration: 4000, className: 'text-sm', closeButtonAriaLabel: t('Close') }}
       />
     </DirectionProvider>

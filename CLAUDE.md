@@ -173,7 +173,7 @@ Use these, don't write them again. Everything in `core/common` is pure and works
 | `src/transport/limits.ts` | The largest request |
 | `src/transport/discovery.ts` | Finds the server on the network (UDP) |
 | `src/platform/electron/main.ts` | Starts everything: database, licence, window, timers, device mode |
-| `src/platform/electron/` | `lan-server.ts`, `firewall.ts`, `backup-dialogs.ts`, `pdf-file.ts`, `startup-messages.ts`, `error-log.ts` |
+| `src/platform/electron/` | `window-bar.ts` (keys, zoom, colours of the window buttons), `lan-server.ts`, `firewall.ts`, `backup-dialogs.ts`, `pdf-file.ts`, `startup-messages.ts`, `error-log.ts` |
 | `src/license/` | Activation. Don't change without being asked: installed licences depend on it |
 
 ### Renderer (`src/renderer-react/`)
@@ -188,7 +188,7 @@ React 18, Vite 5, Tailwind CSS 3, Shadcn/ui, Zustand, react-i18next, Recharts.
 | `stores/` | `auth`, `cart`, `products` (cached list), `settings`, `shift`, `ui` |
 | `hooks/` | `usePermission`, `useAnyPermission`, `useDebounce`, `useStable` (for memoized rows), `useLiveRefresh` (shared screens), `useIdleLock`, … |
 | `components/ui/` | Shadcn/ui plus our own: `useConfirm`, `usePrompt`, `DateField`, `ExpiryInput`, `QtyInput`, `DataPagination`, `FileDropZone` |
-| `components/layout/` | Shell, menu, `PageBoundary` (a page that fails keeps the menu and the cart) |
+| `components/layout/` | `WindowBar` (top edge of the window, on Windows only: `h-screen` already leaves room for it), shell, menu, `PageBoundary` (a page that fails keeps the menu and the cart) |
 | `components/pos/` | Till. `lib/checkout.ts` builds the sale that is sent |
 | `components/inventory/` | Tabs, forms, import. `stock-count/` is the stock count, `batches/` the screen for batches and expiry |
 | `components/purchases/` | Invoices. `OrderListTab` is the order list, `FastInvoiceTab` the invoice typed by hand. `CreatePurchaseFlow` (from a file) and `AddItemsDialog` share `ReviewStep`, `MatchStep` and `useInvoiceLines` |

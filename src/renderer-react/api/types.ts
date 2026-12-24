@@ -1,3 +1,4 @@
+import type { WindowAction } from '../../core/common/window-bar';
 import type {
   Batch, BulkCreateProductInput, CorrectedCount, CountableProduct, CountEntry, CountPart, CountPartDetails, CountRound, CountRoundDetails,
   CountRoundInput, CountRoundSummary, CreateBatchInput, CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry, FinishCount, ImportedRow,
@@ -1358,6 +1359,15 @@ export interface PharmaSysApi {
     parsePython(buffer: ArrayBuffer): Promise<PythonPdfParsedRow[]>;
     /** Asks where to save the page. `saved` is false when the user changed their mind. */
     save(html: string, name: string): Promise<{ saved: boolean; path?: string }>;
+  };
+
+  /** The window of this program, on this computer. */
+  windowBar: {
+    /** The screens draw the top edge of the window themselves. */
+    isOurs(): boolean;
+    act(action: WindowAction): Promise<void>;
+    /** The colours of the bar, for the buttons of Windows in it. */
+    setColors(background: string, text: string): Promise<void>;
   };
 
   app: {
