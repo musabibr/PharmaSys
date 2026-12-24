@@ -85,7 +85,8 @@ it('a finished one still stands for the stock', async () => {
   const { a, invoice } = await history();
   await start();
   const counts = await ctx.services.cycleCount.getAll();
-  expect(counts.map((x) => [x.name, x.adjusted])).toEqual(expect.arrayContaining([['March', 1], ['Only a look', 0]]));
+  expect(counts.map((x) => [x.name, x.adjusted, x.differences])).toEqual(expect.arrayContaining([['March', 1, 1], ['Only a look', 0, 1]]));
+  expect((await ctx.services.cycleCount.getById(1)).items).toMatchObject([{ counted_quantity: 90, variance: -10, left_out: 0 }]);
   const { data } = await ctx.services.batch.getAdjustments({ product_id: a });
   expect(data[0]).toMatchObject({ reason: 'Stock count (March)', cycle_count_id: 1 });
   const [line] = await ctx.services.purchase.getItems(invoice);
