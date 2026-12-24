@@ -794,6 +794,15 @@ contextBridge.exposeInMainWorld('api', answersFailures({
 
         saveConfig: (config) =>
             invoke('device:saveConfig', config),
+
+        getMainStatus: () =>
+            invoke('device:getMainStatus'),
+
+        makeReachable: () =>
+            invoke('device:makeReachable'),
+
+        setAutostart: (on) =>
+            invoke('device:setAutostart', on),
     },
 
     // ════════════════════════════════════════

@@ -2619,5 +2619,13 @@
   "Update this computer to the version of the main computer. Until then they cannot work together.": "حدّث هذا الجهاز إلى إصدار الجهاز الرئيسي. حتى ذلك الحين لا يمكنهما العمل معًا.",
   "Another computer has the address of your main computer now. Yours is being searched for.": "أخذ جهاز آخر عنوان جهازك الرئيسي. يجري البحث عن جهازك.",
   "Was the main computer replaced? Then choose the new one. It must have the data of your shop:": "هل تم استبدال الجهاز الرئيسي؟ اختر الجديد إذن. يجب أن تكون بيانات صيدليتك عليه:",
-  "The clock of this computer is wrong, or that of the main computer: they differ by {{minutes}} minutes. Please correct it in Windows.": "ساعة هذا الجهاز أو ساعة الجهاز الرئيسي خاطئة: الفرق بينهما بالدقائق {{minutes}}. يرجى ضبطها في Windows."
+  "The clock of this computer is wrong, or that of the main computer: they differ by {{minutes}} minutes. Please correct it in Windows.": "ساعة هذا الجهاز أو ساعة الجهاز الرئيسي خاطئة: الفرق بينهما بالدقائق {{minutes}}. يرجى ضبطها في Windows.",
+  "Still blocked. Windows may ask for the password of its administrator.": "ما زال الاتصال ممنوعًا. قد يطلب Windows كلمة مرور المسؤول.",
+  "The others can only work while it is switched on and PharmaSys is open.": "لا يمكن للأجهزة الأخرى العمل إلا وهو مُشغَّل وبرنامج PharmaSys مفتوح عليه.",
+  "Windows lets the other computers in": "يسمح Windows للأجهزة الأخرى بالاتصال",
+  "The Windows firewall blocks the other computers. Press \"Allow\", then \"Yes\" when Windows asks.": "جدار حماية Windows يمنع الأجهزة الأخرى. اضغط \"سماح\" ثم \"نعم\" عندما يسألك Windows.",
+  "Allow": "سماح",
+  "Open PharmaSys when Windows starts": "فتح PharmaSys عند تشغيل Windows",
+  "Connected now": "المتصلون الآن",
+  "No other computer is logged in": "لا يوجد جهاز آخر مسجَّل الدخول"
 }

@@ -9,7 +9,7 @@
  *  - Serve the shop's other computers while this one is the main device
  */
 
-import { app, BrowserWindow, ipcMain, dialog, screen, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, powerSaveBlocker, screen, shell } from 'electron';
 import * as path   from 'path';
 import * as fs     from 'fs';
 import * as os     from 'os';
@@ -22,7 +22,8 @@ import { MigrationRepository }  from '../../core/repositories/sql/migration.repo
 import { recoverDatabase, type Recovery } from '../../core/repositories/sql/database-file';
 import { markCorrectionSeen, unseenCorrection } from '../../core/repositories/sql/migrations/past-records-correction';
 import {
-  backupFailedMessage, correctionFailedMessage, correctionMessage, notConnectedMessage, recoveryMessage, startFailedMessage,
+  backupFailedMessage, closingMessage, correctionFailedMessage, correctionMessage, firewallFailedMessage, firewallMessage,
+  notConnectedMessage, recoveryMessage, secondServerMessage, startFailedMessage,
   type Message,
 } from './startup-messages';
 import { LanServer }            from './lan-server';
@@ -119,6 +120,8 @@ let correctionError: string | null = null;
 
 const lanServer = new LanServer(dataPath);
 let lanError: unknown = null;
+let awake: number | null = null; // while others need this computer
+let mayClose = false;
 
 // ─── Database Initialisation ─────────────────────────────────────────────────
 
@@ -227,6 +230,12 @@ function createWindow(): void {
   // input fields can stay unresponsive after alt-tab / minimize-restore on Windows.
   win.on('focus', () => win.webContents.focus());
   win.on('restore', () => win.webContents.focus());
+  win.on('close', (event) => {
+    const devices = deviceMode === 'server' ? services?.live.devices ?? [] : [];
+    if (mayClose || devices.length === 0) return;
+    event.preventDefault();
+    void askBeforeClosing(devices);
+  });
   win.on('closed', () => {
     if (mainWindow !== win) return; // already replaced by another
     mainWindow = null;
@@ -415,6 +424,17 @@ async function startServices(): Promise<void> {
   const router = registerAllHandlers(ipcMain, svc, session);
   registerBackupDialogs(router, svc, dataPath);
   registerPdfParseHandler();
+  // Portable copies unpack themselves to a new folder each time; Windows has to start the file they came in.
+  const autostart = { path: process.env.PORTABLE_EXECUTABLE_FILE ?? process.execPath };
+  router.handle('device:getMainStatus', async () => ({
+    reachable: deviceMode !== 'server' || await lanServer.isReachable(),
+    autostart: process.platform === 'win32' && !isDev ? app.getLoginItemSettings(autostart).openAtLogin : null,
+  }), { adminOnly: true });
+  router.handle('device:makeReachable', async () => lanServer.makeReachable(), { adminOnly: true });
+  router.handle('device:setAutostart', async (_user, on: boolean) => {
+    app.setLoginItemSettings({ ...autostart, openAtLogin: on === true });
+    return app.getLoginItemSettings(autostart).openAtLogin;
+  }, { adminOnly: true });
 
   // ── Auto-backup timer ──────────────────────────────────────────────
   let autoBackupTimer: ReturnType<typeof setTimeout> | null = null;
@@ -484,6 +504,9 @@ async function updateLanServer(): Promise<void> {
   lanError = null;
   const local = isDev || process.argv.includes('--rest');
   const host = deviceMode === 'server' ? '0.0.0.0' : deviceMode === 'standalone' && local ? '127.0.0.1' : null;
+  // A main computer that falls asleep stops every till of the shop.
+  if (deviceMode === 'server') awake ??= powerSaveBlocker.start('prevent-app-suspension');
+  else if (awake !== null) { powerSaveBlocker.stop(awake); awake = null; }
   if (!host) return lanServer.stop();
   try {
     await lanServer.start(services!, lanPort(), host);
@@ -526,11 +549,30 @@ async function showMessage(message: Message): Promise<number> {
   return response;
 }
 
+async function askBeforeClosing(devices: { name: string; user: string }[]): Promise<void> {
+  const language = await services!.settings.get('language').catch(() => null);
+  if (await showMessage(closingMessage(devices, language)) !== 1) return;
+  mayClose = true;
+  mainWindow?.close();
+}
+
+/** What keeps the shop's computers from working together, and a way out of it. */
+async function checkNetwork(language: string | null): Promise<void> {
+  if (deviceMode !== 'server') return;
+  if (!await lanServer.isReachable() && await showMessage(firewallMessage(language)) === 0
+      && !await lanServer.makeReachable()) {
+    await showMessage(firewallFailedMessage(language));
+  }
+  const other = await lanServer.findOther();
+  if (other) await showMessage(secondServerMessage(other, language));
+}
+
 /** Tell the shop what happened to its data at startup: a recovery, the correction of past records. */
 async function showStartupMessages(): Promise<void> {
   if (!services || !baseRepo) return;
   const language = await services.settings.get('language');
   if (lanError) await showMessage(notConnectedMessage(lanError, lanPort(), language));
+  else await checkNetwork(language);
   lanError = null;
 
   if (pendingRecovery) await showMessage(recoveryMessage(pendingRecovery, language));

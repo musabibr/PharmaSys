@@ -213,7 +213,10 @@ async function change(method, path, body) {
     if (err.code !== 'NO_ANSWER') throw err;
   }
   // The user may be doing something else by now, so it isn't carried out any more. But was it, back then?
-  const { saved, answer } = await ask('POST', `/api/v1/requests/${number}/settle`);
+  const { saved, answer } = await ask('POST', `/api/v1/requests/${number}/settle`).catch((err) => {
+    if (err.code !== 'SESSION_EXPIRED') throw err;
+    throw apiError('The connection was lost and you were logged out, so it is not known whether this was saved. Log in and check before you do it again.', 'UNCERTAIN');
+  });
   if (saved) return answer;
   throw apiError('There was no connection to the server, and nothing was saved. Please do it again.', 'NOT_SAVED');
 }
@@ -234,20 +237,17 @@ let stream = new AbortController();  // aborted when it is for another login, or
 async function listen() {
   let missed = false;
   while (changeListeners.size > 0) {
-    const token = _token;
-    if (token && !comingBack) {
+    if (stream.signal.aborted) stream = new AbortController();
+    if (_token && !comingBack) {
+      const again = missed;
+      missed = true; // from now on, whenever it has to be opened another time
       try {
         const signal = AbortSignal.any([line.signal, stream.signal]);
         const name = encodeURIComponent(argument('device-name') || '');
         const res = await fetch(`${serverUrl}/api/v1/live?device=${name}`, { headers: authHeaders(), signal });
-        if (res.ok) {
-          const again = missed;
-          missed = true;
-          await readChanges(res.body.getReader(), again);
-        }
+        if (res.ok) await readChanges(res.body.getReader(), again);
       } catch { /* it is opened again */ }
     }
-    if (stream.signal.aborted) stream = new AbortController();
     await pause(1_000);
     if (comingBack) await comingBack;
   }
@@ -789,6 +789,10 @@ contextBridge.exposeInMainWorld('api', answersFailures({
       if (!result.success) throw new Error(result.error);
       return result;
     },
+
+    getMainStatus: onServerOnly('This can only be changed on the main computer'),
+    makeReachable: onServerOnly('This can only be changed on the main computer'),
+    setAutostart: onServerOnly('This can only be changed on the main computer'),
   },
 
   // ════════════════════════════════════════

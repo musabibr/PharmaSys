@@ -1115,7 +1115,7 @@ export interface PharmaSysApi {
     getAvailable(productId: number): Promise<Batch[]>;
     getAllAvailable(filters?: unknown): Promise<Batch[]>;
     create(batchData: CreateBatchInput): Promise<Batch & Undoable>;
-    update(id: number, data: Partial<UpdateBatchInput>): Promise<Batch & Undoable>;
+    update(id: number, data: Partial<UpdateBatchInput> & { before?: Record<string, unknown> }): Promise<Batch & Undoable>;
     getOverview(): Promise<StockOverviewRow[]>;
     /** Take back what the same user has just saved. */
     undo(undoId: string): Promise<{ success: boolean }>;
@@ -1371,6 +1371,11 @@ export interface PharmaSysApi {
     getConfig(): Promise<DeviceConfig>;
     /** Takes effect at once, in a new window. */
     saveConfig(config: Pick<DeviceConfig, 'mode' | 'serverHost' | 'serverPort'>): Promise<{ success: true }>;
+    /** Only on the main computer. `autostart` is null where that can't be set. */
+    getMainStatus(): Promise<{ reachable: boolean; autostart: boolean | null }>;
+    /** Windows asks for permission. Returns whether the others get through now. */
+    makeReachable(): Promise<boolean>;
+    setAutostart(on: boolean): Promise<boolean>;
   };
 
   connection: {
