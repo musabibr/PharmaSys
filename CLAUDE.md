@@ -96,6 +96,7 @@ Words that mean something specific:
 - **Price set by hand** (`price_manually_set_at`): the batch is left out when a new price is passed on to a product's other batches.
 - `inventory_adjustments.quantity_base > 0` means stock was **removed**.
 - **Stock count**: an entry is compared with the records of the moment it was counted, not with those of the start or the end. Finishing books the difference, so sales in between stay deducted. A product is in one open count at a time.
+- **Order list** (`needed_items`): one list for the whole shop of what is needed, without a supplier. An invoice line ticks its product off (`OrderListService.arrived`); what is still missing stays only if the user keeps it. Purchase orders are from earlier versions and can only be read.
 - **Expiry** is stored as the last day of the month, `2099-12-31` means never. Expired is *before* today.
 
 Services receive the acting user as `userId`, and `role` or the whole user where a rule depends on it.
@@ -133,6 +134,8 @@ Use these, don't write them again. Everything in `core/common` is pure and works
 | Reading and writing Excel and CSV files | `renderer-react/lib/spreadsheet.ts` |
 | Typing in number boxes that show 0 | `components/ui/number-typing.ts`, used by `Input` |
 | The cart that survives a restart | `renderer-react/lib/kept-cart.ts` |
+| An invoice typed by hand: lines, prices, what is still wrong | `components/purchases/fast-invoice.ts` |
+| Finding products while typing, the order list as a message and on paper | `components/purchases/order-list.ts` |
 | Suggested batch numbers | `renderer-react/lib/batch-number.ts` |
 | Quantities in packs and small units, typed or scanned into a count | `components/inventory/stock-count/quantities.ts` |
 | Which entries of a count are questioned, and what is asked | `components/inventory/stock-count/doubts.ts` |
@@ -150,6 +153,7 @@ Use these, don't write them again. Everything in `core/common` is pure and works
 | `src/core/services/index.ts` | `ServiceContainer` |
 | `src/core/services/transaction.service.ts` | Sale (FIFO), return, void |
 | `src/core/services/purchase.service.ts` | Invoices, instalments, parked lines, merging |
+| `src/core/services/order-list.service.ts` | What the shop needs, and what arrived of it |
 | `src/core/services/batch.service.ts` | Goods in, prices of all batches, damage, adjustments |
 | `src/core/services/batch-undo.ts` | Takes back what was done on the batches screen |
 | `src/core/services/cycle-count.service.ts` | Stock counts |
@@ -169,7 +173,7 @@ Use these, don't write them again. Everything in `core/common` is pure and works
 | `src/transport/limits.ts` | The largest request |
 | `src/transport/discovery.ts` | Finds the server on the network (UDP) |
 | `src/platform/electron/main.ts` | Starts everything: database, licence, window, timers, device mode |
-| `src/platform/electron/` | `lan-server.ts`, `firewall.ts`, `backup-dialogs.ts`, `startup-messages.ts`, `error-log.ts` |
+| `src/platform/electron/` | `window-bar.ts` (keys, zoom, colours of the window buttons), `lan-server.ts`, `firewall.ts`, `backup-dialogs.ts`, `pdf-file.ts`, `startup-messages.ts`, `error-log.ts` |
 | `src/license/` | Activation. Don't change without being asked: installed licences depend on it |
 
 ### Renderer (`src/renderer-react/`)
@@ -184,10 +188,10 @@ React 18, Vite 5, Tailwind CSS 3, Shadcn/ui, Zustand, react-i18next, Recharts.
 | `stores/` | `auth`, `cart`, `products` (cached list), `settings`, `shift`, `ui` |
 | `hooks/` | `usePermission`, `useAnyPermission`, `useDebounce`, `useStable` (for memoized rows), `useLiveRefresh` (shared screens), `useIdleLock`, … |
 | `components/ui/` | Shadcn/ui plus our own: `useConfirm`, `usePrompt`, `DateField`, `ExpiryInput`, `QtyInput`, `DataPagination`, `FileDropZone` |
-| `components/layout/` | Shell, menu, `PageBoundary` (a page that fails keeps the menu and the cart) |
+| `components/layout/` | `WindowBar` (top edge of the window, on Windows only: `h-screen` already leaves room for it), shell, menu, `PageBoundary` (a page that fails keeps the menu and the cart) |
 | `components/pos/` | Till. `lib/checkout.ts` builds the sale that is sent |
 | `components/inventory/` | Tabs, forms, import. `stock-count/` is the stock count, `batches/` the screen for batches and expiry |
-| `components/purchases/` | Invoices. `CreatePurchaseFlow` and `AddItemsDialog` share `ReviewStep`, `MatchStep` and `useInvoiceLines` |
+| `components/purchases/` | Invoices. `OrderListTab` is the order list, `FastInvoiceTab` the invoice typed by hand. `CreatePurchaseFlow` (from a file) and `AddItemsDialog` share `ReviewStep`, `MatchStep` and `useInvoiceLines` |
 | `components/finance/`, `reports/`, `admin/`, `setup/`, `auth/`, `dashboard/` | The other pages and their dialogs |
 | `tours/` | Guided tours, remembered per user |
 
@@ -330,6 +334,7 @@ Both bridges throw them in the renderer with `message`, `code` and `statusCode`.
 - Long tables: memoized rows with `useStable()` handlers, so that typing in one row doesn't draw all the others.
 - Low windows (up to 800 px, most shop laptops) get the *compact* density: check there too. It narrows `grid-cols-*`, use flex where columns must stay side by side.
 - After an action that can be taken back, offer it in the message: `toast.success(text, { action: { label: t('Undo'), onClick } })`.
+- In screens where one types line after line, say what was done in a `Notice` in the heading of the table: a toast would cover the next box.
 - What others change arrives through `useLiveUpdates`; a page that shows shared data uses `useLiveRefresh`.
 - Print with `printHtml(html\`…\`)`. Lists come in pages of at most 100; `allPages()` gets all rows.
 

@@ -412,7 +412,7 @@ function BulkDeleteProductsDialog({
                   className={`flex items-start gap-2 rounded-md border p-2.5 ${hasWarning ? 'border-yellow-400 bg-yellow-50 dark:bg-yellow-950/20' : 'border-muted'}`}
                 >
                   <div className="flex-1 min-w-0 space-y-0.5">
-                    <p className="text-sm font-medium truncate">{product.name}</p>
+                    <p className="text-sm font-medium truncate-name">{product.name}</p>
                     {info && info.has_stock && (
                       <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-yellow-700 dark:text-yellow-400">
                         <span>⚠ {t('Has active stock')}</span>
@@ -758,7 +758,7 @@ export function ProductsTab() {
               {products.map((product, idx) => (
                 <TableRow key={product.id}>
                   <TableCell className="text-center text-muted-foreground">{(page - 1) * PAGE_SIZE + idx + 1}</TableCell>
-                  <TableCell className="font-medium truncate max-w-[180px]">{product.name}</TableCell>
+                  <TableCell className="font-medium truncate-name max-w-[180px]">{product.name}</TableCell>
                   <TableCell className="hidden lg:table-cell text-muted-foreground">
                     {product.generic_name || '\u2014'}
                   </TableCell>

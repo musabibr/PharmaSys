@@ -1,6 +1,6 @@
 import type { BaseRepository } from './base.repository';
 
-const COLUMNS = { transactions: 'transaction_number', purchases: 'purchase_number', purchase_orders: 'po_number' };
+const COLUMNS = { transactions: 'transaction_number', purchases: 'purchase_number' };
 
 /** The number after the last one given that day: nextNumber(base, 'purchases', 'PUR-20261224', 3) → PUR-20261224-007. */
 export async function nextNumber(base: BaseRepository, table: keyof typeof COLUMNS, day: string, digits: number): Promise<string> {

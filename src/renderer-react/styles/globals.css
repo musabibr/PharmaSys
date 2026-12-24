@@ -939,6 +939,33 @@ table.sticky-col td:first-child::after {
   }
 }
 
+/* ── Names that are too long ──────────────────────────────────────────── */
+/* An English name in an Arabic screen loses its end, not its beginning.   */
+.truncate-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; }
+[dir="rtl"] .truncate-name:not(.text-end, .text-center) { text-align: right; }
+
+/* ── Top edge of the window ───────────────────────────────────────────── */
+/* Drawn by WindowBar.tsx on Windows, in front of dialogs. The place that  */
+/* Windows leaves beside its own buttons is titlebar-area.                 */
+:root { --window-bar: 0px; }
+:root[data-window-bar] { --window-bar: 32px; }
+[data-window-bar] #root { padding-top: var(--window-bar); }
+[data-window-bar] .h-screen { height: calc(100vh - var(--window-bar)); }
+[data-window-bar] .min-h-screen { min-height: calc(100vh - var(--window-bar)); }
+.window-bar {
+  position: fixed; inset: 0 0 auto; z-index: 10001; height: var(--window-bar);
+  border-bottom: 1px solid hsl(var(--sidebar-border)); user-select: none; -webkit-app-region: drag;
+}
+.window-bar-free {
+  position: absolute; top: 0; left: env(titlebar-area-x, 0px); width: env(titlebar-area-width, 100%); height: 100%;
+  display: flex; align-items: center; gap: 8px; padding-inline: 10px 4px;
+}
+.window-bar-button {
+  display: flex; align-items: center; justify-content: center; width: 32px; height: 26px; border-radius: 4px; pointer-events: auto; -webkit-app-region: no-drag;
+}
+.window-bar-button:hover, .window-bar-button[data-state="open"] { background: hsl(var(--muted)); color: hsl(var(--foreground)); }
+.window-bar-button:focus-visible { outline: 2px solid hsl(var(--ring)); }
+
 /* ── Messages ────────────────────────────────────────────────────────── */
 /* An open dialog switches off clicks on everything behind it. A message   */
 /* is in front of it, with an "Undo" that must work.                       */
@@ -948,7 +975,7 @@ table.sticky-col td:first-child::after {
 /* !important needed to override Tailwind's max-h-[90vh]/max-h-[85vh].    */
 /* Popovers (data-side) have the same role, but set their own height.     */
 [data-density="compact"] [role="dialog"]:not([data-side]) {
-  max-height: calc(100vh - var(--density-header-h) - 1.5rem) !important;
+  max-height: calc(100vh - var(--density-header-h) - var(--window-bar) - 1.5rem) !important;
 }
 
 /* ── Empty state padding compression ─────────────────────────────────── */

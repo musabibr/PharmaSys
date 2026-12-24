@@ -34,6 +34,7 @@ import { createCycleCountRoutes }   from './routes/cycle-count.routes';
 import { createCountRoundRoutes }   from './routes/count-round.routes';
 import { liveRoutes }               from './routes/live.routes';
 import { purchaseOrderRoutes }      from './routes/purchase-order.routes';
+import { orderListRoutes }          from './routes/order-list.routes';
 
 /** `dataPath`: where the computer keeps who it is and who is logged in. Without it, both last until it stops. */
 export function createApp(services: ServiceContainer, dataPath?: string): Application {
@@ -114,6 +115,7 @@ export function createApp(services: ServiceContainer, dataPath?: string): Applic
   api.use('/cycle-counts',         createCycleCountRoutes(services));
   api.use('/count-rounds',         createCountRoundRoutes(services));
   api.use('/purchase-orders',      purchaseOrderRoutes(services));
+  api.use('/order-list',           orderListRoutes(services));
   api.use('/app',          appInfoRoutes(services));
   api.use('/requests',     savedRequestRoutes(services));
   api.use('/live',         liveRoutes(services));

@@ -24,6 +24,7 @@ import { registerSettingsHandlers }    from './handlers/settings.handler';
 import { registerBackupHandlers }      from './handlers/backup.handler';
 import { registerPurchaseHandlers }          from './handlers/purchase.handler';
 import { registerRecurringExpenseHandlers }  from './handlers/recurring-expense.handler';
+import { registerOrderListHandlers }         from './handlers/order-list.handler';
 import { registerCycleCountHandlers }        from './handlers/cycle-count.handler';
 import { registerPurchaseOrderHandlers }     from './handlers/purchase-order.handler';
 
@@ -56,6 +57,7 @@ export function registerAllHandlers(
   registerBackupHandlers(router, services);
   registerPurchaseHandlers(router, services);
   registerRecurringExpenseHandlers(router, services);
+  registerOrderListHandlers(router, services);
   registerCycleCountHandlers(router, services);
   registerPurchaseOrderHandlers(router, services);
   router.handle('live:getDevices', async () => services.live.devices, { adminOnly: true });

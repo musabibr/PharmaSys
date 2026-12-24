@@ -98,7 +98,7 @@ export function CartPanel({ onCheckout, onHold, onRetrieveHeld, shiftOpen }: Car
                   {/* Top row: name + line total */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium leading-tight">
+                      <p className="truncate-name text-sm font-medium leading-tight">
                         {item.product_name}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">

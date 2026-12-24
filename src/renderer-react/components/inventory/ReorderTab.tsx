@@ -277,7 +277,7 @@ export function ReorderTab() {
                 return (
                   <TableRow key={item.id}>
                     <TableCell className="text-center text-muted-foreground">{(safePage - 1) * PAGE_SIZE + idx + 1}</TableCell>
-                    <TableCell className="font-medium truncate max-w-[180px]">{item.name}</TableCell>
+                    <TableCell className="font-medium truncate-name max-w-[180px]">{item.name}</TableCell>
                     <TableCell className="text-end tabular-nums">
                       {formatQuantity(
                         item.current_stock_base,

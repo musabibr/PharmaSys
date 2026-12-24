@@ -233,14 +233,28 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   const third = await ask('purchases.create', invoice({ invoice_reference: '79', items: [{ ...line, batch_number: 'P-5' }] }));
   await ask('purchases.delete', third.id);
   await ask('purchases.delete', third.id, true);
-  const order = await ask('purchaseOrders.create', { supplier_id: supplier.id, items: [{ product_id: product.id, quantity: 5 }] });
-  await ask('purchaseOrders.update', order.id, { supplier_id: supplier.id, items: [{ product_id: product.id, quantity: 6 }] });
-  await ask('purchaseOrders.getById', order.id);
-  await ask('purchaseOrders.send', order.id);
-  await ask('purchaseOrders.receivePrefill', order.id);
-  await ask('purchaseOrders.close', order.id, 'supplier closed');
+  await ask('purchaseOrders.getById', 1);
   await ask('purchaseOrders.list', { supplier_id: supplier.id, status: 'cancelled', page: 1, limit: 5 });
   await ask('purchaseOrders.list');
+
+  // What is needed
+  const { item: needed } = await ask('orderList.add', { product_id: product.id });
+  await ask('orderList.add', { product_id: product.id, quantity: 3 });
+  const { item: unknown } = await ask('orderList.add', { name: 'Thermometer', quantity: 2, unit_name: 'Piece', source: 'till' });
+  await ask('orderList.add', { name: '' });
+  await ask('orderList.addMany', [product.id, other.id]);
+  await ask('orderList.addMany', []);
+  await ask('orderList.getLow');
+  await ask('orderList.update', needed.id, { quantity: 5, unit: 'child' });
+  await ask('orderList.update', needed.id, { quantity: null });
+  await ask('orderList.update', needed.id, { quantity: -1 });
+  await ask('orderList.remove', unknown.id);
+  await ask('orderList.restore', unknown.id);
+  await ask('orderList.getAll');
+  await ask('purchases.create', invoice({ invoice_reference: '80', items: [{ ...line, batch_number: 'P-6', needed_id: needed.id, keep_needed: { quantity: 2 } }] }));
+  await ask('purchases.matchContext', [product.id], supplier.id);
+  await ask('orderList.getArrived', { page: 1, limit: 5 });
+  await ask('orderList.getArrived');
 
   // Counting
   const count = await ask('cycleCounts.create', { name: 'Shelf 1' });

@@ -156,7 +156,7 @@ describe('separating them again', () => {
     const good = await product('Amoxicillin 500mg', { barcode: '111', price: 1500, batches: [['A12', 10]] });
     const twin = await product('Amoxicilin 500 mg', { barcode: '222', price: 1400, batches: [['A12', 7], ['B3', 5]] });
     await sell(twin, 3);
-    const other = await ctx.services.purchaseOrder.create({ items: [{ product_id: twin.id, quantity_ordered: 5 }] } as any, ADMIN).catch(() => null);
+    const { item } = await ctx.services.orderList.add({ product_id: twin.id, quantity: 5 }, ADMIN);
     const before = recordsOf(good.id, twin.id);
     const { id } = await merges().merge(good.id, twin.id, {}, ADMIN);
     expect(await merges().getMerges()).toMatchObject([{ id, kept_name: 'Amoxicillin 500mg', gone_name: 'Amoxicilin 500 mg', username: 'admin' }]);
@@ -165,7 +165,7 @@ describe('separating them again', () => {
     expect(await merges().getMerges()).toEqual([]);
     await expect(merges().undo(id, ADMIN)).rejects.toThrow('separate already');
     expect(await unexplained()).toEqual([]);
-    if (other) expect((await ctx.services.purchaseOrder.getById(other.id)).items![0].product_id).toBe(twin.id);
+    expect(await ctx.services.orderList.getAll()).toMatchObject([{ id: item.id, product_id: twin.id, quantity: 5 }]);
   });
 
   it('keeps what happened meanwhile, each with its batch', async () => {

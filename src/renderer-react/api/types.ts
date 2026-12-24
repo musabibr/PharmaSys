@@ -1,9 +1,11 @@
+import type { WindowAction } from '../../core/common/window-bar';
 import type {
   Batch, BulkCreateProductInput, CorrectedCount, CountableProduct, CountEntry, CountPart, CountPartDetails, CountRound, CountRoundDetails,
   CountRoundInput, CountRoundSummary, CreateBatchInput, CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry, FinishCount, ImportedRow,
   LookAlikePair, LookAlikeProduct, MergeOptions, MissingProduct, ProductMerge, UpdateBatchInput,
+  ArrivedItem, LowProduct, NeededItem, NeededItemInput, NeededUnit,
 } from '../../core/types/models';
-export type { Batch, BulkCreateProductInput, ImportedRow, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge };
+export type { ArrivedItem, Batch, BulkCreateProductInput, ImportedRow, LowProduct, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge };
 
 // ─── Domain types (public-facing subset from core/types/models.ts) ──────────
 // These are duplicated from the backend to decouple the Vite build pipeline.
@@ -725,6 +727,10 @@ export interface PurchasePayment {
 }
 
 export interface CreatePurchaseItemInput {
+  /** The entry of the order list this line brings. Others of the same product are ticked off with it. */
+  needed_id?: number;
+  /** Less came than was wanted, and this much stays on the list. */
+  keep_needed?: { quantity: number; unit?: NeededUnit };
   product_id?: number;
   /** Given to an existing product that has no barcode yet. */
   barcode?: string;
@@ -823,8 +829,6 @@ export interface CreatePurchaseInput {
     reference_number?: string;
   };
   pending_items?: Array<{ raw_data: string; notes?: string }>;
-  /** Receive against this sent purchase order; the supplier must match. */
-  purchase_order_id?: number | null;
   force_confirm_mismatch?: boolean;
   idempotency_key?: string;
 }
@@ -884,26 +888,12 @@ export interface PurchaseOrderDetail extends PurchaseOrder {
   }>;
 }
 
-export interface PurchaseOrderInput {
-  supplier_id: number;
-  order_date?: string | null;
-  expected_date?: string | null;
-  notes?: string | null;
-  items: Array<{ product_id: number; quantity: number; expected_cost_parent?: number | null; notes?: string | null }>;
-}
-
 export interface PurchaseOrderFilters {
   supplier_id?: number;
   status?: PurchaseOrderStatus;
   search?: string;
   page?: number;
   limit?: number;
-}
-
-export interface PurchaseOrderReceivePrefill {
-  purchase_order_id: number;
-  supplier_id: number;
-  items: Array<{ product_id: number; quantity: number; cost_parent: number | null }>;
 }
 
 export interface PurchaseReport {
@@ -1253,7 +1243,8 @@ export interface PharmaSysApi {
     /** Every invoice line for a product, with summary and supplier comparison. */
     getProductHistory(productId: number, filters?: ProductPurchaseHistoryFilters): Promise<ProductPurchaseHistory>;
     /** Units, stock, price and last cost of matched products, for the Match step. */
-    matchContext(productIds: number[]): Promise<PurchaseMatchContext[]>;
+    /** With a supplier, the last cost is what they asked, if they ever brought the product. */
+    matchContext(productIds: number[], supplierId?: number | null): Promise<PurchaseMatchContext[]>;
     getAll(filters?: unknown): Promise<PaginatedResult<Purchase>>;
     getById(id: number): Promise<Purchase>;
     getItems(purchaseId: number): Promise<PurchaseItem[]>;
@@ -1291,19 +1282,25 @@ export interface PharmaSysApi {
     getSuppliersByProduct(productId: number, page?: number, limit?: number): Promise<PaginatedResult<ProductSupplierRecord>>;
   };
 
+  /** What is needed, whoever may bring it. Everybody may write on it. */
+  orderList: {
+    getAll(): Promise<NeededItem[]>;
+    getLow(): Promise<LowProduct[]>;
+    /** Needs purchases.view or purchases.manage. */
+    getArrived(filters?: { page?: number; limit?: number }): Promise<PaginatedResult<ArrivedItem>>;
+    /** `already`: it was on the list, and is returned as it is. */
+    add(input: NeededItemInput): Promise<{ item: NeededItem; already: boolean }>;
+    addMany(productIds: number[]): Promise<{ ids: number[] }>;
+    /** One's own entries, or any with purchases.manage. The same for the two below. */
+    update(id: number, change: { quantity?: number | null; unit?: NeededUnit; unit_name?: string | null }): Promise<NeededItem>;
+    remove(id: number): Promise<{ success: boolean }>;
+    restore(id: number): Promise<NeededItem>;
+  };
+
+  /** Orders of earlier versions. */
   purchaseOrders: {
     list(filters?: PurchaseOrderFilters): Promise<PaginatedResult<PurchaseOrder>>;
     getById(id: number): Promise<PurchaseOrderDetail>;
-    /** Needs purchases.manage. Missing expected costs are filled from the last invoice. */
-    create(input: PurchaseOrderInput): Promise<PurchaseOrderDetail>;
-    /** Needs purchases.manage. Drafts only. */
-    update(id: number, input: PurchaseOrderInput): Promise<PurchaseOrderDetail>;
-    /** Needs purchases.manage. Marks the draft sent and returns a message to share. */
-    send(id: number): Promise<PurchaseOrderDetail>;
-    /** Needs purchases.manage. Closed when partly received, cancelled otherwise. */
-    close(id: number, reason: string): Promise<PurchaseOrderDetail>;
-    /** Needs purchases.manage. Quantities still to come, for a new invoice. */
-    receivePrefill(id: number): Promise<PurchaseOrderReceivePrefill>;
   };
 
   cycleCounts: {
@@ -1360,6 +1357,17 @@ export interface PharmaSysApi {
 
   pdf: {
     parsePython(buffer: ArrayBuffer): Promise<PythonPdfParsedRow[]>;
+    /** Asks where to save the page. `saved` is false when the user changed their mind. */
+    save(html: string, name: string): Promise<{ saved: boolean; path?: string }>;
+  };
+
+  /** The window of this program, on this computer. */
+  windowBar: {
+    /** The screens draw the top edge of the window themselves. */
+    isOurs(): boolean;
+    act(action: WindowAction): Promise<void>;
+    /** The colours of the bar, for the buttons of Windows in it. */
+    setColors(background: string, text: string): Promise<void>;
   };
 
   app: {
@@ -1402,7 +1410,7 @@ export interface PharmaSysApi {
 export type LostReason = 'silent' | 'another' | 'server-old' | 'client-old';
 
 /** As in core/events/live-updates.ts */
-export type LiveTopic = 'products' | 'stock' | 'counts' | 'shifts' | 'users' | 'settings';
+export type LiveTopic = 'products' | 'stock' | 'counts' | 'shifts' | 'users' | 'settings' | 'orders';
 
 export interface ConnectedDevice {
   name: string;

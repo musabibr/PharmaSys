@@ -4,15 +4,14 @@ import { toast } from 'sonner';
 import { AlertCircle, Bookmark, ChevronLeft, ChevronRight, FileText, FolderOpen, Loader2, PenLine, Save } from 'lucide-react';
 import { api } from '@/api';
 import { formatCurrency } from '@/lib/utils';
-import { invalidateProducts, loadProducts } from '@/stores/products.store';
+import { invalidateProducts } from '@/stores/products.store';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
-import { linesTotal, matchLine, newLine, productDetails, toPurchaseItem, type ImportItem, type MatchedItem } from './lines';
-import { ManualItems } from './ManualItems';
+import { linesTotal, type ImportItem } from './lines';
 import { MatchStep } from './MatchStep';
 import { PdfDropZone } from './PdfDropZone';
 import { PurchaseDetailsForm } from './PurchaseDetailsForm';
@@ -23,85 +22,51 @@ import { NextToMatch, ReviewStep, ReviewSummary } from './ReviewStep';
 import { StepFooter, Stepper } from './steps';
 import { useInvoiceLines, type InvoiceLines } from './useInvoiceLines';
 
-/** Values are read when the screen opens; give it another `key` to start again with others. */
 interface CreatePurchaseFlowProps {
   onComplete: () => void;
-  /** Typed by hand, without the import steps. */
-  startManual?: boolean;
-  initialSupplierId?: number;
-  /** Start with a line for this product, at this cost and price (e.g. those of its last purchase). */
-  initialProductId?: number;
-  initialCost?: number;
-  initialSellPrice?: number;
-  /** Receive against a sent purchase order: its supplier, and the boxes still to come as lines. */
-  purchaseOrder?: { id: number; po_number: string; supplier_id: number; supplier_name?: string; items: Array<{ product_id: number; quantity: number; cost_parent: number | null }> };
+  /** Goes to the invoice that is typed by hand. */
+  onManual: () => void;
 }
 
-export function CreatePurchaseFlow({
-  onComplete, startManual = false, initialSupplierId, initialProductId, initialCost, initialSellPrice, purchaseOrder,
-}: CreatePurchaseFlowProps) {
+/** An invoice from a file: read, reviewed, matched with the shop's products, and saved. */
+export function CreatePurchaseFlow({ onComplete, onManual }: CreatePurchaseFlowProps) {
   const { t } = useTranslation();
-  const [step, setStep] = useState<PurchaseStep>(startManual ? 'details' : 'import');
+  const [step, setStep] = useState<PurchaseStep>('import');
   const invoice = useInvoiceLines();
   const [pdfFileName, setPdfFileName] = useState('');
-  const [manualItems, setManualItems] = useState<MatchedItem[]>([]);
-  const [manualMode, setManualMode] = useState<'items' | 'total'>(purchaseOrder || initialProductId != null ? 'items' : 'total');
-  const [details, setDetails] = useState(() => newDetails({ supplierId: purchaseOrder?.supplier_id ?? initialSupplierId ?? null }));
+  const [details, setDetails] = useState(() => newDetails());
   const [dateValid, setDateValid] = useState(true);
   const changeDetails = (change: Partial<PurchaseDetails>) => setDetails(prev => ({ ...prev, ...change }));
 
-  const imported = invoice.lines.length > 0;
-  /** Typed as a total. Items typed before switching to it are kept for switching back, and nothing more. */
-  const totalOnly = !imported && manualMode === 'total';
-  const lines = imported ? invoice.matched : totalOnly ? [] : manualItems;
-  const fromLines = imported || lines.length > 0 ? linesTotal(lines) : null;
-  const total = totalOnly ? details.totalAmount : details.totalOverride ?? fromLines ?? details.totalAmount;
-
-  // Start with the lines of the order, or with the product to buy again
-  useEffect(() => {
-    if (!purchaseOrder && initialProductId == null) return;
-    void loadProducts().then(products => {
-      const byId = new Map(products.map(p => [p.id, p]));
-      const wanted: Array<{ id: number; values: Partial<ImportItem> }> = purchaseOrder
-        ? purchaseOrder.items.map(i => ({ id: i.product_id, values: { quantity: i.quantity, costPerParent: Math.max(0, i.cost_parent ?? 0) } }))
-        : [{ id: initialProductId!, values: { costPerParent: Math.max(0, initialCost ?? 0), sellPrice: Math.max(0, initialSellPrice ?? 0), sellPriceChild: 0 } }];
-      setManualItems(wanted.flatMap(({ id, values }) => {
-        const product = byId.get(id);
-        return product ? [matchLine(newLine({ ...productDetails(product), ...values }), product)] : [];
-      }));
-    });
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, see the props
-  }, []);
+  const fromLines = linesTotal(invoice.matched);
+  const total = details.totalOverride ?? fromLines;
 
   // ─── Kept on this device until it is saved ───
 
   /** A purchase kept earlier, until it is resumed or discarded. */
-  const [found, setFound] = useState(() => (purchaseOrder ? null : readDraft(startManual)));
+  const [found, setFound] = useState(() => {
+    const draft = readDraft(false);
+    return draft?.importItems.length ? draft : null;
+  });
   const { kept } = invoice;
-  const keep = () => {
-    if (!purchaseOrder) writeDraft(startManual, { step, pdfFileName, ...kept, ...details, manualItems, manualMode });
-  };
+  const keep = () => writeDraft(false, { step, pdfFileName, ...kept, ...details });
   useEffect(() => {
-    if (!found && (startManual || step !== 'import')) keep();
+    if (!found && step !== 'import') keep();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- everything `keep` stores
-  }, [found, step, pdfFileName, kept, details, manualItems, manualMode]);
+  }, [found, step, pdfFileName, kept, details]);
 
   function resume() {
     if (!found) return;
-    const { step: at, pdfFileName: file, manualItems: typed, manualMode: mode, importItems, matchedItems, parkedKeys, editedKeys, matchMarkup, savedAt: _, ...rest } = found;
+    const { step: at, pdfFileName: file, manualItems: _typed, manualMode: _mode, importItems, matchedItems, parkedKeys, editedKeys, matchMarkup, savedAt: _, ...rest } = found;
     setStep(at);
     setPdfFileName(file);
     invoice.resume({ importItems, matchedItems, parkedKeys, editedKeys, matchMarkup });
     setDetails(rest);
-    setManualItems(typed);
-    setManualMode(mode);
     setFound(null);
   }
 
-  /** Not wanted any more, or saved. An order receipt never kept anything, so it leaves alone what is there. */
-  function forget() {
-    if (!purchaseOrder) clearDraft(startManual);
-  }
+  /** Not wanted any more, or saved. */
+  const forget = () => clearDraft(false);
 
   function hold() {
     keep();
@@ -144,11 +109,6 @@ export function CreatePurchaseFlow({
     if (!await invoice.match()) setStep('review');
   }
 
-  function byHand() {
-    invoice.start([]);
-    setStep('details');
-  }
-
   // ─── Saving ───
 
   const [saving, setSaving] = useState(false);
@@ -157,14 +117,8 @@ export function CreatePurchaseFlow({
 
   /** What has to be put right first. */
   function problem(): string | null {
-    if (fromLines === null && !totalOnly) return t('Add at least one item or switch to Total Only');
     if (!(total > 0)) return t('Invoice total is required');
     if (!details.purchaseDate) return t('Purchase date is required');
-    for (const [i, item] of (imported ? [] : lines).entries()) {
-      if (!item.name.trim()) return t('Item {{n}} is missing a product name', { n: i + 1 });
-      if (item.quantity <= 0) return t('Item {{n}} quantity must be greater than 0', { n: i + 1 });
-      if (item.costPerParent <= 0) return t('Item {{n}} cost must be greater than 0', { n: i + 1 });
-    }
     return paymentProblem(details, total, t);
   }
 
@@ -176,7 +130,7 @@ export function CreatePurchaseFlow({
     }
     setSaving(true);
     try {
-      const { received, parked } = imported ? await invoice.toSave() : { received: lines.map(toPurchaseItem), parked: [] };
+      const { received, parked } = await invoice.toSave();
       await api.purchases.create({
         supplier_id: details.supplierId ?? undefined,
         invoice_reference: details.invoiceRef || undefined,
@@ -184,10 +138,9 @@ export function CreatePurchaseFlow({
         total_amount: total,
         alert_days_before: details.alertDays,
         notes: details.notes || undefined,
-        items: fromLines === null ? undefined : received,
+        items: received,
         ...paymentInput(details, total),
         pending_items: parked,
-        purchase_order_id: purchaseOrder?.id,
         idempotency_key: idempotencyKey,
         force_confirm_mismatch: mismatchConfirmed,
       });
@@ -208,8 +161,7 @@ export function CreatePurchaseFlow({
   const cancelButton = (size?: 'sm') => (
     <Button variant="destructive" size={size} onClick={() => setLeaving(true)}>{t('Cancel')}</Button>
   );
-  /** An order is received in one go: it isn't kept, and stays open until then. */
-  const holdButton = (size?: 'sm') => !purchaseOrder && (
+  const holdButton = (size?: 'sm') => (
     <Button variant="outline" size={size} onClick={hold} className="gap-1.5" title={t('Save and resume later')}>
       <Bookmark className={size ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
       {t('Hold')}
@@ -219,17 +171,15 @@ export function CreatePurchaseFlow({
   return (
     <div className="flex h-full flex-col">
       <div className="shrink-0 px-4 pt-3">
-        {(imported || step !== 'details') && (
-          <Stepper
-            className="mb-4"
-            current={step}
-            steps={[{ id: 'import', label: t('Import') }, { id: 'review', label: t('Review') }, { id: 'match', label: t('Match') }, { id: 'details', label: t('Purchase') }]}
-          />
-        )}
+        <Stepper
+          className="mb-4"
+          current={step}
+          steps={[{ id: 'import', label: t('Import') }, { id: 'review', label: t('Review') }, { id: 'match', label: t('Match') }, { id: 'details', label: t('Purchase') }]}
+        />
       </div>
 
       <div className="flex-1 overflow-y-auto min-h-0 space-y-4 px-4 py-3">
-        {step === 'import' && <ImportStep onLines={review} onFile={file => void readFile(file)} onManual={byHand} />}
+        {step === 'import' && <ImportStep onLines={review} onFile={file => void readFile(file)} onManual={onManual} />}
 
         {step === 'review' && (
           <Card>
@@ -260,20 +210,11 @@ export function CreatePurchaseFlow({
             details={details}
             onChange={changeDetails}
             onDateValidity={setDateValid}
-            order={purchaseOrder}
             linesTotal={fromLines}
             total={total}
             parkedCount={invoice.parkedCount}
-            hideTotal={totalOnly}
           >
-            {imported ? <ImportedLines invoice={invoice} fileName={pdfFileName} total={total} /> : (
-              <ManualItems
-                mode={manualMode} onMode={setManualMode}
-                items={manualItems} onItems={setManualItems}
-                total={details.totalAmount} onTotal={totalAmount => changeDetails({ totalAmount })}
-                categories={invoice.categories}
-              />
-            )}
+            <ImportedLines invoice={invoice} fileName={pdfFileName} total={total} />
           </PurchaseDetailsForm>
         )}
       </div>
@@ -307,7 +248,7 @@ export function CreatePurchaseFlow({
       {step === 'details' && (
         <StepFooter>
           <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => setStep(imported ? 'match' : 'import')}>
+            <Button variant="outline" onClick={() => setStep('match')}>
               <ChevronLeft className="me-1 h-4 w-4" />
               {t('Back')}
             </Button>
@@ -316,7 +257,7 @@ export function CreatePurchaseFlow({
           </div>
           <Button onClick={() => void save()} disabled={saving || !total || !dateValid} className="gap-1.5" size="lg">
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            {imported ? t('Confirm Purchase') : t('Create Purchase')}
+            {t('Confirm Purchase')}
           </Button>
         </StepFooter>
       )}
@@ -329,7 +270,7 @@ export function CreatePurchaseFlow({
             <DialogDescription>
               {t('You have an unsaved purchase from {{when}} with {{count}} items. Resume where you left off?', {
                 when: found?.savedAt ? new Date(found.savedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '',
-                count: found ? found.importItems.length || found.manualItems.length : 0,
+                count: found?.importItems.length ?? 0,
               })}
             </DialogDescription>
           </DialogHeader>
@@ -348,7 +289,7 @@ export function CreatePurchaseFlow({
               {t('Total Mismatch')}
             </DialogTitle>
             <DialogDescription className="pt-2 text-base text-foreground">
-              {t('The invoice total is {{total}}, but its items add up to {{items}}. Save it like this?', { total: formatCurrency(total), items: formatCurrency(fromLines ?? 0) })}
+              {t('The invoice total is {{total}}, but its items add up to {{items}}. Save it like this?', { total: formatCurrency(total), items: formatCurrency(fromLines) })}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-4">
@@ -363,20 +304,16 @@ export function CreatePurchaseFlow({
           <DialogHeader>
             <DialogTitle>{t('Leave this purchase?')}</DialogTitle>
             <DialogDescription>
-              {purchaseOrder
-                ? t('What you entered here will be lost. The order stays open.')
-                : t('Hold it to finish later, or discard to lose your progress.')}
+              {t('Hold it to finish later, or discard to lose your progress.')}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setLeaving(false)}>{t('Keep editing')}</Button>
             <Button variant="destructive" onClick={() => { forget(); onComplete(); }}>{t('Discard')}</Button>
-            {!purchaseOrder && (
-              <Button onClick={hold} className="gap-1.5">
-                <Bookmark className="h-4 w-4" />
-                {t('Hold & resume later')}
-              </Button>
-            )}
+            <Button onClick={hold} className="gap-1.5">
+              <Bookmark className="h-4 w-4" />
+              {t('Hold & resume later')}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -414,7 +351,7 @@ function ImportStep({ onLines, onFile, onManual }: {
             <PenLine className="h-4 w-4" />
             <div className="flex flex-col items-start">
               <span className="text-sm font-medium">{t('Enter Invoice Manually')}</span>
-              <span className="text-xs text-muted-foreground">{t('Skip PDF import and enter items or total directly')}</span>
+              <span className="text-xs text-muted-foreground">{t('Type a few letters or scan, the rest is filled in')}</span>
             </div>
           </Button>
         </div>

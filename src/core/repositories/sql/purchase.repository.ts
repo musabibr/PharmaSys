@@ -125,11 +125,11 @@ export class PurchaseRepository implements IPurchaseRepository {
    * What the Match step compares an invoice line with: the product's units,
    * stock, selling prices and last invoice cost.
    */
-  async getMatchContext(productIds: readonly number[]): Promise<PurchaseMatchContextRow[]> {
+  async getMatchContext(productIds: readonly number[], supplierId: number | null = null): Promise<PurchaseMatchContextRow[]> {
     if (productIds.length === 0) return [];
     const marks = productIds.map(() => '?').join(',');
     const sellable = `b.product_id = p.id AND b.status = 'active' AND b.quantity_base > 0 AND b.expiry_date >= ${TODAY_SQL}`;
-    const lastLine = 'FROM purchase_items pi JOIN purchases pu ON pu.id = pi.purchase_id WHERE pi.product_id = p.id ORDER BY pu.purchase_date DESC, pi.id DESC LIMIT 1';
+    const lastLine = 'FROM purchase_items pi JOIN purchases pu ON pu.id = pi.purchase_id WHERE pi.product_id = p.id ORDER BY COALESCE(pu.supplier_id = ?, 0) DESC, pu.purchase_date DESC, pi.id DESC LIMIT 1';
     return await this.base.getAll<PurchaseMatchContextRow>(
       `SELECT p.id AS product_id, p.parent_unit, p.child_unit,
               COALESCE(NULLIF(p.conversion_factor, 0), 1) AS conversion_factor,
@@ -144,7 +144,7 @@ export class PurchaseRepository implements IPurchaseRepository {
               (SELECT (SELECT s.name FROM suppliers s WHERE s.id = pu.supplier_id) ${lastLine}) AS last_cost_supplier
        FROM products p
        WHERE p.id IN (${marks})`,
-      [...productIds]
+      [supplierId, supplierId, supplierId, ...productIds]
     );
   }
 

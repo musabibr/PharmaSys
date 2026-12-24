@@ -3,13 +3,13 @@ import { AsyncResource } from 'async_hooks';
 import type { EventBus } from './event-bus';
 
 /** What a screen may have to read again. */
-export type Topic = 'products' | 'stock' | 'counts' | 'shifts' | 'users' | 'settings';
+export type Topic = 'products' | 'stock' | 'counts' | 'shifts' | 'users' | 'settings' | 'orders';
 
 const TOPIC_OF: Record<string, Topic> = {
   products: 'products', categories: 'products',
   batches: 'stock', transactions: 'stock', purchases: 'stock', purchase_items: 'stock',
   cycle_counts: 'counts', cycle_count_items: 'counts', count_rounds: 'counts',
-  shifts: 'shifts', users: 'users', settings: 'settings',
+  shifts: 'shifts', users: 'users', settings: 'settings', needed_items: 'orders',
 };
 
 /** A sale emits several events, and an import thousands. */

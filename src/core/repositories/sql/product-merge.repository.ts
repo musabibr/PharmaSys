@@ -29,7 +29,7 @@ export type Restated = { id: number } & Record<string, number | null>;
 export type LooseRecords = Record<LooseTable, number[]>;
 
 const WITH_BATCH = ['transaction_items', 'inventory_adjustments', 'purchase_items'] as const;
-const WITHOUT_BATCH = [...WITH_BATCH, 'purchase_order_items'] as const;
+const WITHOUT_BATCH = [...WITH_BATCH, 'purchase_order_items', 'needed_items'] as const;
 type LooseTable = typeof WITHOUT_BATCH[number];
 
 const LIST = '(SELECT value FROM json_each(?))';
@@ -211,8 +211,8 @@ export class ProductMergeRepository {
   }
 
   /** An order that has both products keeps both lines. */
-  private async _moveIds(table: LooseTable, ids: number[], fromId: number, toId: number): Promise<void> {
-    if (ids.length === 0) return;
+  private async _moveIds(table: LooseTable, ids: number[] | undefined, fromId: number, toId: number): Promise<void> {
+    if (!ids?.length) return; // merges of earlier versions don't know every table
     await this.base.run(`UPDATE OR IGNORE ${table} SET product_id = ? WHERE product_id = ? AND id IN ${LIST}`, [toId, fromId, JSON.stringify(ids)]);
   }
 

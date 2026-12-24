@@ -20,7 +20,7 @@ let serverUrl = argument('server-url') || 'http://localhost:3001';
 /** Which main device it is. Another one may have its old address. */
 let serverId = argument('server-id') || '';
 /** The same as PROTOCOL in src/transport/identity.ts. */
-const PROTOCOL = 2;
+const PROTOCOL = 3;
 
 // ─── Token Management ───────────────────────────────────────────────────────
 
@@ -689,7 +689,7 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     getProductsBySupplier:  async (supplierId, filters)    => get(`/api/v1/purchases/suppliers/${supplierId}/products${qs(filters)}`),
     getSuppliersByProduct:  async (productId, page, limit) => get(`/api/v1/purchases/products/${productId}/suppliers${qs({ page, limit })}`),
     getProductHistory:      async (productId, filters)     => get(`/api/v1/purchases/products/${productId}/history${qs(filters)}`),
-    matchContext:           async (productIds)             => ask('POST', '/api/v1/purchases/match-context', { product_ids: productIds }),
+    matchContext:           async (productIds, supplierId) => ask('POST', '/api/v1/purchases/match-context', { product_ids: productIds, supplier_id: supplierId }),
   },
 
   // ════════════════════════════════════════
@@ -699,11 +699,21 @@ contextBridge.exposeInMainWorld('api', answersFailures({
   purchaseOrders: {
     list:           async (filters)     => get(`/api/v1/purchase-orders${qs(filters)}`),
     getById:        async (id)          => get(`/api/v1/purchase-orders/${id}`),
-    create:         async (input)       => post('/api/v1/purchase-orders', input),
-    update:         async (id, input)   => put(`/api/v1/purchase-orders/${id}`, input),
-    send:           async (id)          => post(`/api/v1/purchase-orders/${id}/send`, {}),
-    close:          async (id, reason)  => post(`/api/v1/purchase-orders/${id}/close`, { reason }),
-    receivePrefill: async (id)          => get(`/api/v1/purchase-orders/${id}/receive-prefill`),
+  },
+
+  // ════════════════════════════════════════
+  //  ORDER LIST: WHAT IS NEEDED
+  // ════════════════════════════════════════
+
+  orderList: {
+    getAll:     async ()           => get('/api/v1/order-list'),
+    getLow:     async ()           => get('/api/v1/order-list/low'),
+    getArrived: async (filters)    => get(`/api/v1/order-list/arrived${qs(filters)}`),
+    add:        async (input)      => post('/api/v1/order-list', input),
+    addMany:    async (productIds) => post('/api/v1/order-list/many', { product_ids: productIds }),
+    update:     async (id, change) => put(`/api/v1/order-list/${id}`, change),
+    remove:     async (id)         => del(`/api/v1/order-list/${id}`),
+    restore:    async (id)         => post(`/api/v1/order-list/${id}/restore`, {}),
   },
 
   // ════════════════════════════════════════
@@ -835,6 +845,14 @@ contextBridge.exposeInMainWorld('api', answersFailures({
 
   pdf: {
     parsePython: onServerOnly('PDF parsing is only available on the server device'),
+    // This computer writes the file, not the server.
+    save: async (html, name) => ipcRenderer.invoke('pdf:save', html, name),
+  },
+
+  windowBar: {
+    isOurs: () => process.argv.includes('--own-window-bar'),
+    act: async (action) => ipcRenderer.invoke('window:act', action),
+    setColors: async (color, symbolColor) => ipcRenderer.invoke('window:colors', color, symbolColor),
   },
 
   // ════════════════════════════════════════

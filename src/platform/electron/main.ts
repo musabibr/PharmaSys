@@ -17,6 +17,8 @@ import { execFile } from 'child_process';
 
 import type { BaseRepository }   from '../../core/repositories/sql/base.repository';
 import { registerBackupDialogs } from './backup-dialogs';
+import { registerPdfSaving } from './pdf-file';
+import { registerWindowBar, windowBar } from './window-bar';
 import { numberSetting }        from '../../core/common/number-settings';
 import { MigrationRepository }  from '../../core/repositories/sql/migration.repository';
 import { recoverDatabase, type Recovery } from '../../core/repositories/sql/database-file';
@@ -177,12 +179,13 @@ function createWindow(): void {
       contextIsolation: true,
       preload: preloadPath,
       sandbox: true,
-      additionalArguments,
+      additionalArguments: [...additionalArguments, ...windowBar.arguments],
       devTools: isDev,
     },
     title: isClient ? 'PharmaSys (Client)' : deviceMode === 'server' ? 'PharmaSys (Server)' : 'PharmaSys',
     backgroundColor: '#0a0f0d',
     show: false,
+    ...windowBar.options,
   };
 
   if (fs.existsSync(iconPath)) opts.icon = iconPath;
@@ -354,6 +357,8 @@ function showActivationScreen(reason?: string): void {
     backgroundColor: '#1e1e2e',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
   });
+
+  win.removeMenu();
 
   const params = new URLSearchParams();
   if (reason) params.set('reason', reason);
@@ -636,6 +641,9 @@ app.whenReady().then(async () => {
     // Set license + machine ID paths before any license operations
     setLicensePath(dataPath);
     setMachineIdCachePath(dataPath);
+
+    registerPdfSaving();
+    registerWindowBar(isDev);
 
     // ── IPC handler for device config (available in all modes) ───────────
     ipcMain.handle('device:getConfig', () => ({

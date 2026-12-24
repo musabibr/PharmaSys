@@ -557,8 +557,10 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                     </Button>
                   )}
                   {remainingToAllocate !== 0 && (unpaidPayments.length > 0 || newInstallments.length > 0) && (
-                    <Button variant="ghost" size="sm" onClick={autoAdjustLast} className="text-xs">
-                      {t('Auto-adjust last')}
+                    <Button size="sm" onClick={autoAdjustLast}>
+                      {remainingToAllocate > 0
+                        ? t('Add {{amount}} to the last installment', { amount: formatCurrency(remainingToAllocate) })
+                        : t('Take {{amount}} off the last installment', { amount: formatCurrency(-remainingToAllocate) })}
                     </Button>
                   )}
                 </div>
@@ -579,7 +581,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                           : t('Over-allocated by {{amount}}', { amount: formatCurrency(Math.abs(remainingToAllocate)) })
                         }
                         <span className="text-muted-foreground ms-2">
-                          ({formatCurrency(scheduleTotal)} / {formatCurrency(purchase.total_amount)})
+                          ({formatCurrency(scheduleTotal)} / {formatCurrency(totalAmount)})
                         </span>
                       </>
                     )}
@@ -626,7 +628,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                       <div key={pi.id} className="rounded-md border border-amber-200 dark:border-amber-800 bg-background/80 p-3">
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex-1 min-w-0">
-                            <p className="font-medium text-sm truncate">{parsed.name || t('Unknown item')}</p>
+                            <p className="font-medium text-sm truncate-name">{parsed.name || t('Unknown item')}</p>
                             <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5 text-xs text-muted-foreground">
                               {parsed.matchedProductId && <span className="flex items-center gap-1 text-foreground"><Badge variant="default" className="text-[10px]">{t('Existing')}</Badge><bdi>{parsed.matchedProductName}</bdi></span>}
                               {parsed.quantity > 0 && <span>{t('Qty')}: {formatQuantity(Math.round(parsed.quantity * parsed.convFactor), parsed.parentUnit, parsed.childUnit, parsed.convFactor)}</span>}

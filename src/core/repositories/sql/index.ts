@@ -22,6 +22,7 @@ import { BackupRepository }      from './backup.repository';
 import { SupplierRepository }           from './supplier.repository';
 import { PurchaseRepository }           from './purchase.repository';
 import { RecurringExpenseRepository }   from './recurring-expense.repository';
+import { NeededItemRepository }         from './needed-item.repository';
 import { CycleCountRepository }         from './cycle-count.repository';
 import { CountRoundRepository }         from './count-round.repository';
 import { PurchaseOrderRepository }      from './purchase-order.repository';
@@ -54,6 +55,7 @@ export interface Repositories {
   savedRequest:       SavedRequestRepository;
   doubledSale:        DoubledSaleRepository;
   purchaseOrder:      PurchaseOrderRepository;
+  neededItem:         NeededItemRepository;
   productPurchaseHistory: ProductPurchaseHistoryRepository;
 }
 
@@ -93,6 +95,7 @@ export function createRepositories(
     savedRequest:     new SavedRequestRepository(base),
     doubledSale:      new DoubledSaleRepository(base),
     purchaseOrder:    new PurchaseOrderRepository(base),
+    neededItem:       new NeededItemRepository(base),
     productPurchaseHistory: new ProductPurchaseHistoryRepository(base),
   };
 }
@@ -119,6 +122,7 @@ export {
   RecurringExpenseRepository,
   CycleCountRepository,
   PurchaseOrderRepository,
+  NeededItemRepository,
   ProductPurchaseHistoryRepository,
   SavedRequestRepository,
   DoubledSaleRepository,

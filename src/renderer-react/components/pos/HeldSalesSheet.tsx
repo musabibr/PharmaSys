@@ -206,7 +206,7 @@ export function HeldSalesSheet({ open, onOpenChange, onRetrieve }: HeldSalesShee
                     {/* ---- Item preview ---- */}
                     <div className="mt-2 space-y-0.5">
                       {items.slice(0, 3).map((item, idx) => (
-                        <p key={idx} className="truncate text-xs text-muted-foreground">
+                        <p key={idx} className="truncate-name text-xs text-muted-foreground">
                           {item.quantity}x {item.product_name}
                         </p>
                       ))}

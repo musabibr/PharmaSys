@@ -401,7 +401,7 @@ export function DeadCapitalTab() {
                 return (
                   <TableRow key={item.id}>
                     <TableCell className="text-center text-muted-foreground">{(safePage - 1) * PAGE_SIZE + idx + 1}</TableCell>
-                    <TableCell className="font-medium truncate max-w-[180px]">{item.name}</TableCell>
+                    <TableCell className="font-medium truncate-name max-w-[180px]">{item.name}</TableCell>
                     <TableCell className="text-muted-foreground">
                       {item.last_sold ? formatDate(item.last_sold) : t('Never')}
                     </TableCell>

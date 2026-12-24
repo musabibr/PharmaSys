@@ -7,7 +7,8 @@ import { PERMISSION_REGISTRY } from '../../core/common/permissions';
 import { ADJUSTMENT_LABELS, BATCH_STATUS_LABELS, ROLE_LABELS, PART_ORDER_LABELS } from './labels';
 
 /** Codes that only entries of earlier versions carry. */
-type EarlierAction = 'SALE_CREATED' | 'RETURN_CREATED' | 'SHIFT_OPENED' | 'SHIFT_CLOSED' | 'CHANGE_PASSWORD';
+type EarlierAction = 'SALE_CREATED' | 'RETURN_CREATED' | 'SHIFT_OPENED' | 'SHIFT_CLOSED' | 'CHANGE_PASSWORD'
+  | 'CREATE_PURCHASE_ORDER' | 'UPDATE_PURCHASE_ORDER' | 'SEND_PURCHASE_ORDER' | 'CLOSE_PURCHASE_ORDER' | 'CANCEL_PURCHASE_ORDER';
 
 export type AuditAction = MutationAction | Uppercase<AuthEvent['action']> | EarlierAction | 'CORRECT_PAST_RECORD';
 
@@ -97,6 +98,11 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   DELETE_PAYMENT:           'Payment Deleted',
   UPDATE_PAYMENT_SCHEDULE:  'Installments Changed',
   REPLACE_PAYMENT_SCHEDULE: 'Installments Replaced',
+  ADD_TO_ORDER_LIST:        'Written on the Order List',
+  UPDATE_ORDER_LIST:        'Order List Changed',
+  REMOVE_FROM_ORDER_LIST:   'Taken off the Order List',
+  ORDER_LIST_ARRIVED:       'Arrived (Order List)',
+  // Orders to one supplier, in earlier versions
   CREATE_PURCHASE_ORDER:    'Purchase Order Created',
   UPDATE_PURCHASE_ORDER:    'Purchase Order Updated',
   SEND_PURCHASE_ORDER:      'Purchase Order Sent',
@@ -139,6 +145,7 @@ export const TABLE_LABELS: Record<string, string> = {
   purchase_pending_items: 'Parked Items',
   purchase_payments:      'Supplier Payments',
   purchase_orders:        'Purchase Orders',
+  needed_items:           'Order List',
   suppliers:              'Suppliers',
   expenses:               'Expenses',
   expense_categories:     'Expense Categories',
