@@ -310,7 +310,7 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
         customerPhone,
         notes,
         adminOverride,
-      });
+      }, useCartStore.getState().id);
 
       // H7: both preload bridges throw on failure, so the old inline
       // `if (result?.error)` branch here was unreachable — a third

@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { changesOf } from '../../../core/common/edits';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Loader2, Package, X } from 'lucide-react';
 import type { Product, Category } from '@/api/types';
 import { api } from '@/api';
-import { invalidateProducts } from '@/stores/products.store';
+import { invalidateProducts, loadProducts } from '@/stores/products.store';
 import { nextBatchNumber } from '@/lib/batch-number';
-import { unitLabel } from '@/lib/utils';
+import { isolated, unitLabel } from '@/lib/utils';
 import { useNumberSetting } from '@/stores/settings.store';
 import { Input } from '@/components/ui/input';
 import { UnitInput } from '@/components/ui/unit-input';
@@ -17,6 +18,7 @@ import { Switch } from '@/components/ui/switch';
 import { Combobox } from '@/components/ui/combobox';
 import { ExpiryInput } from '@/components/ui/expiry-input';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { useApiCall } from '@/api/hooks';
 import {
   Dialog,
   DialogContent,
@@ -26,7 +28,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { isExpired } from '../../../core/common/expiry';
+import { productFinder } from '../../../core/common/purchase-match';
+import { neighbour } from './look-alikes';
 import { PriceFields } from './PriceFields';
+import { SameProductQuestion, useSameProduct } from './SameProductQuestion';
 import { priceInput, workOutPrices, type TypedPrices } from './price-entry';
 
 // ---------------------------------------------------------------------------
@@ -44,6 +49,8 @@ interface ProductFormProps {
   onOpenChange: (open: boolean) => void;
   product?: Product | null; // null = create mode
   onSaved: () => void;
+  /** What was typed is an existing product: go on with that one. Without it, the form only closes. */
+  onUse?: (product: Product) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -51,7 +58,7 @@ interface ProductFormProps {
 // Product-level fields only. Pricing is managed per-batch in BatchForm.
 // ---------------------------------------------------------------------------
 
-export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFormProps) {
+export function ProductForm({ open, onOpenChange, product, onSaved, onUse }: ProductFormProps) {
   const { t } = useTranslation();
   const isEdit = product != null;
   const defaultMarkup = useNumberSetting('default_markup_percent');
@@ -80,6 +87,12 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
   const [categories, setCategories] = useState<Category[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // ── Is it one that exists already? (create mode only) ──────────────────
+  const { data: known } = useApiCall(() => (isEdit ? Promise.resolve([]) : loadProducts()), []);
+  const finder = useMemo(() => (isEdit || !known ? null : productFinder(known)), [isEdit, known]);
+  const { question, isUrgent, decline, isOpen: isAsked, declined } = useSameProduct(finder, name, barcode);
+  const typedField = useRef<HTMLInputElement>(null);
 
   const packSize = childUnit.trim() ? Math.max(1, Math.floor(conversionFactor)) : 1;
   const priceRules = { packSize, markup: defaultMarkup };
@@ -163,9 +176,16 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
   }
 
   // ── Submit ────────────────────────────────────────────────────────────────
+  function useExisting(existing: Product) {
+    toast.info(t('The goods go to {{name}}. No second product is made.', { name: isolated(existing.name) }));
+    onOpenChange(false);
+    if (onUse) onUse(existing);
+    else onSaved();
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!validate()) return;
+    if (isAsked() || !validate()) return;
 
     // If units-per-pack changed on a product that already has stock, ask how to
     // treat existing stock. Default (dismiss) keeps the physical unit count — no
@@ -201,16 +221,13 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
       let savedProduct: Product;
 
       if (isEdit && product) {
-        savedProduct = await api.products.update(product.id, {
-          ...productPayload,
-          ...(rescaleStock ? { rescaleStock } : {}),
-        });
-        invalidateProducts();
+        const changes = changesOf(product, productPayload);
+        savedProduct = changes ? await api.products.update(product.id, { ...changes, ...(rescaleStock ? { rescaleStock } : {}) }) : product;
         toast.success(t('Product updated'));
       } else {
         savedProduct = await api.products.create(productPayload);
-        invalidateProducts();
         toast.success(t('Product created'));
+        for (const id of declined()) await api.products.markDifferent(savedProduct.id, id, true).catch(() => { /* it is asked again then */ });
       }
 
       // Create initial batch (create mode only)
@@ -233,8 +250,7 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
         }
       }
 
-      // Signal other components (e.g. POS ProductGrid) to refresh
-      window.dispatchEvent(new Event('pharmasys:products-changed'));
+      invalidateProducts();
       onSaved();
       onOpenChange(false);
     } catch (err: unknown) {
@@ -247,6 +263,14 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
       setSaving(false);
     }
   }
+
+  const near = useMemo(() => (isEdit || !known ? null : neighbour(known, name)), [isEdit, known, name]);
+  const askWhen = (isHere: boolean) => isHere && question && (
+    <SameProductQuestion
+      found={question} isUrgent={isUrgent} onUse={() => useExisting(question.product)} onOther={() => decline(question.product.id)}
+      onFix={question.reason === 'barcode' ? undefined : () => { typedField.current?.focus(); typedField.current?.select(); }}
+    />
+  );
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
@@ -273,12 +297,18 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
               </Label>
               <Input
                 id="pf-name"
+                ref={typedField}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={t('e.g. Amoxicillin 500mg')}
                 maxLength={60}
                 autoFocus
               />
+              {question ? askWhen(question.reason !== 'barcode') : near && (
+                <p className="text-xs text-muted-foreground">
+                  {t(near.by === 'strength' ? 'New product. {{name}} has another strength.' : near.by === 'form' ? 'New product. {{name}} has another form.' : 'New product. {{name}} is from another company.', { name: isolated(near.product.name) })}
+                </p>
+              )}
             </div>
 
             {/* ── Generic Name ─────────────────────────────────────────── */}
@@ -318,6 +348,7 @@ export function ProductForm({ open, onOpenChange, product, onSaved }: ProductFor
                 onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
                 placeholder={t('e.g. 6001234567890')}
               />
+              {askWhen(question?.reason === 'barcode')}
             </div>
 
             {/* ── Usage Instructions ────────────────────────────────────── */}

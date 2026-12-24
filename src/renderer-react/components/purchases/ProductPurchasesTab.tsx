@@ -23,6 +23,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Combobox } from '@/components/ui/combobox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { hasBarcode, searchText } from '../../../core/common/product-names';
 
 export interface ReorderPrefill {
   supplierId?: number;
@@ -54,8 +55,8 @@ function searchProducts(products: Product[], query: string, limit: number): Prod
   const found: Array<{ p: Product; rank: number }> = [];
   for (const p of products) {
     const name = p.name.toLowerCase();
-    if (p.barcode && p.barcode === raw) { found.push({ p, rank: 0 }); continue; }
-    const text = `${name} ${(p.generic_name ?? '').toLowerCase()} ${p.barcode ?? ''}`;
+    if (hasBarcode(p, raw)) { found.push({ p, rank: 0 }); continue; }
+    const text = searchText(p);
     if (!words.every(w => text.includes(w))) continue;
     found.push({ p, rank: name.startsWith(q) ? 1 : name.includes(q) ? 2 : 3 });
   }

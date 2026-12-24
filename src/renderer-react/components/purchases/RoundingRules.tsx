@@ -218,7 +218,7 @@ function RuleEditor({ draft, onChange }: { draft: RoundingRule; onChange: (rule:
         <div className="space-y-1.5 rounded-md border bg-background p-2">
           <RuleExamples rule={shape.rule} />
           <div className="flex items-center gap-2 text-xs">
-            <Input value={tryPrice} onChange={e => setTryPrice(e.target.value)} placeholder={t('Try a price')} inputMode="numeric" className="h-7 w-32 text-xs" />
+            <Input value={tryPrice} onChange={e => setTryPrice(e.target.value)} placeholder={t('Try a price')} type="number" min={0} className="h-7 w-32 text-xs" />
             {tried > 0 && <span className="tabular-nums" dir="ltr">{num(tried)} → <strong>{num(roundPrice(tried, shape.rule))}</strong></span>}
           </div>
         </div>

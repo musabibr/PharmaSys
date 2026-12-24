@@ -1,4 +1,4 @@
-import type { CountableProduct, CycleCountItem } from '@/api/types';
+import type { CountableProduct, CountRoundSummary, CycleCountItem, CycleCountSummary } from '@/api/types';
 import { addDaysISO, toAsciiDigits } from '../../../../core/common/dates';
 import { doubtOf } from './doubts';
 
@@ -28,6 +28,13 @@ export function productsInScope(products: CountableProduct[], { scope, category,
   return products.filter((p) => !p.open_count_id && wanted[scope](p)).map((p) => p.id);
 }
 
+/** Full counts and other counts in one list, those that are going on first. The parts of a full count are on its map. */
+export function countsInList(rounds: CountRoundSummary[], counts: CycleCountSummary[]): Array<CountRoundSummary | CycleCountSummary> {
+  const isOpen = ({ status }: { status: string }) => status === 'open' || status === 'pending' || status === 'in_progress';
+  return [...rounds, ...counts.filter((c) => c.part_id === null && c.kind !== 'walk' && c.kind !== 'absent')]
+    .sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || b.created_at.localeCompare(a.created_at));
+}
+
 // ─── The rows of a count ─────────────────────────────────────────────────────
 
 export type RowFilter = 'all' | 'open' | 'counted' | 'check' | 'left-out' | 'shortage' | 'overage';
@@ -51,7 +58,7 @@ export function matches(search: string, ...texts: Array<string | null | undefine
 }
 
 export const found = (search: string, item: CycleCountItem): boolean =>
-  matches(search.trim(), item.product_name, item.generic_name, item.barcode);
+  matches(search.trim(), item.product_name, item.generic_name, item.barcode, item.other_names);
 
 /** The rows on screen. A search looks through all of them: whoever types a name has the product in hand. */
 export function rowsToShow(items: CycleCountItem[], filter: RowFilter, search: string): CycleCountItem[] {
@@ -59,8 +66,8 @@ export function rowsToShow(items: CycleCountItem[], filter: RowFilter, search: s
   return items.filter(FILTERS[filter]);
 }
 
-/** Put changed and added rows in their place. */
-export function mergeRows(items: CycleCountItem[], changed: CycleCountItem[]): CycleCountItem[] {
+/** Put changed and added rows in their place. The rows of a part keep the order of the shelf, new ones go behind them. */
+export function mergeRows(items: CycleCountItem[], changed: CycleCountItem[], byName = true): CycleCountItem[] {
   const news = new Map(changed.map((item) => [item.id, item]));
   const merged = items.map((item) => {
     const row = news.get(item.id);
@@ -68,7 +75,14 @@ export function mergeRows(items: CycleCountItem[], changed: CycleCountItem[]): C
     return row ?? item;
   });
   if (news.size === 0) return merged;
-  return [...merged, ...news.values()].sort((a, b) => (a.product_name ?? '').localeCompare(b.product_name ?? ''));
+  const all = [...merged, ...news.values()];
+  return byName ? all.sort((a, b) => (a.product_name ?? '').localeCompare(b.product_name ?? '')) : all;
+}
+
+/** What was scanned last comes first, before that what still waits for its number. */
+export function newestFirst(items: CycleCountItem[]): CycleCountItem[] {
+  const at = (item: CycleCountItem) => item.entered_at ?? '9';
+  return [...items].sort((a, b) => at(b).localeCompare(at(a)) || b.id - a.id);
 }
 
 /**

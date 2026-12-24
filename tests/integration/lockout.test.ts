@@ -62,6 +62,10 @@ it('ends the lock of someone who gets a new password', async () => {
   await ctx.services.auth.adminResetPassword(userId, 'new-password', ADMIN);
   expect(await login('new-password')).toBe('in');
 
+  await login('nope');
+  await ctx.services.user.resetPassword(userId, 'from-users-page', ADMIN);
+  expect(await login('from-users-page')).toBe('in');
+
   await ctx.services.auth.setSecurityQuestion(userId, 'City?', 'Omdurman');
   await login('nope');
   await ctx.services.auth.resetPasswordWithSecurityAnswer('amna', 'omdurman', 'newer-password');

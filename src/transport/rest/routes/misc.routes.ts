@@ -95,6 +95,17 @@ export function appInfoRoutes(services: ServiceContainer): Router {
   return router;
 }
 
+/** For a device that got no answer to a change (see only-once.ts). */
+export function savedRequestRoutes(services: ServiceContainer): Router {
+  const router = Router();
+
+  router.post('/:number/settle', requireAuth, handle(async (req, res) => {
+    res.json({ data: await services.savedRequest.settle(String(req.params.number), req.user!.id) });
+  }));
+
+  return router;
+}
+
 export function backupRoutes(services: ServiceContainer): Router {
   const router = Router();
 

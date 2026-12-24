@@ -102,18 +102,13 @@ describe('priceInput', () => {
 
 describe('priceReach', () => {
   const batches = [
-    { id: 1, status: 'active', quantity_base: 5, price_manually_set_at: null },
-    { id: 2, status: 'active', quantity_base: 5, price_manually_set_at: '2026-12-01 10:00:00' },
-    { id: 3, status: 'sold_out', quantity_base: 0, price_manually_set_at: null },
-    { id: 4, status: 'active', quantity_base: 5, price_manually_set_at: null },
+    { status: 'active', quantity_base: 5, price_manually_set_at: null },
+    { status: 'active', quantity_base: 5, price_manually_set_at: '2026-12-01 10:00:00' },
+    { status: 'sold_out', quantity_base: 0, price_manually_set_at: null },
+    { status: 'active', quantity_base: 5, price_manually_set_at: null },
   ];
 
   it('a new batch sets the price of the stock, except where it was set by hand', () => {
     expect(priceReach(batches)).toEqual({ following: 2, own: 1 });
-  });
-
-  it('so does the latest delivery when it is edited, but no older one', () => {
-    expect(priceReach(batches, 4)).toEqual({ following: 1, own: 1 });
-    expect(priceReach(batches, 1)).toEqual({ following: 0, own: 1 });
   });
 });

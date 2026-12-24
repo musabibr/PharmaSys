@@ -1,6 +1,6 @@
 /** Import files: which column is which, what the rows mean, and what is sent for them. */
 import {
-  baseQuantity, errorsOf, groupErrors, importItem, invoiceLine, isImported, planImport, priceConflicts, readRows, reportOf, sellingPrice, sendRows,
+  answerRow, baseQuantity, errorsOf, groupErrors, importItem, invoiceLine, isImported, isOpen, planImport, priceConflicts, readRows, reportOf, sellingPrice, sendRows,
   type ImportAction, type ImportRow,
 } from '@/components/inventory/import-rows';
 import { matchColumns, TEMPLATE_EXAMPLE_ROW, TEMPLATE_HEADERS } from '@/components/inventory/productIeSchema';
@@ -205,4 +205,34 @@ describe('sending the rows', () => {
 it('lists each error once, with its rows', () => {
   const errors = [3, 4, 5, 9].map((n) => ({ row: n, message: 'No cost' })).concat({ row: 7, message: 'No name' });
   expect(groupErrors(errors)).toEqual([{ rows: '3–5, 9', message: 'No cost' }, { rows: '7', message: 'No name' }]);
+});
+
+describe('a row that looks like a product under another name', () => {
+  const amox = product({ id: 9, name: 'Amoxicillin 500mg Capsules Hikma', barcode: null, conversion_factor: 5 });
+  const typo = { ...stock, Name: 'Amoxicilin 500 mg caps Hikma', 'Conv Factor': '', Quantity: 2 };
+  const [asked] = read([typo], [amox]);
+
+  it('is not taken for a new one: somebody has to say which', () => {
+    expect(asked).toMatchObject({ product: null, alike: { product: { id: 9 }, reason: 'letter' }, isAlike: null });
+    expect(isOpen(asked)).toBe(true);
+    expect(isOpen(read([{ ...stock, Name: 'Zinc' }], [amox])[0])).toBe(false);
+    expect(isOpen(read([{ ...stock, Name: 'amoxicillin 500MG capsules hikma' }], [amox])[0])).toBe(false); // the same name needs no question
+  });
+
+  it('becomes a row of that product, in its units and under its name', () => {
+    const same = answerRow({ ...asked, action: 'both', selected: false }, true);
+    expect(same).toMatchObject({ product: { id: 9 }, isAlike: true, selected: false, action: 'both', units: { convFactor: 5 } });
+    expect(isOpen(same)).toBe(false);
+    expect(importItem({ ...same, selected: true })).toMatchObject({ product_id: 9, name: 'Amoxicillin 500mg Capsules Hikma', quantity_base: 10, update: true });
+    expect(invoiceLine(same)).toMatchObject({ product_id: 9 });
+  });
+
+  it('or stays a new product, and either answer can be changed', () => {
+    const other = answerRow(asked, false);
+    expect(other).toMatchObject({ product: null, isAlike: false, alike: { product: { id: 9 } } });
+    expect(isOpen(other)).toBe(false);
+    expect(importItem(other)).toMatchObject({ product_id: undefined, name: 'Amoxicilin 500 mg caps Hikma' });
+    expect(isOpen(answerRow(answerRow(other, true), null))).toBe(true);
+    expect(answerRow(answerRow(other, true), null).product).toBeNull();
+  });
 });

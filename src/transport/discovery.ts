@@ -8,6 +8,7 @@
  */
 
 import * as dgram from 'dgram';
+import type { Identity } from './identity';
 import { getLanIp, getAllLanIps } from './rest/index';
 
 export const DISCOVERY_PORT = 41234;
@@ -15,6 +16,8 @@ const DISCOVERY_MAGIC = 'PHARMASYS_DISCOVER';
 
 export interface ServerInfo {
   app: 'pharmasys';
+  /** Missing from versions before December 2026. */
+  id?: string;
   ip: string;
   port: number;
   name: string;
@@ -30,9 +33,9 @@ export interface ServerInfo {
  */
 export function startDiscoveryResponder(
   serverPort: number,
-  serverName: string,
-  version: string = '1.0.0',
+  { id, name }: Identity,
 ): dgram.Socket {
+  const { version } = require('../../package.json') as { version: string };
   const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
 
   socket.on('message', (msg, rinfo) => {
@@ -41,9 +44,10 @@ export function startDiscoveryResponder(
 
     const response: ServerInfo = {
       app: 'pharmasys',
+      id,
       ip: getLanIp(),
       port: serverPort,
-      name: serverName,
+      name,
       version,
     };
 
@@ -68,8 +72,9 @@ export function startDiscoveryResponder(
 /**
  * Broadcast a discovery request and collect server responses.
  * Returns an array of discovered servers (may be empty if none found).
+ * With `wanted` it ends as soon as the server with this ID has answered.
  */
-export function discoverServers(timeoutMs: number = 3000): Promise<ServerInfo[]> {
+export function discoverServers(timeoutMs: number = 3000, wanted?: string): Promise<ServerInfo[]> {
   return new Promise((resolve) => {
     const found: ServerInfo[] = [];
     const seen = new Set<string>(); // deduplicate by ip:port
@@ -97,6 +102,11 @@ export function discoverServers(timeoutMs: number = 3000): Promise<ServerInfo[]>
         if (seen.has(key)) return;
         seen.add(key);
         found.push(info);
+        if (wanted && info.id === wanted) {
+          clearTimeout(timer);
+          cleanup();
+          resolve(found);
+        }
       } catch { /* ignore malformed responses */ }
     });
 

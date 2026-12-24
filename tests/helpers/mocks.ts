@@ -79,6 +79,8 @@ export function createMockAuthRepo() {
   return {
     findByUsername: jest.fn().mockResolvedValue(undefined),
     getPasswordSalt: jest.fn().mockResolvedValue('salt'),
+    findActive: jest.fn().mockResolvedValue([]),
+    countActive: jest.fn().mockResolvedValue(1),
     findLoggedIn: jest.fn().mockResolvedValue(undefined),
     incrementFailedAttempts: jest.fn().mockResolvedValue(undefined),
     lockAccount: jest.fn().mockResolvedValue(undefined),
@@ -125,11 +127,14 @@ export function createMockCategoryRepo() {
 // ─── Mock Product Repository ──────────────────────────────────────────────────
 
 export function createMockProductRepo() {
+  const getById = jest.fn().mockResolvedValue(undefined);
   return {
     getAll: jest.fn().mockResolvedValue([]),
-    getById: jest.fn().mockResolvedValue(undefined),
+    getById,
+    getCurrent: jest.fn((id: number) => getById(id)),
     search: jest.fn().mockResolvedValue([]),
     findByName: jest.fn().mockResolvedValue(undefined),
+    findByOtherName: jest.fn().mockResolvedValue(undefined),
     findByBarcode: jest.fn().mockResolvedValue(undefined),
     create: jest.fn().mockResolvedValue(runResult(1)),
     update: jest.fn().mockResolvedValue(undefined),
@@ -159,6 +164,8 @@ export function createMockBatchRepo() {
     insertAdjustment: jest.fn().mockResolvedValue(runResult(1)),
     getAdjustments: jest.fn().mockResolvedValue({ data: [], total: 0, page: 1, limit: 20, totalPages: 1 }),
     getAdjustmentById: jest.fn().mockResolvedValue(undefined),
+    getLastAdjustmentId: jest.fn().mockResolvedValue(0),
+    getAdjustmentIdsAfter: jest.fn().mockResolvedValue([]),
     getReversalOf: jest.fn().mockResolvedValue(undefined),
     getCountSince: jest.fn().mockResolvedValue(undefined),
     getBatchDeleteInfo: jest.fn().mockResolvedValue(undefined),

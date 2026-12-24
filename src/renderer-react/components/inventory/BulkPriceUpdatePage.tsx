@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/select';
 import { Combobox } from '@/components/ui/combobox';
 import { DataPagination } from '@/components/ui/data-pagination';
+import { searchText } from '../../../core/common/product-names';
 
 const PAGE_SIZE = 25;
 const ALL_CATEGORIES = '__all__';
@@ -38,8 +39,8 @@ const ALL_CATEGORIES = '__all__';
 interface WorkRow {
   productId: number;
   name: string;
-  generic: string;
-  barcode: string;
+  /** What it is found by. */
+  search: string;
   category: string;
   cf: number;
   parentUnit: string;
@@ -97,8 +98,7 @@ export function BulkPriceUpdatePage() {
         return {
           productId: r.product_id,
           name: r.product_name,
-          generic: p?.generic_name ?? '',
-          barcode: p?.barcode ?? '',
+          search: searchText(p ?? { name: r.product_name }),
           category: r.category_name ?? '',
           cf,
           parentUnit: p?.parent_unit ?? 'Box',
@@ -171,12 +171,7 @@ export function BulkPriceUpdatePage() {
         const m = marginPct(r.cost, r.currentSell);
         if (m === null || m >= defaultMarkup) return false;
       }
-      if (q) {
-        return r.name.toLowerCase().includes(q)
-          || r.generic.toLowerCase().includes(q)
-          || r.barcode.includes(query.trim());
-      }
-      return true;
+      return r.search.includes(q);
     });
   }, [rows, query, category, lowMarginOnly, defaultMarkup]);
 
@@ -267,7 +262,7 @@ export function BulkPriceUpdatePage() {
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs text-muted-foreground">{t('Percent')} %</Label>
-              <Input type="number" value={percent}
+              <Input type="number" step={0.1} value={percent}
                 onChange={(e) => setPercent(Number(e.target.value) || 0)}
                 className="w-24" />
             </div>
@@ -424,7 +419,7 @@ export function BulkPriceUpdatePage() {
                             {r.cost > 0 ? (
                               <div className="flex items-center justify-end gap-1">
                                 {/* Editable margin: typing a % sets the base price (whole SDG, no step rounding). */}
-                                <Input type="number"
+                                <Input type="number" step={0.1}
                                   className={`h-8 w-20 text-end tabular-nums ${marginColor(newMargin)}`}
                                   value={newMargin ?? ''}
                                   disabled={!r.included}

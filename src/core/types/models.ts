@@ -4,7 +4,9 @@
  * All quantities are INTEGER base units (smallest unit).
  */
 
+import type { PartOrder } from '../common/count-parts';
 import type { PermissionKey } from '../common/permissions';
+import type { Likeness } from '../common/product-names';
 
 // ─── Enums ───
 
@@ -68,6 +70,14 @@ export interface UserPublic {
   updated_at: string;
 }
 
+/** What the login page is told about the people it remembers. */
+export interface LoginUsers {
+  /** Off in Settings: every user types their name. */
+  show_names: boolean;
+  lock_minutes: number;
+  users: Array<{ username: string; full_name: string; role: UserRole; tries_left: number; locked_seconds: number }>;
+}
+
 // ─── Category ───
 
 export interface Category {
@@ -95,11 +105,66 @@ export interface Product {
   total_stock_base?: number;   // Aggregated from active batches
   selling_price?: number;      // Effective price of FIFO batch (parent unit), for display
   selling_price_child?: number; // Effective price of FIFO batch (child unit), for display
+  /** Names and barcodes of the products merged into this one, one a line. It is found by them, too. */
+  other_names?: string | null;
+  /** The product it was merged into: the one that has its stock and its sales now. */
+  merged_into?: number | null;
   created_at: string;
   updated_at: string;
 }
 
+/** Two products that look like one. */
+export interface LookAlikePair {
+  /** How their names differ, or that their barcodes are the same; null for two that somebody has picked. */
+  reason: Likeness | 'barcode' | null;
+  /** The one that is probably right: sold more often, or with a barcode. */
+  keep_id: number;
+  products: [LookAlikeProduct, LookAlikeProduct];
+  /** The last count found so many units too few of one and too many of the other. */
+  count_difference: number | null;
+}
+
+export interface LookAlikeProduct extends Pick<Product,
+  'id' | 'name' | 'barcode' | 'parent_unit' | 'child_unit' | 'conversion_factor' | 'selling_price' | 'selling_price_child'> {
+  /** Everything there is of it, also what is expired or in quarantine. */
+  on_hand: number;
+  /** How often it was sold, and when last. */
+  sales: number;
+  last_sold_at: string | null;
+}
+
+/** A product that was merged into another one. */
+export interface ProductMerge {
+  id: number;
+  kept_id: number;
+  kept_name: string;
+  gone_id: number;
+  gone_name: string;
+  username: string;
+  created_at: string;
+  /** What there is of the product now, in its units. */
+  on_hand: number;
+  parent_unit: string;
+  child_unit: string;
+  conversion_factor: number;
+}
+
+export interface MergeOptions {
+  /** Whose units are right, when they differ. */
+  units?: 'kept' | 'gone';
+}
+
 // ─── Batch ───
+
+/** A product with what lies on its shelf. */
+export interface StockOverviewRow extends Product {
+  /** Base units of all batches, also expired ones and those set aside. */
+  on_shelf: number;
+  /** Expiry of the batch that expires first, or has expired already. */
+  next_expiry: string | null;
+  /** Numbers of all batches, one a line. */
+  batch_numbers: string | null;
+}
 
 export interface Batch {
   id: number;
@@ -189,6 +254,25 @@ export interface TransactionItem {
   product_is_active?: number;
 }
 
+/** Two sales that look like one that was saved twice. */
+export interface DoubledSale {
+  first: DoubledSaleRecord;
+  second: DoubledSaleRecord;
+  /** Between the two. */
+  seconds: number;
+  /** Hardly anything else explains it. The others can also be two customers with the same wish. */
+  likely: boolean;
+  username: string;
+  total_amount: number;
+  items: Array<{ product_name: string; quantity: number; unit: string }>;
+}
+
+export interface DoubledSaleRecord {
+  id: number;
+  transaction_number: string;
+  created_at: string;
+}
+
 // ─── Sales History ───
 
 export interface ProductSaleRecord {
@@ -270,9 +354,22 @@ export interface CycleCount {
   notes: string | null;
   /** Whether completing it booked the differences; null while open, and unknown for counts of earlier versions. */
   adjusted: number | null;
+  /** The full count it belongs to, and the part of it that it is for. */
+  round_id: number | null;
+  part_id: number | null;
+  /**
+   * 'walk': no list, whatever is scanned along the shelves joins it. 'absent':
+   * what nobody found in a full count. 'daily': the few products of a day.
+   */
+  kind: 'walk' | 'absent' | 'daily' | null;
+  /** When `assigned_to` began with it or took it over. */
+  assigned_at: string | null;
   created_at: string;
   created_by_username?: string;
   assigned_to_username?: string;
+  round_name?: string | null;
+  round_status?: CountRound['status'] | null;
+  part_title?: string | null;
   items?: CycleCountItem[];
 }
 
@@ -320,11 +417,14 @@ export interface CycleCountItem {
   product_name?: string;
   generic_name?: string | null;
   barcode?: string | null;
+  other_names?: string | null;
   batch_number?: string;
   parent_unit?: string;
   child_unit?: string;
   conversion_factor?: number;
   counted_by_username?: string | null;
+  /** The product that has the stock now: another one if it was merged. */
+  stock_product_id?: number;
   /** Stock on hand now, and how much of it is expired or in quarantine. */
   stock_now?: number;
   unsellable_now?: number;
@@ -342,6 +442,117 @@ export interface CycleCountItem {
   later_count?: string | null;
   /** 1 in a finished count that has set the stock, when this difference was not booked. */
   left_out?: number;
+  /** What was entered at first, when somebody corrected the number later, and who that was. */
+  first_quantity?: number | null;
+  corrected_at?: string | null;
+  corrected_by_username?: string | null;
+  /** 1 when a full count wants the product counted again all the same. */
+  outdated?: number;
+  /** The part of the full count that the product is in. */
+  part_id?: number | null;
+  part_title?: string | null;
+  /** In an open count: what the same full count has found of the product before, in another place or on another day. */
+  before?: EarlierEntry | null;
+}
+
+/** A corrected entry, and by how many units the stock has changed with it. */
+export interface CorrectedCount {
+  item: CycleCountItem;
+  stock_change: number;
+}
+
+/** What somebody has counted of a product before, elsewhere (see inTwoPlaces). */
+export interface EarlierEntry {
+  id: number;
+  quantity: number;
+  /** What was in the system at that time. */
+  system_quantity: number;
+  counted_at: string;
+  username: string | null;
+  /** Units that went out between that entry and the one that has this before it. */
+  sold_between: number;
+  /** Units that came in since then. */
+  received_since: number;
+}
+
+/** Everything in stock, counted in parts by several people over several days. Each part is a stock count of its own. */
+export interface CountRound {
+  id: number;
+  name: string;
+  order_by: PartOrder;
+  part_size: number;
+  status: 'open' | 'finished';
+  created_by: number;
+  created_by_username?: string;
+  created_at: string;
+  finished_at: string | null;
+}
+
+/** A full count in the list, valued at cost. */
+export interface CountRoundSummary extends CountRound {
+  counted: number;
+  differences: number;
+  shortage_value: number;
+  overage_value: number;
+}
+
+export interface CountPart {
+  id: number;
+  /** The category, when the parts follow the categories. */
+  title: string | null;
+  /** The names of its first and last product. */
+  first: string;
+  last: string;
+  products: number;
+  /** Not counted yet. A product that was sold out meanwhile needs no counting. */
+  to_count: number;
+  /** Not on the shelf, although the system has some. */
+  not_found: number;
+  /** The count that is open for it, who is at it, and when that began or something was entered last. */
+  count_id: number | null;
+  counter_id: number | null;
+  counter: string | null;
+  active_at: string | null;
+}
+
+export interface CountRoundDetails extends CountRound {
+  products: number;
+  to_count: number;
+  parts: CountPart[];
+  /** Other open counts that belong to it, such as those of people who scan along the shelves. */
+  counts: Array<Pick<CycleCount, 'id' | 'name' | 'kind'> & { counter_id: number | null; counter: string | null; counted: number }>;
+  /** Products nobody found on their shelf. */
+  missing: MissingProduct[];
+  /** Counted products that agree with the system, and those there were less or more of. */
+  right: number;
+  less: number;
+  more: number;
+}
+
+export interface MissingProduct {
+  product_id: number;
+  name: string;
+  parent_unit: string;
+  child_unit: string;
+  conversion_factor: number;
+  part_id: number;
+  /** What the system had when the shelf was searched, and what it has now: something else means that it was sold or received since. */
+  not_found: number;
+  stock_now: number;
+  /** Somebody has decided that there is none. */
+  is_absent: boolean;
+}
+
+/** One part with everything that was counted of it, by whom, and what is left. */
+export interface CountPartDetails extends CountPart {
+  round_id: number;
+  items: CycleCountItem[];
+}
+
+export interface CountRoundInput {
+  name: string;
+  order_by: PartOrder;
+  part_size: number;
 }
 
 /** How an entry of a stock count is meant. */
@@ -358,8 +569,12 @@ export interface CountEntry {
 export interface FinishCount {
   /** Set the stock to what was counted. Else the count is only kept on record. */
   adjust: boolean;
-  /** Products nobody counted keep their stock, or are not there. Has to be said when there are any. */
-  uncounted?: 'keep' | 'zero';
+  /**
+   * Products nobody counted keep their stock, or are not there. Has to be said
+   * when there are any. In a part of a full count 'missing' says that they
+   * weren't on the shelf: whether there are none is decided at the end.
+   */
+  uncounted?: 'keep' | 'zero' | 'missing';
   /** Rows that keep their stock although they were counted. */
   leave_out?: number[];
 }
@@ -375,6 +590,7 @@ export interface CountableProduct {
   name: string;
   generic_name: string | null;
   barcode: string | null;
+  other_names: string | null;
   category_name: string | null;
   parent_unit: string;
   child_unit: string;
@@ -707,10 +923,14 @@ export interface UpdateBatchInput {
   /** Set by BatchService.update when a caller manually edits a selling
    *  price — opts the batch out of future automatic price cascades (D2). */
   price_manually_set_at?: string | null;
+  /** The other batches keep their price, also when this is the latest delivery. */
+  only_this_batch?: boolean;
 }
 
 export interface CreateTransactionInput {
   transaction_type: TransactionType;
+  /** The cart this sale is made of. A cart is sold once: sent again, it gets the sale from the first time. */
+  cart_id?: string;
   /** Sum of the lines after their own discounts. */
   subtotal: number;
   /** Discount on the whole sale only; line discounts are already in the lines. */
@@ -740,6 +960,8 @@ export interface CreateTransactionItemInput {
   unit_type: UnitType;
   unit_price?: number; // Optional — the batch's own price if not provided
   discount_percent?: number;
+  /** Small units to a pack, as the till knows it. The sale is refused if that has changed meanwhile. */
+  conversion_factor?: number;
 }
 
 export interface CreateReturnInput {
@@ -1487,4 +1709,5 @@ export interface AppInfo {
   version: string;
   isDev: boolean;
   isFirstLaunch: boolean;
+  businessName: string;
 }

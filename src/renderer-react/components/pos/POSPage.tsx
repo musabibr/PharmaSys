@@ -7,6 +7,7 @@ import { useShiftStore } from '@/stores/shift.store';
 import { useSettingsStore } from '@/stores/settings.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useCartStore, type CartItem } from '@/stores/cart.store';
+import { PRODUCTS_CHANGED, STOCK_CHANGED } from '@/stores/products.store';
 import { api } from '@/api';
 import type { Transaction } from '@/api/types';
 import { ProductGrid } from './ProductGrid';
@@ -37,11 +38,12 @@ export function POSPage() {
   const [lastTransaction, setLastTransaction] = useState<Transaction | null>(null);
   const [productRefreshKey, setProductRefreshKey] = useState(0);
 
-  // Refresh product grid when products are edited in other tabs (e.g. inventory)
+  // Refresh product grid when products or stock change, here or on another computer
   useEffect(() => {
     const handler = () => setProductRefreshKey((k) => k + 1);
-    window.addEventListener('pharmasys:products-changed', handler);
-    return () => window.removeEventListener('pharmasys:products-changed', handler);
+    const events = [PRODUCTS_CHANGED, STOCK_CHANGED];
+    events.forEach((event) => window.addEventListener(event, handler));
+    return () => events.forEach((event) => window.removeEventListener(event, handler));
   }, []);
 
   const shiftOpen = !shiftsEnabled || currentShift != null || isAdmin;

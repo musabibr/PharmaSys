@@ -1,5 +1,9 @@
-import type { Batch, BulkCreateProductInput, CreateBatchInput, ImportedRow, UpdateBatchInput } from '../../core/types/models';
-export type { Batch, BulkCreateProductInput, ImportedRow };
+import type {
+  Batch, BulkCreateProductInput, CorrectedCount, CountableProduct, CountEntry, CountPart, CountPartDetails, CountRound, CountRoundDetails,
+  CountRoundInput, CountRoundSummary, CreateBatchInput, CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry, FinishCount, ImportedRow,
+  LookAlikePair, LookAlikeProduct, MergeOptions, MissingProduct, ProductMerge, UpdateBatchInput,
+} from '../../core/types/models';
+export type { Batch, BulkCreateProductInput, ImportedRow, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge };
 
 // ─── Domain types (public-facing subset from core/types/models.ts) ──────────
 // These are duplicated from the backend to decouple the Vite build pipeline.
@@ -144,6 +148,14 @@ export interface User {
   updated_at: string;
 }
 
+/** What the login page is told about the people it remembers. */
+export interface LoginUsers {
+  /** Off in Settings: every user types their name. */
+  show_names: boolean;
+  lock_minutes: number;
+  users: Array<{ username: string; full_name: string; role: UserRole; tries_left: number; locked_seconds: number }>;
+}
+
 export interface Category {
   id: number;
   name: string;
@@ -170,6 +182,23 @@ export interface Product {
   selling_price?: number;
   /** Effective child selling price from FIFO batch (override > base) */
   selling_price_child?: number;
+  /** Names and barcodes of products that were merged into this one, one a line. */
+  other_names?: string | null;
+}
+
+/** A product with what lies on its shelf. */
+export interface StockOverviewRow extends Product {
+  /** Base units of all batches, also expired ones and those set aside. */
+  on_shelf: number;
+  /** Expiry of the batch that expires first, or has expired already. */
+  next_expiry: string | null;
+  /** Numbers of all batches, one a line. */
+  batch_numbers: string | null;
+}
+
+/** What a saved change answers, for "Undo". */
+export interface Undoable {
+  undo_id: string;
 }
 
 export interface Transaction {
@@ -463,6 +492,22 @@ export interface ProductSaleFilters {
   limit?: number;
 }
 
+interface DoubledSaleRecord {
+  id: number;
+  transaction_number: string;
+  created_at: string;
+}
+
+export interface DoubledSale {
+  first: DoubledSaleRecord;
+  second: DoubledSaleRecord;
+  seconds: number;
+  likely: boolean;
+  username: string;
+  total_amount: number;
+  items: Array<{ product_name: string; quantity: number; unit: string }>;
+}
+
 export interface ProductSaleRecord {
   item_id: number;
   transaction_id: number;
@@ -589,6 +634,7 @@ export interface ShiftExpectedCash {
 
 export interface AppInfo {
   isFirstLaunch: boolean;
+  businessName: string;
   version?: string;
   platform?: string;
   arch?: string;
@@ -922,133 +968,16 @@ export type SupplierProductPreset =
   | 'worst_margin'
   | 'approaching_expiry';
 
-// ─── Cycle Counts ─────────────────────────────────────────────────────────────
+// ─── Stock counts ─────────────────────────────────────────────────────────────
 
-export interface CycleCountItem {
-  id: number;
-  cycle_count_id: number;
-  product_id: number;
-  batch_id: number | null;
-  /** Stock when the count was started. */
-  expected_quantity: number;
-  counted_quantity: number | null;
-  /**
-   * What was in stock when it was counted; the variance is measured against
-   * this. While the count is open it follows the records: an invoice of that
-   * time that is corrected today counts as it is now.
-   */
-  system_quantity: number | null;
-  variance: number | null;
-  /** 'verified': the stock was set to what was counted. */
-  status: 'pending' | 'counted' | 'verified';
-  counted_by: number | null;
-  /**
-   * When the shelf was counted: when it was entered, or the time on a paper
-   * list. Still 'pending' although it is set? The pack size has changed since,
-   * so the product has to be counted again.
-   */
-  counted_at: string | null;
-  /** When it was typed in. Null for a product that finishing the count set to 0. */
-  entered_at: string | null;
-  /** Units that came in (or, negative, went out) between the entries: those that were added up, or the last and the one it replaced. */
-  moved_between: number | null;
-  /** The variance somebody looked at again and found right. */
-  confirmed_variance: number | null;
-  /** What a base unit cost when it was counted; null for counts of earlier versions. */
-  unit_cost: number | null;
-  product_name?: string;
-  generic_name?: string | null;
-  barcode?: string | null;
-  batch_number?: string;
-  parent_unit?: string;
-  child_unit?: string;
-  conversion_factor?: number;
-  counted_by_username?: string | null;
-  /** Stock on hand now, and how much of it is expired or in quarantine. */
-  stock_now?: number;
-  unsellable_now?: number;
-  /** Whether there is a batch that found stock can go to. */
-  has_batch?: number;
-  /**
-   * In an open count, where there is a variance: units that came in after it was
-   * counted (a delivery, a cancelled sale), were reported as damaged, or were
-   * taken out by hand.
-   */
-  received_since?: number;
-  damaged_since?: number;
-  corrected_since?: number;
-  /** In an open count: a finished one that has counted the product later than this. This entry no longer counts. */
-  later_count?: string | null;
-  /** 1 in a finished count that has set the stock, when this difference was not booked. */
-  left_out?: number;
-}
-
-/** How an entry of a stock count is meant. */
-export interface CountEntry {
-  /** Comes on top of what is there already: the product was found in another place too. */
-  add?: boolean;
-  /** Replaces the one the user knows of (its `entered_at`, null for none), but not a later one by someone else. */
-  known?: string | null;
-  /** When the shelf was counted (YYYY-MM-DD HH:MM), for entries from a paper list. Else now. */
-  at?: string | null;
-}
-
-/** How a stock count is finished. */
-export interface FinishCount {
-  /** Set the stock to what was counted. Else the count is only kept on record. */
-  adjust: boolean;
-  /** Products nobody counted keep their stock, or are not there. Has to be said when there are any. */
-  uncounted?: 'keep' | 'zero';
-  /** Rows that keep their stock although they were counted. */
-  leave_out?: number[];
-}
+export type {
+  CorrectedCount, CountableProduct, CountEntry, CountPart, CountPartDetails, CountRound, CountRoundDetails, CountRoundInput, CountRoundSummary,
+  CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry, FinishCount, MissingProduct,
+};
 
 /** Changing or deleting what an invoice brought in: products whose stock stays, because they were counted since. */
 export interface StockKept {
   stock_kept: string[];
-}
-
-export interface CycleCount {
-  id: number;
-  name: string;
-  status: 'pending' | 'in_progress' | 'completed' | 'cancelled';
-  created_by: number;
-  assigned_to: number | null;
-  started_at: string | null;
-  completed_at: string | null;
-  notes: string | null;
-  /** Whether completing it booked the differences; null while open, and unknown for counts of earlier versions. */
-  adjusted: number | null;
-  created_at: string;
-  created_by_username?: string;
-  assigned_to_username?: string;
-  items?: CycleCountItem[];
-}
-
-/** A stock count in the list: how far it got and what it found, valued at cost. */
-export interface CycleCountSummary extends CycleCount {
-  products: number;
-  counted: number;
-  differences: number;
-  shortage_value: number;
-  overage_value: number;
-}
-
-/** A product as the start of a stock count needs it. */
-export interface CountableProduct {
-  id: number;
-  name: string;
-  generic_name: string | null;
-  barcode: string | null;
-  category_name: string | null;
-  parent_unit: string;
-  child_unit: string;
-  conversion_factor: number;
-  /** Everything not sold out, also what is expired or in quarantine. */
-  on_hand: number;
-  last_counted_at: string | null;
-  /** The open count it is in: a product is only counted in one at a time. */
-  open_count_id: number | null;
 }
 
 export type SupplierProductSort =
@@ -1136,6 +1065,7 @@ export interface PythonPdfParsedRow {
 export interface PharmaSysApi {
   auth: {
     login(username: string, password: string): Promise<User | { error: string }>;
+    getLoginUsers(usernames: string[]): Promise<LoginUsers>;
     logout(): Promise<void>;
     getCurrentUser(): Promise<(User & { must_change_password: number }) | null>;
     changePassword(currentPassword: string, newPassword: string): Promise<{ success: boolean; error?: string }>;
@@ -1173,17 +1103,25 @@ export interface PharmaSysApi {
     bulkCreate(items: BulkCreateProductInput[]): Promise<ImportedRow[]>;
     getDeleteInfo(id: number): Promise<{ has_stock: boolean; batch_count: number; txn_count: number } | undefined>;
     bulkDelete(ids: number[]): Promise<{ deleted: number[]; errors: Array<{ id: number; reason: string }> }>;
+    getLookAlikes(ids?: [number, number]): Promise<{ total: number; pairs: LookAlikePair[] }>;
+    markDifferent(firstId: number, secondId: number, different: boolean): Promise<{ success: boolean }>;
+    getMerges(): Promise<ProductMerge[]>;
+    merge(keepId: number, goneId: number, options?: MergeOptions): Promise<ProductMerge>;
+    unmerge(mergeId: number): Promise<{ success: boolean }>;
   };
 
   batches: {
     getByProduct(productId: number): Promise<Batch[]>;
     getAvailable(productId: number): Promise<Batch[]>;
     getAllAvailable(filters?: unknown): Promise<Batch[]>;
-    create(batchData: CreateBatchInput): Promise<Batch>;
-    update(id: number, data: Partial<UpdateBatchInput>): Promise<Batch>;
+    create(batchData: CreateBatchInput): Promise<Batch & Undoable>;
+    update(id: number, data: Partial<UpdateBatchInput> & { before?: Record<string, unknown> }): Promise<Batch & Undoable>;
+    getOverview(): Promise<StockOverviewRow[]>;
+    /** Take back what the same user has just saved. */
+    undo(undoId: string): Promise<{ success: boolean }>;
     getExpiring(days: number): Promise<(Batch & { product_name: string; parent_unit: string; child_unit: string; conversion_factor: number })[]>;
     getExpired(): Promise<Batch[]>;
-    updatePricesByProduct(data: { productId: number; sellingPriceParent: number; sellingPriceChild?: number }): Promise<number>;
+    updatePricesByProduct(data: { productId: number; sellingPriceParent: number; sellingPriceChild?: number }): Promise<{ updated: number } & Undoable>;
     previewBulkPriceUpdate(opts: BulkPriceUpdateOptions): Promise<BulkPriceUpdatePreviewRow[]>;
     applyBulkPriceUpdate(opts: BulkPriceUpdateOptions): Promise<BulkPriceUpdateResult>;
     applyManualPriceUpdate(items: ManualPriceUpdateItem[]): Promise<BulkPriceUpdateResult>;
@@ -1192,7 +1130,8 @@ export interface PharmaSysApi {
   };
 
   inventory: {
-    reportDamage(batchId: number, quantity: number, reason: string, type: AdjustmentType): Promise<{ success: boolean }>;
+    reportDamage(batchId: number, quantity: number, reason: string, type: AdjustmentType): Promise<Undoable>;
+    takeOut(items: Array<{ batch_id: number; quantity_base: number }>, reason: string | undefined, type: AdjustmentType): Promise<Undoable>;
     /** G7: paginated server-side — no longer loads the entire adjustment history at once. */
     getAdjustments(filters?: unknown): Promise<PaginatedResult<InventoryAdjustment>>;
     reverseAdjustment(id: number): Promise<{ success: boolean }>;
@@ -1215,10 +1154,16 @@ export interface PharmaSysApi {
     create(transactionData: unknown): Promise<Transaction>;
     getAll(filters?: unknown): Promise<PaginatedResult<Transaction>>;
     getById(id: number): Promise<Transaction>;
+    /** The sale a cart of one's own became, or null. */
+    getByCart(cartId: string): Promise<Transaction | null>;
     void(id: number, reason: string, force?: boolean): Promise<{ success: boolean }>;
     getReturnedQty(originalTxnId: number): Promise<Record<string, number>>;
     createReturn(returnData: unknown): Promise<Transaction>;
     getSalesByProduct(filters?: ProductSaleFilters): Promise<PaginatedResult<ProductSaleRecord>>;
+    /** Sales that look as if they had been saved twice, admins only. Pairs are [first id, second id]. */
+    getDoubled(): Promise<DoubledSale[]>;
+    cancelDoubled(pairs: Array<[number, number]>): Promise<{ cancelled: number; left: string[] }>;
+    setReal(pairs: Array<[number, number]>, real: boolean): Promise<{ success: boolean }>;
   };
 
   expenses: {
@@ -1378,6 +1323,39 @@ export interface PharmaSysApi {
     cancel(id: number): Promise<CycleCount>;
     /** Also takes back what it has changed in stock. */
     reopen(id: number): Promise<CycleCount>;
+    /** The few products of today; the same count for everybody who asks for it. */
+    startDaily(name: string): Promise<CycleCount>;
+    removeItem(itemId: number): Promise<void>;
+    /** The product was counted in another place before: put both together in that entry. */
+    addToEarlier(itemId: number): Promise<CorrectedCount>;
+    /** Administrators: put a number right, also in a finished count. The stock changes by the difference. */
+    correct(itemId: number, quantity: number): Promise<CorrectedCount>;
+    /** Administrators: who goes on with an open count; null for whoever opens it next. */
+    assign(id: number, to: number | null): Promise<CycleCount>;
+  };
+
+  /** Full counts of everything in stock, cut into parts. */
+  countRounds: {
+    getAll(): Promise<CountRoundSummary[]>;
+    getById(id: number): Promise<CountRoundDetails>;
+    getPart(partId: number): Promise<CountPartDetails>;
+    /** Everything that was entered. */
+    getItems(id: number): Promise<CycleCountItem[]>;
+    create(data: CountRoundInput): Promise<CountRoundDetails>;
+    /** Cut what nobody has begun yet in another way. */
+    change(id: number, data: CountRoundInput): Promise<CountRoundDetails>;
+    /** Count a part, or with null the next one. */
+    openPart(id: number, partId: number | null): Promise<CycleCount>;
+    /** Scan along the shelves without a list. */
+    walk(id: number): Promise<CycleCount>;
+    /** Administrators: have a part counted again, or not after all. */
+    countAgain(partId: number, again: boolean): Promise<void>;
+    /** Decide that there is nothing left of products nobody found, or take that back. */
+    setAbsent(id: number, productIds: number[], absent: boolean): Promise<CountRoundDetails>;
+    /** Put them back into their parts to look once more, or not after all. */
+    lookAgain(id: number, productIds: number[], again: boolean): Promise<CountRoundDetails>;
+    finish(id: number): Promise<CountRoundDetails>;
+    reopen(id: number): Promise<CountRoundDetails>;
   };
 
   pdf: {
@@ -1393,6 +1371,22 @@ export interface PharmaSysApi {
     getConfig(): Promise<DeviceConfig>;
     /** Takes effect at once, in a new window. */
     saveConfig(config: Pick<DeviceConfig, 'mode' | 'serverHost' | 'serverPort'>): Promise<{ success: true }>;
+    /** Only on the main computer. `autostart` is null where that can't be set. */
+    getMainStatus(): Promise<{ reachable: boolean; autostart: boolean | null }>;
+    /** Windows asks for permission. Returns whether the others get through now. */
+    makeReachable(): Promise<boolean>;
+    setAutostart(on: boolean): Promise<boolean>;
+  };
+
+  connection: {
+    /** Called at once, and whenever the server stops answering or is back. Returns how to stop. */
+    onChange(callback: (connected: boolean, reason: LostReason | null) => void): () => void;
+    /** What was changed, here or on another computer; null after the connection was lost. Returns how to stop. */
+    onChanges(callback: (topics: LiveTopic[] | null) => void): () => void;
+    /** The other computers that are logged in. Administrators only. */
+    getDevices(): Promise<ConnectedDevice[]>;
+    /** How far the clock of the main device is ahead of this one, in milliseconds. */
+    getClockOffset(): Promise<number>;
   };
 
   discovery: {
@@ -1404,8 +1398,23 @@ export interface PharmaSysApi {
 
 }
 
+/** `silent`: no answer. `another`: a different main device has its address. `…-old`: its version or this one has to be updated. */
+export type LostReason = 'silent' | 'another' | 'server-old' | 'client-old';
+
+/** As in core/events/live-updates.ts */
+export type LiveTopic = 'products' | 'stock' | 'counts' | 'shifts' | 'users' | 'settings';
+
+export interface ConnectedDevice {
+  name: string;
+  address: string;
+  user: string;
+  since: string;
+}
+
 export interface DiscoveredServer {
   app: string;
+  /** Missing from versions before December 2026. */
+  id?: string;
   ip: string;
   port: number;
   name: string;
@@ -1420,6 +1429,8 @@ export interface DeviceConfig {
   chosen: boolean;
   serverHost: string;
   serverPort: number;
+  /** Which main device this client belongs to. */
+  serverId?: string;
   lanIp: string;
   allLanIps?: Array<{ name: string; address: string }>;
 }

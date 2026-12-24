@@ -456,7 +456,7 @@ export class ReportRepository implements IReportRepository {
 
     if (filters.category_id) { conditions.push('p.category_id = ?');                      params.push(filters.category_id); }
     if (filters.search) {
-      const match = containsText(['p.name', 'p.barcode'], filters.search);
+      const match = containsText(['p.name', 'p.barcode', 'p.other_names'], filters.search);
       conditions.push(match.sql);
       params.push(...match.params);
     }

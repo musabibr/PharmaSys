@@ -7,11 +7,13 @@ import type { Repositories } from '../repositories/sql/index';
 import { MigrationRepository } from '../repositories/sql/migration.repository';
 import type { EventBus }     from '../events/event-bus';
 import { AuditListener }     from '../events/audit.listener';
+import { LiveUpdates } from '../events/live-updates';
 
 import { AuthService }        from './auth.service';
 import { UserService }        from './user.service';
 import { CategoryService }    from './category.service';
 import { ProductService }     from './product.service';
+import { ProductMergeService } from './product-merge.service';
 import { BatchService }       from './batch.service';
 import { TransactionService } from './transaction.service';
 import { ShiftService }       from './shift.service';
@@ -26,14 +28,18 @@ import { BackupService }      from './backup.service';
 import { PurchaseService }          from './purchase.service';
 import { RecurringExpenseService }  from './recurring-expense.service';
 import { CycleCountService }        from './cycle-count.service';
+import { CountRoundService }        from './count-round.service';
 import { PurchaseOrderService }     from './purchase-order.service';
 import { ProductPurchaseHistoryService } from './product-purchase-history.service';
+import { SavedRequestService }      from './saved-request.service';
+import { DoubledSaleService }       from './doubled-sale.service';
 
 export class ServiceContainer {
   private _auth?:        AuthService;
   private _user?:        UserService;
   private _category?:   CategoryService;
   private _product?:    ProductService;
+  private _productMerge?: ProductMergeService;
   private _batch?:      BatchService;
   private _transaction?: TransactionService;
   private _shift?:      ShiftService;
@@ -48,8 +54,14 @@ export class ServiceContainer {
   private _purchase?:          PurchaseService;
   private _recurringExpense?:  RecurringExpenseService;
   private _cycleCount?:        CycleCountService;
+  private _countRound?:        CountRoundService;
   private _purchaseOrder?:     PurchaseOrderService;
   private _productPurchaseHistory?: ProductPurchaseHistoryService;
+  private _savedRequest?:      SavedRequestService;
+  private _doubledSale?:       DoubledSaleService;
+
+  /** What was changed, for the screens of all computers. */
+  readonly live: LiveUpdates;
 
   constructor(
     private readonly repos: Repositories,
@@ -61,6 +73,7 @@ export class ServiceContainer {
     // deferred until COMMIT instead of racing the transaction's own
     // remaining writes for it (audit finding F3).
     new AuditListener(bus, repos.audit, repos.base);
+    this.live = new LiveUpdates(bus, () => repos.base.inTransaction(async () => {}));
   }
 
   get auth(): AuthService {
@@ -94,6 +107,18 @@ export class ServiceContainer {
       this.repos.batch,
       this.bus,
       this.batch
+    ));
+  }
+
+  get productMerge(): ProductMergeService {
+    return (this._productMerge ??= new ProductMergeService(
+      this.repos.productMerge,
+      this.product,
+      this.repos.product,
+      this.repos.batch,
+      this.repos.cycleCount,
+      this.repos.countRound,
+      this.bus
     ));
   }
 
@@ -226,9 +251,23 @@ export class ServiceContainer {
   get cycleCount(): CycleCountService {
     return (this._cycleCount ??= new CycleCountService(
       this.repos.cycleCount,
+      this.repos.countRound,
       this.batch,
+      this.repos.settings,
       this.bus
     ));
+  }
+
+  get countRound(): CountRoundService {
+    return (this._countRound ??= new CountRoundService(this.repos.countRound, this.repos.cycleCount, this.cycleCount, this.bus));
+  }
+
+  get doubledSale(): DoubledSaleService {
+    return (this._doubledSale ??= new DoubledSaleService(this.repos.doubledSale, this.transaction, this.repos.base));
+  }
+
+  get savedRequest(): SavedRequestService {
+    return (this._savedRequest ??= new SavedRequestService(this.repos.savedRequest));
   }
 }
 

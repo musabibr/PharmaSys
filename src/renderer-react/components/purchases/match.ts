@@ -9,6 +9,7 @@ import {
   suggestRescale, suggestSellChoice,
   type InvoiceLine, type MatchPick, type PickResult, type PriceRules, type ProductNow, type Units,
 } from '../../../core/common/purchase-match';
+import { otherNames } from '../../../core/common/product-names';
 import { asDecided, matchLine, type ImportItem, type MatchedItem } from './lines';
 
 /** Matched products as they are today (units, stock, price, last cost), by id. */
@@ -55,7 +56,7 @@ export function searchProducts(products: Product[], text: string, limit: number)
   const found: Product[] = [];
   for (const p of products) {
     if (found.length === limit) break;
-    if ([p.name, p.generic_name, p.barcode].some(value => nameKey(value).includes(wanted))) found.push(p);
+    if ([p.name, p.generic_name, p.barcode, ...otherNames(p)].some(value => nameKey(value).includes(wanted))) found.push(p);
   }
   return found;
 }

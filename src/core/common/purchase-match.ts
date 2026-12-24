@@ -10,6 +10,7 @@
 import { priceFromMarkup } from './batch-prices';
 import { Money } from './money';
 import { roundPrice, type RoundingRule } from './price-rounding';
+import { lookAlikeFinder, otherNames, type Likeness } from './product-names';
 
 /** Spellings seen on invoices and in product records, by the unit they mean. */
 const UNIT_ALIASES: Record<string, string> = {
@@ -63,11 +64,13 @@ export function keptUnits(parentUnit: string, childUnit: string): { parentUnit: 
 
 /**
  * Finds the product an invoice line is. `exact` takes the one with the line's
- * barcode or name, like the server does. `closest` also takes a name that
- * contains the line's or is part of it, the nearest in length first:
- * "Panadol Extra 500" is "Panadol Extra" rather than "Panadol".
+ * barcode or name, or that another one with them was merged into, like the
+ * server does. `likely` gives those whose names only differ in spaces, short
+ * words or one letter. `closest` takes one of these too, and then a name that
+ * contains the line's or is part of it, the nearest in length first: "Panadol
+ * Extra 500" is "Panadol Extra" rather than "Panadol".
  */
-export function productFinder<P extends { name: string; barcode?: string | null }>(products: P[]) {
+export function productFinder<P extends { name: string; barcode?: string | null; other_names?: string | null }>(products: P[]) {
   type Line = { name: string; barcode?: string | null };
   const keys = products.map(p => nameKey(p.name));
   const byName = new Map<string, P>();
@@ -77,11 +80,25 @@ export function productFinder<P extends { name: string; barcode?: string | null 
     const barcode = p.barcode?.trim();
     if (barcode && !byBarcode.has(barcode)) byBarcode.set(barcode, p);
   });
+  const merged = products.flatMap(p => otherNames(p).map(name => ({ name, product: p })));
+  for (const { name, product } of merged) {
+    if (!byName.has(nameKey(name))) byName.set(nameKey(name), product);
+    if (!byBarcode.has(name)) byBarcode.set(name, product);
+  }
+  let alike: ReturnType<typeof lookAlikeFinder<{ name: string; product: P }>> | undefined;
+  const likely = (name: string): Array<{ product: P; reason: Likeness }> => {
+    alike ??= lookAlikeFinder([...products.map(p => ({ name: p.name, product: p })), ...merged]);
+    const found = new Map<P, Likeness>();
+    for (const { product: { product }, reason } of alike(name)) if (!found.has(product)) found.set(product, reason);
+    return [...found].map(([product, reason]) => ({ product, reason }));
+  };
   const exact = (line: Line): P | undefined => byBarcode.get(line.barcode?.trim() ?? '') ?? byName.get(nameKey(line.name));
   const closest = (line: Line): P | undefined => {
     const found = exact(line);
     const name = nameKey(line.name);
     if (found || !name) return found;
+    const [first] = likely(line.name);
+    if (first) return first.product;
     let best: P | undefined;
     let distance = Infinity;
     keys.forEach((key, i) => {
@@ -90,7 +107,7 @@ export function productFinder<P extends { name: string; barcode?: string | null 
     });
     return best;
   };
-  return { exact, closest };
+  return { exact, likely, closest };
 }
 
 export interface Units {

@@ -8,6 +8,7 @@ import { AuthRepository }        from './auth.repository';
 import { UserRepository }        from './user.repository';
 import { CategoryRepository }    from './category.repository';
 import { ProductRepository }     from './product.repository';
+import { ProductMergeRepository } from './product-merge.repository';
 import { BatchRepository }       from './batch.repository';
 import { TransactionRepository } from './transaction.repository';
 import { ShiftRepository }       from './shift.repository';
@@ -22,8 +23,11 @@ import { SupplierRepository }           from './supplier.repository';
 import { PurchaseRepository }           from './purchase.repository';
 import { RecurringExpenseRepository }   from './recurring-expense.repository';
 import { CycleCountRepository }         from './cycle-count.repository';
+import { CountRoundRepository }         from './count-round.repository';
 import { PurchaseOrderRepository }      from './purchase-order.repository';
 import { ProductPurchaseHistoryRepository } from './product-purchase-history.repository';
+import { SavedRequestRepository }       from './saved-request.repository';
+import { DoubledSaleRepository }        from './doubled-sale.repository';
 
 export interface Repositories {
   base:        BaseRepository;
@@ -31,6 +35,7 @@ export interface Repositories {
   user:        UserRepository;
   category:    CategoryRepository;
   product:     ProductRepository;
+  productMerge: ProductMergeRepository;
   batch:       BatchRepository;
   transaction: TransactionRepository;
   shift:       ShiftRepository;
@@ -45,6 +50,9 @@ export interface Repositories {
   purchase:           PurchaseRepository;
   recurringExpense:   RecurringExpenseRepository;
   cycleCount:         CycleCountRepository;
+  countRound:         CountRoundRepository;
+  savedRequest:       SavedRequestRepository;
+  doubledSale:        DoubledSaleRepository;
   purchaseOrder:      PurchaseOrderRepository;
   productPurchaseHistory: ProductPurchaseHistoryRepository;
 }
@@ -66,6 +74,7 @@ export function createRepositories(
     user:        new UserRepository(base),
     category:    new CategoryRepository(base),
     product:     new ProductRepository(base),
+    productMerge: new ProductMergeRepository(base),
     batch:       new BatchRepository(base),
     transaction: new TransactionRepository(base),
     shift:       new ShiftRepository(base),
@@ -80,6 +89,9 @@ export function createRepositories(
     purchase:         new PurchaseRepository(base),
     recurringExpense: new RecurringExpenseRepository(base),
     cycleCount:       new CycleCountRepository(base),
+    countRound:       new CountRoundRepository(base),
+    savedRequest:     new SavedRequestRepository(base),
+    doubledSale:      new DoubledSaleRepository(base),
     purchaseOrder:    new PurchaseOrderRepository(base),
     productPurchaseHistory: new ProductPurchaseHistoryRepository(base),
   };
@@ -108,4 +120,6 @@ export {
   CycleCountRepository,
   PurchaseOrderRepository,
   ProductPurchaseHistoryRepository,
+  SavedRequestRepository,
+  DoubledSaleRepository,
 };

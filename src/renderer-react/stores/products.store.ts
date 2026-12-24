@@ -89,13 +89,25 @@ export const useProductsStore = create<ProductsState>((set, get) => ({
   invalidate: () => set({ loadedAt: null }),
 }));
 
+/** Sent to the window after products were changed on this computer. */
+export const PRODUCTS_CHANGED = 'pharmasys:products-changed';
+
 /**
  * Imperative invalidation for non-React callers and post-mutation flows.
  * Call after anything that creates, edits, deactivates, or bulk-imports
- * products so the next read reflects it.
+ * products so the next read reflects it, and screens that show products
+ * read them again.
  */
 export function invalidateProducts(): void {
   useProductsStore.getState().invalidate();
+  window.dispatchEvent(new Event(PRODUCTS_CHANGED));
+}
+
+/** The same after somebody else has sold, bought or priced something. The products themselves are as they were. */
+export const STOCK_CHANGED = 'pharmasys:stock-changed';
+export function invalidateStock(): void {
+  useProductsStore.getState().invalidate();
+  window.dispatchEvent(new Event(STOCK_CHANGED));
 }
 
 /** Imperative read for handlers that shouldn't subscribe to the store. */

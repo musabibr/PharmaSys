@@ -121,6 +121,62 @@ export function notConnectedMessage(error: unknown, port: number, language?: str
   };
 }
 
+/** The Windows firewall keeps the other devices out. The first button opens it. */
+export function firewallMessage(language?: string | null): Message {
+  const say = speak(language);
+  return {
+    type: 'warning',
+    title: say('Network', 'الشبكة'),
+    message: say('Windows is blocking the other devices.', 'نظام Windows يمنع الأجهزة الأخرى من الاتصال.'),
+    detail: say(
+      'This is the main computer, but the Windows firewall does not let the others connect to it. Press "Allow", and then "Yes" when Windows asks.',
+      'هذا هو الجهاز الرئيسي، لكن جدار حماية Windows لا يسمح للأجهزة الأخرى بالاتصال به. اضغط "سماح" ثم "نعم" عندما يسألك Windows.'),
+    buttons: [say('Allow', 'سماح'), say('Not now', 'ليس الآن')],
+  };
+}
+
+export function firewallFailedMessage(language?: string | null): Message {
+  const say = speak(language);
+  return {
+    type: 'warning',
+    title: say('Network', 'الشبكة'),
+    message: say('The other devices are still blocked.', 'ما زالت الأجهزة الأخرى ممنوعة من الاتصال.'),
+    detail: say(
+      'You can work normally on this device. To try again, open Device Setup. Windows may ask for the password of its administrator.',
+      'يمكنك العمل على هذا الجهاز بشكل طبيعي. للمحاولة مرة أخرى افتح إعداد الجهاز. قد يطلب Windows كلمة مرور المسؤول.'),
+    buttons: [ok(say)],
+  };
+}
+
+/** Two main devices in one network, each with its own stock and sales. */
+export function secondServerMessage(other: { name: string; ip: string }, language?: string | null): Message {
+  const say = speak(language);
+  return {
+    type: 'warning',
+    title: say('Two main computers', 'جهازان رئيسيان'),
+    message: say(`Another computer here is also set up as the main one: ${other.name} (${other.ip}).`,
+      `يوجد هنا جهاز آخر معد أيضًا كجهاز رئيسي: ${other.name} (${other.ip}).`),
+    detail: say(
+      'Each main computer has its own stock and its own sales, and they do not know of each other. A shop needs exactly one. On all the others, open Device Setup and choose "Client".',
+      'لكل جهاز رئيسي مخزونه ومبيعاته الخاصة ولا يعرف أحدهما عن الآخر. يحتاج المحل إلى جهاز رئيسي واحد فقط. في بقية الأجهزة افتح إعداد الجهاز واختر "العميل".'),
+    buttons: [say('I understand', 'فهمت')],
+  };
+}
+
+/** The main device is about to be closed while others work with it. The first button keeps it open. */
+export function closingMessage(devices: { name: string; user: string }[], language?: string | null): Message {
+  const say = speak(language);
+  return {
+    type: 'warning',
+    title: 'PharmaSys',
+    message: say('Other devices are working with this one.', 'تعمل أجهزة أخرى مع هذا الجهاز.'),
+    detail: `${devices.map(({ name, user }) => `• ${name}: ${user}`).join('\n')}\n\n${say(
+      'If you close PharmaSys here, they can\'t sell until it is open again.',
+      'إذا أغلقت PharmaSys هنا فلن تتمكن من البيع حتى يُفتح من جديد.')}`,
+    buttons: [say('Keep it open', 'إبقاؤه مفتوحًا'), say('Close anyway', 'إغلاق على أي حال')],
+  };
+}
+
 export function startFailedMessage(error: unknown, language?: string | null): Message {
   const say = speak(language);
   return {

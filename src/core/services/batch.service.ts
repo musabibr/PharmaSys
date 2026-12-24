@@ -1,3 +1,4 @@
+import { checkUnchanged, type Edited } from '../common/edits';
 import type { BatchRepository }   from '../repositories/sql/batch.repository';
 import type { ProductRepository } from '../repositories/sql/product.repository';
 import type { SettingsRepository } from '../repositories/sql/settings.repository';
@@ -6,7 +7,7 @@ import type {
   Batch, CreateBatchInput, UpdateBatchInput, Product,
   InventoryAdjustment, AdjustmentFilters, AdjustmentType, BatchFilters,
   LatestBatchPricing, BulkPriceUpdateOptions, BulkPriceUpdatePreviewRow, BulkPriceUpdateResult,
-  ManualPriceUpdateItem, PaginatedResult, BatchStatus, PurchaseItem,
+  ManualPriceUpdateItem, PaginatedResult, BatchStatus, PurchaseItem, StockOverviewRow,
 } from '../types/models';
 import { Validate }               from '../common/validation';
 import { diffValues }             from '../common/audit-diff';
@@ -18,6 +19,10 @@ import { usualPrices }            from '../common/purchase-match';
 import { nowLocal }               from '../common/dates';
 import { numberSetting }          from '../common/number-settings';
 import { batchExpiry, isExpired } from '../common/expiry';
+import { BatchUndo }              from './batch-undo';
+
+/** A saved record, with the number that takes the change back. */
+export type Undoable<T> = T & { undo_id: string };
 
 /** What comes in, in the product's units. A price or cost left out is worked out. */
 export interface ReceivedGoods {
@@ -38,12 +43,21 @@ interface CorrectionNote {
 }
 
 export class BatchService {
+  private readonly undoing: BatchUndo;
+
   constructor(
     private readonly repo:        BatchRepository,
     private readonly productRepo: ProductRepository,
     private readonly bus:         EventBus,
     private readonly settingsRepo?: SettingsRepository
-  ) {}
+  ) {
+    this.undoing = new BatchUndo(repo, bus, (id, userId) => this.reverseAdjustment(id, userId));
+  }
+
+  /** Take back a change by the same user: a batch added, edited or taken out, or a new price. */
+  async undo(undoId: string, userId: number): Promise<void> {
+    await this.undoing.undo(String(undoId), userId);
+  }
 
   async getByProduct(productId: number): Promise<Batch[]> {
     Validate.id(productId, 'Product');
@@ -69,29 +83,29 @@ export class BatchService {
     return await this.repo.getAll(filters);
   }
 
-  async create(data: CreateBatchInput, userId: number): Promise<Batch> {
-    return await this.repo.inTransaction(() => this._create(data, userId));
+  async create(data: CreateBatchInput, userId: number): Promise<Undoable<Batch>> {
+    Validate.id(data.product_id, 'Product');
+    const product = await this.productRepo.getCurrent(data.product_id);
+    if (!product) throw new NotFoundError('Product', data.product_id);
+    const { result, undo_id } = await this.undoing.record([product.id], userId, () => this._create(product, data, userId));
+    return { ...result, undo_id };
   }
 
-  private async _create(data: CreateBatchInput, userId: number): Promise<Batch> {
-    Validate.id(data.product_id, 'Product');
-    const product = await this.productRepo.getById(data.product_id);
-    if (!product) throw new NotFoundError('Product', data.product_id);
-
+  private async _create(product: Product, data: CreateBatchInput, userId: number): Promise<Batch> {
     const batch = await this.receive(product, {
       ...data,
       cost_per_child: data.cost_per_child_override ?? data.cost_per_child,
       selling_price_child: data.selling_price_child_override ?? data.selling_price_child,
     }, userId);
     if (data.replace_own_prices) {
-      await this.updateSellingPricesByProduct(product.id, packPrice(batch), unitPrice(batch), userId);
+      await this._setPrices(product.id, packPrice(batch), unitPrice(batch), userId);
     }
 
     this.bus.emit('entity:mutated', {
       action: 'CREATE_BATCH', table: 'batches',
       recordId: batch.id, userId,
       newValues: {
-        product_id: data.product_id,
+        product_id: product.id,
         quantity: data.quantity_base,
         expiry: data.expiry_date,
       },
@@ -196,7 +210,7 @@ export class BatchService {
     const explain = async (units: number, note: CorrectionNote) => await this.repo.insertAdjustment({
       product_id: batch.product_id, batch_id: id, quantity_base: units, type: 'correction', user_id: userId, ...note,
     });
-    const count = await this.repo.getCountSince(batch.product_id, { batch: id });
+    const count = await this.repo.getCountSince(id, null);
     if (count) {
       await explain(change, { reason: `${reason}, stock stays as counted`, cycle_count_id: count, corrects_batch_id: id });
       return false;
@@ -264,7 +278,7 @@ export class BatchService {
    */
   async undoCount(countId: number, reason: string, userId: number): Promise<void> {
     for (const booked of await this.repo.getAdjustmentsOfCount(countId)) {
-      if (await this.repo.getCountSince(booked.product_id, { adjustment: booked.id })) continue;
+      if (await this.repo.getCountSince(booked.batch_id, { adjustment: booked.id })) continue;
       const batch = await this.getById(booked.batch_id);
       const units = Math.max(booked.quantity_base, -batch.quantity_base);
       await this._setQuantity(batch, batch.quantity_base + units);
@@ -276,21 +290,31 @@ export class BatchService {
     }
   }
 
+  /** Whether a batch now has the price of the product's other stock, leaving out prices set by hand. */
+  private async _isUsualPrice(before: Batch, batch: Batch): Promise<boolean> {
+    const others = (await this.repo.getByProduct(before.product_id))
+      .filter((b) => b.id !== before.id && b.status === 'active' && b.quantity_base > 0 && !b.price_manually_set_at);
+    return others.length > 0 && others.every((b) => packPrice(b) === packPrice(batch) && unitPrice(b) === unitPrice(batch));
+  }
+
   private async _usualPrices(productId: number, cost: number) {
     const markup = numberSetting('default_markup_percent', await this.settingsRepo?.get('default_markup_percent'));
     const product = await this.productRepo.getById(productId);
     return usualPrices({ pack: product?.selling_price, unit: product?.selling_price_child }, cost, markup);
   }
 
-  async update(id: number, data: Partial<UpdateBatchInput>, userId: number): Promise<Batch> {
-    return await this.repo.inTransaction(() => this._update(id, data, userId));
+  async update(id: number, { before, ...data }: Partial<UpdateBatchInput> & Edited, userId: number): Promise<Undoable<Batch>> {
+    Validate.id(id);
+    return await this.repo.inTransaction(async () => {
+      const existing = await this.getById(id);
+      checkUnchanged(existing, before, data);
+      const { result, undo_id } = await this.undoing.record([existing.product_id], userId, () => this._update(existing, data, userId));
+      return { ...result, undo_id };
+    });
   }
 
-  private async _update(id: number, data: Partial<UpdateBatchInput>, userId: number): Promise<Batch> {
-    Validate.id(id);
-    const existing = await this.repo.getById(id);
-    if (!existing) throw new NotFoundError('Batch', id);
-
+  private async _update(existing: Batch, { only_this_batch: onlyThis, ...data }: Partial<UpdateBatchInput>, userId: number): Promise<Batch> {
+    const { id } = existing;
     if (data.version !== undefined && data.version !== existing.version) {
       throw new ConflictError('Batch was modified by another operation. Please refresh and try again.');
     }
@@ -340,6 +364,9 @@ export class BatchService {
     }
 
     if (data.expiry_date !== undefined) data.expiry_date = batchExpiry(data.expiry_date);
+    if (data.batch_number !== undefined) {
+      data.batch_number = Validate.optionalString(data.batch_number, 'Batch number', 60) || undefined;
+    }
 
     // NOTE: cost edits are allowed even after sales. Past sales snapshot their own
     // cost_price into transaction_items, so editing the batch cost only affects future
@@ -350,6 +377,7 @@ export class BatchService {
     // D2: a selling price set through this form is deliberate, so later
     // deliveries leave it alone until the whole product gets a new price.
     if (newPrice) change.price_manually_set_at = nowLocal();
+    const backToUsual = newPrice && !!onlyThis && await this._isUsualPrice(existing, { ...existing, ...columns } as Batch);
 
     let success = false;
     try {
@@ -361,6 +389,9 @@ export class BatchService {
     if (!success) {
       throw new ConflictError('Batch was modified by another operation. Please refresh and try again.');
     }
+
+    // The price of the other batches again: from now on it changes with theirs.
+    if (backToUsual) await this.repo.putBack(id, { price_manually_set_at: null });
 
     // Audit a manual stock-quantity edit as a correction adjustment. This makes batch-tab
     // edits appear in the Adjustments list AND keeps the reconciliation ledger in sync with
@@ -378,7 +409,7 @@ export class BatchService {
     }
 
     const updated = await this.getById(id);
-    if (newPrice && await this.repo.getLatestBatchId(existing.product_id) === id) {
+    if (newPrice && !onlyThis && await this.repo.getLatestBatchId(existing.product_id) === id) {
       await this.passOnPrice(updated, userId);
     }
 
@@ -434,13 +465,36 @@ export class BatchService {
     return known;
   }
 
+  /** Take part of a batch, or all of it, out of stock. */
   async reportDamage(
     batchId: number,
     quantityBase: number,
     reason: string | null,
     type: AdjustmentType,
     userId: number
-  ): Promise<void> {
+  ): Promise<{ undo_id: string }> {
+    return await this.takeOut([{ batch_id: batchId, quantity_base: quantityBase }], reason, type, userId);
+  }
+
+  /** Take several batches out of stock at once, such as everything that has expired. All or nothing. */
+  async takeOut(
+    items: Array<{ batch_id: number; quantity_base: number }>,
+    reason: string | null,
+    type: AdjustmentType,
+    userId: number
+  ): Promise<{ undo_id: string }> {
+    if (!Array.isArray(items) || items.length === 0) throw new ValidationError('Choose what to take out of stock', 'items');
+    if (new Set(items.map((i) => i.batch_id)).size < items.length) throw new ValidationError('The same batch is in the list twice', 'items');
+    const why = Validate.optionalString(reason, 'Reason', 500) || null;
+    const products: number[] = [];
+    for (const item of items) products.push((await this.getById(Validate.id(item.batch_id, 'Batch'))).product_id);
+    const { undo_id } = await this.undoing.record(products, userId, async () => {
+      for (const item of items) await this._takeOut(item.batch_id, item.quantity_base, why, type, userId);
+    });
+    return { undo_id };
+  }
+
+  private async _takeOut(batchId: number, quantityBase: number, reason: string | null, type: AdjustmentType, userId: number): Promise<void> {
     Validate.id(batchId, 'Batch');
     Validate.positiveInteger(quantityBase, 'Quantity');
     Validate.enum(type, ['damage', 'expiry', 'correction'] as const, 'Adjustment type');
@@ -513,7 +567,7 @@ export class BatchService {
         throw new BusinessRuleError('This adjustment has already been reversed');
       }
 
-      if (await this.repo.getCountSince(adj.product_id, { adjustment: id })) {
+      if (await this.repo.getCountSince(adj.batch_id, { adjustment: id })) {
         throw new BusinessRuleError(
           `"${adj.product_name}" was counted after this adjustment, so its stock is right already and undoing the adjustment would change it again. ` +
           'If the stock is wrong, count the product once more.'
@@ -547,7 +601,7 @@ export class BatchService {
         reverses_adjustment_id: adj.id,
         cycle_count_id: adj.cycle_count_id,
       });
-      if (adj.cycle_count_id != null) await this.repo.dropCounted(adj.cycle_count_id, adj.product_id);
+      if (adj.cycle_count_id != null) await this.repo.dropCounted(adj.cycle_count_id, adj.batch_id);
 
       this.bus.emit('entity:mutated', {
         action: 'REVERSE_ADJUSTMENT', table: 'batches',
@@ -570,6 +624,11 @@ export class BatchService {
     return await this.repo.getExpiring(Math.max(1, Math.min(365, days)));
   }
 
+  /** Every product with what lies on its shelf, for the batches screen. */
+  async getOverview(): Promise<StockOverviewRow[]> {
+    return await this.productRepo.getStockOverview();
+  }
+
   async getExpired(): Promise<Batch[]> {
     return await this.repo.getExpired();
   }
@@ -588,8 +647,14 @@ export class BatchService {
     sellingPriceParent: number,
     sellingPriceChild: number | null,
     userId: number
-  ): Promise<number> {
+  ): Promise<{ updated: number; undo_id: string }> {
     Validate.id(productId, 'Product');
+    const { result: updated, undo_id } = await this.undoing.record([productId], userId, () =>
+      this._setPrices(productId, sellingPriceParent, sellingPriceChild, userId));
+    return { updated, undo_id };
+  }
+
+  private async _setPrices(productId: number, sellingPriceParent: number, sellingPriceChild: number | null, userId: number): Promise<number> {
     const { pack, unit } = BatchService._typedPrices(sellingPriceParent, sellingPriceChild);
     const product = await this.productRepo.getById(productId);
     if (!product) throw new NotFoundError('Product', productId);

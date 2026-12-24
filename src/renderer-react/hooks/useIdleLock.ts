@@ -5,10 +5,18 @@ import { useNumberSetting } from '@/stores/settings.store';
 
 const INPUT = ['pointerdown', 'pointermove', 'wheel', 'keydown'];
 
+/** Without input for this long, nobody is looking at the screen. */
+export const UNATTENDED_MS = 5 * 60_000;
+
+/** Is the window visible and not waiting for a password? */
+export function isUserHere(): boolean {
+  return !document.hidden && useAuthStore.getState().locked === null;
+}
+
 /** Notes when the user last did something, until `stop`. */
-export function watchInput(source: EventTarget): { last: () => number; stop: () => void } {
+export function watchInput(source: EventTarget, onInput?: () => void): { last: () => number; stop: () => void } {
   let last = Date.now();
-  const active = () => { last = Date.now(); };
+  const active = () => { last = Date.now(); onInput?.(); };
   INPUT.forEach((event) => source.addEventListener(event, active, { capture: true, passive: true }));
   return {
     last: () => last,

@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { api } from '@/api';
-import type { DeviceMode } from '@/api/types';
+import type { DeviceMode, LostReason } from '@/api/types';
 
 export interface ConnectionStatus {
   /** Current device mode (null while loading) */
@@ -11,74 +11,30 @@ export interface ConnectionStatus {
   serverUrl: string;
   /** Whether the client can reach the server */
   connected: boolean;
-  /** True while checking connection */
-  checking: boolean;
-  /** Manually retry connection check */
-  retry: () => Promise<void>;
+  /** Why it can't */
+  reason: LostReason | null;
 }
 
-/**
- * Shared hook that provides device mode + connection health status.
- * In client mode, periodically pings the server's /health endpoint.
- */
-export function useConnectionStatus(pollIntervalMs = 15_000): ConnectionStatus {
-  const [mode, setMode] = useState<DeviceMode | null>(null);
-  const [lanIp, setLanIp] = useState('');
-  const [serverHost, setServerHost] = useState('');
-  const [serverPort, setServerPort] = useState(3001);
-  const [connected, setConnected] = useState(true);
-  const [checking, setChecking] = useState(false);
+/** What this device is, and on a client whether the server answers. */
+export function useConnectionStatus(): ConnectionStatus {
+  const [device, setDevice] = useState<Omit<ConnectionStatus, 'connected' | 'reason'>>({ mode: null, lanIp: '', serverUrl: '' });
+  const [{ connected, reason }, setConnection] = useState<Pick<ConnectionStatus, 'connected' | 'reason'>>({ connected: true, reason: null });
 
-  // Load device config once
   useEffect(() => {
     if (!api?.device?.getConfig) {
-      setMode('standalone');
+      setDevice((d) => ({ ...d, mode: 'standalone' }));
       return;
     }
     api.device.getConfig()
-      .then((config) => {
-        setMode(config.mode);
-        setLanIp(config.lanIp || '');
-        setServerHost(config.serverHost || '');
-        setServerPort(config.serverPort || 3001);
-      })
-      .catch(() => setMode('standalone'));
-  }, []);
+      .then(({ mode, lanIp, serverHost, serverPort }) => setDevice({
+        mode,
+        lanIp: lanIp || '',
+        serverUrl: mode === 'client' && serverHost ? `http://${serverHost}:${serverPort || 3001}` : '',
+      }))
+      .catch(() => setDevice((d) => ({ ...d, mode: 'standalone' })));
+  }, [connected]); // the main device may be back at another address
 
-  const serverUrl = mode === 'client' && serverHost
-    ? `http://${serverHost}:${serverPort}`
-    : '';
+  useEffect(() => api?.connection?.onChange((isConnected, why) => setConnection({ connected: isConnected, reason: why })), []);
 
-  const checkHealth = useCallback(async () => {
-    if (!serverUrl) return;
-    setChecking(true);
-    try {
-      const res = await fetch(`${serverUrl}/health`, {
-        signal: AbortSignal.timeout(5000),
-      });
-      const json = await res.json();
-      setConnected(json.status === 'ok');
-    } catch {
-      setConnected(false);
-    } finally {
-      setChecking(false);
-    }
-  }, [serverUrl]);
-
-  // Periodic health check in client mode
-  useEffect(() => {
-    if (mode !== 'client' || !serverUrl) return;
-    checkHealth();
-    const interval = setInterval(checkHealth, pollIntervalMs);
-    return () => clearInterval(interval);
-  }, [mode, serverUrl, checkHealth, pollIntervalMs]);
-
-  return {
-    mode,
-    lanIp,
-    serverUrl,
-    connected: mode !== 'client' ? true : connected,
-    checking,
-    retry: checkHealth,
-  };
+  return { ...device, connected, reason };
 }

@@ -22,6 +22,7 @@ import { DataPagination } from '@/components/ui/data-pagination';
 import { usePermission } from '@/hooks/usePermission';
 import { formatCurrency, formatDate, unitLabel } from '@/lib/utils';
 import { html, printHtml } from '@/lib/print';
+import { searchText } from '../../../core/common/product-names';
 
 const PAGE_SIZE = 20;
 
@@ -58,6 +59,7 @@ export function SupplierProductsTab() {
       .map(p => ({
         value: String(p.id),
         label: p.barcode ? `${p.name} (${p.barcode})` : p.name,
+        keywords: searchText(p),
       })),
     [products],
   );

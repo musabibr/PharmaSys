@@ -3,6 +3,7 @@ import type { User, UserRole } from '@/api/types';
 import type { PermissionKey } from '@/lib/permissions';
 import { resolvePermissions, hasPermission, hasAnyPermission } from '@/lib/permissions';
 import { api } from '@/api';
+import { takeUpCart } from '@/lib/kept-cart';
 import { useCartStore } from './cart.store';
 import { useShiftStore } from './shift.store';
 
@@ -11,6 +12,8 @@ interface AuthState {
   currentUser: User | null;
   isAuthenticated: boolean;
   isFirstLaunch: boolean;
+  /** For the login page, which can't read the settings yet. */
+  shopName: string;
   isLoading: boolean;
   /** The session ended by itself. The page waits under a password prompt (SessionLock). */
   locked: 'expired' | 'idle' | null;
@@ -22,6 +25,8 @@ interface AuthState {
   /** Carry on after endSession(), as the same user. */
   unlock: (password: string) => Promise<void>;
   checkSession: () => Promise<void>;
+  /** Somebody changed users: take over new rights, or stop here if this one may no longer log in. */
+  refreshUser: () => Promise<void>;
   loadAppInfo: () => Promise<void>;
 
   // Permission helpers
@@ -44,17 +49,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   currentUser: null,
   isAuthenticated: false,
   isFirstLaunch: false,
+  shopName: '',
   isLoading: true,
   locked: null,
 
   login: async (username: string, password: string) => {
     const user = await signIn(username, password);
-    useCartStore.getState().clear();
+    void takeUpCart(user.id);
     set({
       currentUser: user, locked: null,
       // With a password they were given, LoginPage first asks for a new one
       // and then calls completeLogin().
-      isAuthenticated: user.must_change_password !== 1,
+      isAuthenticated: user.must_change_password !== 1 && password !== 'admin123', // which everybody knows
     });
     return user;
   },
@@ -99,16 +105,27 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         : result;
       const u = user as User | null;
       const authenticated = !!u && u.must_change_password !== 1;
+      if (authenticated) void takeUpCart(u.id);
       set({ currentUser: u, isAuthenticated: authenticated, isLoading: false });
     } catch {
       set({ currentUser: null, isAuthenticated: false, isLoading: false });
     }
   },
 
+  refreshUser: async () => {
+    const before = get().currentUser;
+    if (!before) return;
+    const result = await api.auth.getCurrentUser().catch(() => undefined);
+    if (result === undefined || get().currentUser?.id !== before.id || get().locked) return;
+    const user = (result && 'user' in result ? result.user : result) as User | null;
+    if (user) set({ currentUser: user });
+    else get().endSession('expired');
+  },
+
   loadAppInfo: async () => {
     try {
       const info = await api.app.info();
-      set({ isFirstLaunch: info.isFirstLaunch });
+      set({ isFirstLaunch: info.isFirstLaunch, shopName: info.businessName ?? '' });
     } catch {
       // Ignore
     }

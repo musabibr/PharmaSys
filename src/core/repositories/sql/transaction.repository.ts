@@ -70,6 +70,10 @@ export class TransactionRepository implements ITransactionRepository {
     return { data, total, page, limit, totalPages: Math.ceil(total / limit), agg_sales, agg_returns };
   }
 
+  async getIdByCart(cartId: string): Promise<number | undefined> {
+    return (await this.base.getOne<{ id: number }>('SELECT id FROM transactions WHERE cart_id = ?', [cartId]))?.id;
+  }
+
   async getById(id: number): Promise<Transaction | undefined> {
     const txn = await this.base.getOne<Transaction>(
       `SELECT t.*, u.username, ${RETURNED_AMOUNT_SQL} AS returned_amount
@@ -181,7 +185,7 @@ export class TransactionRepository implements ITransactionRepository {
       data.payment_method, data.bank_name, data.reference_number,
       data.cash_tendered, data.cash_received, data.payment,
       data.customer_name, data.customer_phone, data.notes,
-      data.parent_transaction_id,
+      data.parent_transaction_id, data.cart_id ?? null,
     ];
 
     if (data.created_at) {
@@ -193,8 +197,8 @@ export class TransactionRepository implements ITransactionRepository {
            payment_method, bank_name, reference_number,
            cash_tendered, cash_received, payment,
            customer_name, customer_phone, notes,
-           parent_transaction_id, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           parent_transaction_id, cart_id, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         params
       );
     }
@@ -206,8 +210,8 @@ export class TransactionRepository implements ITransactionRepository {
          payment_method, bank_name, reference_number,
          cash_tendered, cash_received, payment,
          customer_name, customer_phone, notes,
-         parent_transaction_id
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         parent_transaction_id, cart_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       params
     );
   }

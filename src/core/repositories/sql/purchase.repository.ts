@@ -639,7 +639,7 @@ export class PurchaseRepository implements IPurchaseRepository {
     }
 
     if (filters.search) {
-      const match = containsText(['p.name', 'p.generic_name', 'p.barcode'], filters.search);
+      const match = containsText(['p.name', 'p.generic_name', 'p.barcode', 'p.other_names'], filters.search);
       conditions.push(match.sql);
       params.push(...match.params);
     }

@@ -25,7 +25,19 @@ async function invoke(channel, ...args) {
     return result;
 }
 
-contextBridge.exposeInMainWorld('api', {
+/** Electron strips an error of its code on the way to the screens: src/renderer-react/api/bridge.ts throws it there. */
+function answersFailures(part) {
+    return Object.fromEntries(Object.entries(part).map(([name, member]) => [
+        name,
+        typeof member !== 'function' ? answersFailures(member) : (...args) => {
+            const answer = member(...args);
+            if (!answer || typeof answer.then !== 'function') return answer;
+            return answer.catch(({ message, code, statusCode }) => ({ failed: { message, code, statusCode } }));
+        },
+    ]));
+}
+
+contextBridge.exposeInMainWorld('api', answersFailures({
 
     // ════════════════════════════════════════
     //  AUTHENTICATION & SESSION
@@ -34,6 +46,10 @@ contextBridge.exposeInMainWorld('api', {
     auth: {
         login: (username, password) =>
             invoke('auth:login', { username, password }),
+
+        /** Which of these people may still log in, before anyone has. */
+        getLoginUsers: (usernames) =>
+            invoke('auth:getLoginUsers', usernames),
 
         logout: () =>
             invoke('auth:logout'),
@@ -137,6 +153,21 @@ contextBridge.exposeInMainWorld('api', {
 
         bulkDelete: (ids) =>
             invoke('products:bulkDelete', ids),
+
+        getLookAlikes: (ids) =>
+            invoke('products:getLookAlikes', ids),
+
+        markDifferent: (firstId, secondId, different) =>
+            invoke('products:markDifferent', { firstId, secondId, different }),
+
+        getMerges: () =>
+            invoke('products:getMerges'),
+
+        merge: (keepId, goneId, options) =>
+            invoke('products:merge', { keepId, goneId, options }),
+
+        unmerge: (mergeId) =>
+            invoke('products:unmerge', mergeId),
     },
 
     // ════════════════════════════════════════
@@ -158,6 +189,12 @@ contextBridge.exposeInMainWorld('api', {
 
         update: (id, data) =>
             invoke('batches:update', { id, data }),
+
+        getOverview: () =>
+            invoke('batches:getOverview'),
+
+        undo: (undoId) =>
+            invoke('batches:undo', undoId),
 
         getExpiring: (days) =>
             invoke('batches:getExpiring', days),
@@ -192,6 +229,9 @@ contextBridge.exposeInMainWorld('api', {
     inventory: {
         reportDamage: (batchId, quantity, reason, type) =>
             invoke('inventory:reportDamage', { batchId, quantity, reason, type }),
+
+        takeOut: (items, reason, type) =>
+            invoke('inventory:takeOut', { items, reason, type }),
 
         getAdjustments: (filters) =>
             invoke('inventory:getAdjustments', filters),
@@ -250,6 +290,9 @@ contextBridge.exposeInMainWorld('api', {
         getById: (id) =>
             invoke('transactions:getById', id),
 
+        getByCart: (cartId) =>
+            invoke('transactions:getByCart', cartId),
+
         // userId injected server-side — only id and reason needed
         // force: admin-only flag to bypass stock checks on return voids
         void: (id, reason, force = false) =>
@@ -266,6 +309,14 @@ contextBridge.exposeInMainWorld('api', {
         // Sales history per product / batch
         getSalesByProduct: (filters) =>
             invoke('transactions:getSalesByProduct', filters ?? {}),
+
+        // Sales that look as if they had been saved twice; pairs are [first id, second id]
+        getDoubled: () =>
+            invoke('transactions:getDoubled'),
+        cancelDoubled: (pairs) =>
+            invoke('transactions:cancelDoubled', pairs),
+        setReal: (pairs, real) =>
+            invoke('transactions:setReal', { pairs, real }),
     },
 
     // ════════════════════════════════════════
@@ -662,6 +713,63 @@ contextBridge.exposeInMainWorld('api', {
 
         reopen: (id) =>
             invoke('cycleCounts:reopen', id),
+
+        startDaily: (name) =>
+            invoke('cycleCounts:startDaily', name),
+
+        removeItem: (itemId) =>
+            invoke('cycleCounts:removeItem', itemId),
+
+        addToEarlier: (itemId) =>
+            invoke('cycleCounts:addToEarlier', itemId),
+
+        correct: (itemId, quantity) =>
+            invoke('cycleCounts:correct', itemId, quantity),
+
+        assign: (id, to) =>
+            invoke('cycleCounts:assign', id, to),
+    },
+
+    // Full counts, cut into parts
+    countRounds: {
+        getAll: () =>
+            invoke('countRounds:getAll'),
+
+        getById: (id) =>
+            invoke('countRounds:getById', id),
+
+        getPart: (partId) =>
+            invoke('countRounds:getPart', partId),
+
+        getItems: (id) =>
+            invoke('countRounds:getItems', id),
+
+        create: (data) =>
+            invoke('countRounds:create', data),
+
+        change: (id, data) =>
+            invoke('countRounds:change', id, data),
+
+        openPart: (id, partId) =>
+            invoke('countRounds:openPart', id, partId),
+
+        walk: (id) =>
+            invoke('countRounds:walk', id),
+
+        countAgain: (partId, again) =>
+            invoke('countRounds:countAgain', partId, again),
+
+        setAbsent: (id, productIds, absent) =>
+            invoke('countRounds:setAbsent', id, productIds, absent),
+
+        lookAgain: (id, productIds, again) =>
+            invoke('countRounds:lookAgain', id, productIds, again),
+
+        finish: (id) =>
+            invoke('countRounds:finish', id),
+
+        reopen: (id) =>
+            invoke('countRounds:reopen', id),
     },
 
     // ════════════════════════════════════════
@@ -686,6 +794,15 @@ contextBridge.exposeInMainWorld('api', {
 
         saveConfig: (config) =>
             invoke('device:saveConfig', config),
+
+        getMainStatus: () =>
+            invoke('device:getMainStatus'),
+
+        makeReachable: () =>
+            invoke('device:makeReachable'),
+
+        setAutostart: (on) =>
+            invoke('device:setAutostart', on),
     },
 
     // ════════════════════════════════════════
@@ -698,6 +815,26 @@ contextBridge.exposeInMainWorld('api', {
     },
 
     // ════════════════════════════════════════
+    //  CONNECTION TO THE SERVER
+    // ════════════════════════════════════════
+
+    connection: {
+        /** This is the server. */
+        onChange: (callback) => {
+            callback(true, null);
+            return () => {};
+        },
+        onChanges: (callback) => {
+            const pass = (_event, topics) => callback(topics);
+            ipcRenderer.on('live:changed', pass);
+            return () => { ipcRenderer.removeListener('live:changed', pass); };
+        },
+        getDevices: () =>
+            invoke('live:getDevices'),
+        getClockOffset: async () => 0,
+    },
+
+    // ════════════════════════════════════════
     //  STARTUP NOTIFICATIONS
     // ════════════════════════════════════════
 
@@ -707,4 +844,4 @@ contextBridge.exposeInMainWorld('api', {
     onStartupRecurringGenerated: (callback) => {
         ipcRenderer.on('startup:recurringGenerated', (_event, data) => callback(data));
     },
-});
+}));

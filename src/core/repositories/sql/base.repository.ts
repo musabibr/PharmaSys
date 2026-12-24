@@ -147,10 +147,11 @@ export class BaseRepository implements IBaseRepository {
   /**
    * Everything `fn` writes is saved together or not at all. Called inside a
    * transaction, it becomes part of that one: waiting for its turn would wait
-   * for the very transaction it is in.
+   * for the very transaction it is in. If only `fn` fails, and the caller goes
+   * on, then only what `fn` wrote is undone.
    */
   async inTransaction<T>(fn: () => Promise<T>): Promise<T> {
-    if (this._isInside()) return await fn();
+    if (this._isInside()) return await this.savepoint(fn);
 
     const previous = this._queue;
     let done!: () => void;

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { api } from '@/api';
 import type { DeviceConfig, DeviceMode } from '@/api/types';
+import { MainComputerCard } from './MainComputerCard';
 import { NO_ADDRESS, ServerAddressFields, ServerList, typedAddress, useSaveDevice, useServerSearch } from './device-connection';
 
 const MODES = [
@@ -120,6 +121,8 @@ export function DeviceSetupForm({ inDialog = false, onSaved }: { inDialog?: bool
           {modes}
         </Section>
       )}
+
+      {!inDialog && mode === 'server' && config?.mode === 'server' && <MainComputerCard />}
 
       {mode === 'server' && (
         <Section title={t('Server Information')} about={t('Client devices should connect to one of these IP addresses')} inDialog={inDialog}>

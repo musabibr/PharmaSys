@@ -17,8 +17,10 @@ import { QtyInput } from '@/components/ui/qty-input';
 import { Separator } from '@/components/ui/separator';
 import { Textarea } from '@/components/ui/textarea';
 import { lineTotal } from '../../../core/common/purchase-lines';
+import type { Finder } from '../inventory/look-alikes';
+import { SameProductQuestion, useSameProduct } from '../inventory/SameProductQuestion';
 import {
-  applyMarkup, categoryOptions, changeWithMarkup, suggestedPrices, withMarkup, type ImportItem, type ParkedLine,
+  applyMarkup, categoryOptions, changeWithMarkup, productDetails, suggestedPrices, withMarkup, type ImportItem, type ParkedLine,
 } from './lines';
 
 interface LineDialogProps<T extends ImportItem> {
@@ -27,6 +29,8 @@ interface LineDialogProps<T extends ImportItem> {
   title: string;
   /** Categories to choose from; loaded when the screen has none. */
   categories?: ComboboxOption[];
+  /** Finds the shop's products, to ask when the name looks like one of them. */
+  finder?: Finder;
   onClose: () => void;
   /** The dialog waits for it; closing afterwards is up to the screen. */
   onSave: (line: T) => void | Promise<void>;
@@ -48,7 +52,7 @@ function Field({ id, label, required, children }: { id?: string; label: string; 
 
 const NO_CATEGORY = '__none__';
 
-function LineForm<T extends ImportItem>({ line, title, categories, onClose, onSave }: LineDialogProps<T> & { line: T }) {
+function LineForm<T extends ImportItem>({ line, title, categories, finder, onClose, onSave }: LineDialogProps<T> & { line: T }) {
   const { t } = useTranslation();
   const defaultMarkup = useNumberSetting('default_markup_percent');
   const { data: loaded } = useApiCall(() => (categories ? Promise.resolve([]) : api.categories.getAll()), []);
@@ -57,6 +61,8 @@ function LineForm<T extends ImportItem>({ line, title, categories, onClose, onSa
   const [saving, setSaving] = useState(false);
   const { line: draft, markup } = state;
   const notes = (draft as Partial<ParkedLine>).notes;
+  // The very same name or barcode needs no question: the line is that product.
+  const same = useSameProduct(finder && !finder.exact(draft) ? finder : null, draft.name, draft.barcode);
 
   const change = <K extends keyof ImportItem>(field: K, value: ImportItem[K]) =>
     setState(prev => changeWithMarkup(prev, field, value as T[K], smallPriceSetsPack));
@@ -65,7 +71,7 @@ function LineForm<T extends ImportItem>({ line, title, categories, onClose, onSa
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (saving) return;
+    if (saving || same.isOpen()) return;
     setSaving(true);
     try {
       await onSave(draft);
@@ -86,6 +92,12 @@ function LineForm<T extends ImportItem>({ line, title, categories, onClose, onSa
           <div className="space-y-4 py-2">
             <Field id="line-name" label={t('Name')} required>
               <Input id="line-name" value={draft.name} maxLength={60} autoFocus placeholder={t('Product Name')} onChange={e => change('name', e.target.value)} />
+              {same.question && (
+                <SameProductQuestion
+                  found={same.question} isUrgent={same.isUrgent} onOther={() => same.decline(same.question!.product.id)}
+                  onUse={() => setState(prev => withMarkup({ ...prev.line, ...productDetails(same.question!.product) }, defaultMarkup))}
+                />
+              )}
             </Field>
             <Field id="line-generic" label={t('Generic Name')}>
               <Input id="line-generic" value={draft.genericName} maxLength={60} placeholder={t('Generic')} onChange={e => change('genericName', e.target.value)} />

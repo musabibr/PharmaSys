@@ -1,3 +1,4 @@
+import { checkUnchanged, type Edited } from '../common/edits';
 import type { ExpenseRepository } from '../repositories/sql/expense.repository';
 import type { ShiftRepository }   from '../repositories/sql/shift.repository';
 import type { SettingsRepository } from '../repositories/sql/settings.repository';
@@ -62,10 +63,11 @@ export class ExpenseService {
     });
   }
 
-  async update(id: number, data: Partial<CreateExpenseInput>, userId: number, userRole?: string): Promise<Expense> {
+  async update(id: number, { before, ...data }: Partial<CreateExpenseInput> & Edited, userId: number, userRole?: string): Promise<Expense> {
     Validate.id(id);
     const existing = await this.repo.getById(id);
     if (!existing) throw new NotFoundError('Expense', id);
+    checkUnchanged(existing, before, data);
 
     if (data.amount !== undefined) {
       data.amount = Money.round(Validate.positiveNumber(data.amount, 'Amount'));

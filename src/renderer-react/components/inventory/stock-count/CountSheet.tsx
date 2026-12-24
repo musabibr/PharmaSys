@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { ArrowLeft, Check, ClipboardList, MoreVertical, Plus, Printer, RotateCcw, Search, X } from 'lucide-react';
+import { ArrowLeft, Check, ClipboardList, Info, MoreVertical, Plus, Printer, RotateCcw, Search, X } from 'lucide-react';
 import { api } from '@/api';
 import type { CountableProduct, CycleCountItem, Product } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
@@ -17,18 +17,24 @@ import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { useAnyPermission, usePermission } from '@/hooks/usePermission';
+import { useAnyPermission, useIsAdmin, usePermission } from '@/hooks/usePermission';
 import { useStable } from '@/hooks/useStable';
 import { COUNT_STATUS_LABELS } from '@/lib/labels';
 import { STOCK_COUNT_PERMISSIONS } from '@/lib/permissions';
 import { cn, formatCurrency, formatDate, pageOf } from '@/lib/utils';
+import { useAuthStore } from '@/stores/auth.store';
 import { BatchForm } from '../BatchForm';
+import { hasBarcode, otherNames } from '../../../../core/common/product-names';
 import { CountRow, type Outcome } from './CountRow';
 import { FinishCountDialog } from './FinishCountDialog';
+import { FinishPart } from './FinishPart';
 import { PaperListDialog } from './PaperListDialog';
-import { matches, rowsToShow, totalsOf, type RowFilter } from './count';
+import { matches, newestFirst, rowsToShow, totalsOf, type RowFilter } from './count';
+import type { Answer } from './doubts';
 import { printCount } from './print-count';
 import { packSize, quantityText, scannedInto } from './quantities';
+import { partName } from './round';
+import { useCorrection } from './useCorrection';
 import { useCount } from './useCount';
 
 const ROWS = 25;
@@ -57,16 +63,30 @@ function useView(): [View, (change: Partial<View>) => void] {
   return [view, change];
 }
 
+interface Props {
+  id: number;
+  /** Back to the list, or for a part of a full count to the map. */
+  onBack: () => void;
+  onOpenCount: (countId: number) => void;
+}
+
 /** One stock count: enter what is on the shelves, see what differs, and finish it. */
-export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
+export function CountSheet({ id, onBack, onOpenCount }: Props) {
   const { t } = useTranslation();
   const confirm = useConfirm();
-  const { count, error, load, record, confirm: answer, clear, addProduct, finish, cancel, reopen } = useCount(id);
+  const { count, error, load, record, confirm: answer, clear, remove, addToEarlier, correct, addProduct, finish, cancel, reopen } = useCount(id);
+  const me = useAuthStore((s) => s.currentUser);
   const open = count?.status === 'in_progress';
+  const isWalk = count?.kind === 'walk';
+  /** A part of a full count, or a walk along its shelves: from the map and back to it. */
+  const ofRound = !!count && (count.part_id !== null || isWalk);
+  /** An administrator has given the part to somebody else, or gone on with it. */
+  const isTaken = open && count.part_id !== null && count.assigned_to !== me?.id;
   const canCount = useAnyPermission(STOCK_COUNT_PERMISSIONS);
-  const editable = canCount && open;
+  const editable = canCount && open && !isTaken;
   const canViewCosts = usePermission('inventory.view_costs');
   const canAddBatch = usePermission('inventory.batches.manage');
+  const isAdmin = useIsAdmin();
   const [view, setView] = useView();
   const blind = view.blind && open;
   const showValue = canViewCosts && !blind;
@@ -82,8 +102,8 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
   // entry: a row that leaves "To count" right after it was counted would pull
   // the next ones up under the cursor.
   const shown = useMemo(
-    () => rowsToShow(items, filter.rows, search).map((item) => item.id),
-    [items.length, filter, search] // eslint-disable-line react-hooks/exhaustive-deps
+    () => (isWalk ? newestFirst : (all: CycleCountItem[]) => all)(rowsToShow(items, filter.rows, search)).map((item) => item.id),
+    [items.length, filter, search, isWalk] // eslint-disable-line react-hooks/exhaustive-deps
   );
   const byId = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const { rows, page: current, pages } = pageOf(shown, page, ROWS);
@@ -98,11 +118,11 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
   /** Product by barcode, those of the count first. */
   const byBarcode = useMemo(() => {
     const map = new Map<string, number>();
-    for (const { barcode, product_id } of items) if (barcode) map.set(barcode.trim(), product_id);
-    for (const { barcode, id: productId } of products) if (barcode && !map.has(barcode.trim())) map.set(barcode.trim(), productId);
+    const known = [...items.map((item) => ({ ...item, id: item.product_id })), ...products];
+    for (const product of known) for (const code of [product.barcode?.trim(), ...otherNames(product)]) if (code && !map.has(code)) map.set(code, product.id);
     return map;
   }, [items, products]);
-  const notInCount = (text: string) => products.filter((p) => !inCount.has(p.id) && matches(text, p.name, p.generic_name, p.barcode));
+  const notInCount = (text: string) => products.filter((p) => !inCount.has(p.id) && matches(text, p.name, p.generic_name, p.barcode, p.other_names));
   const others = useMemo(
     () => (editable && search.trim().length > 1 ? notInCount(search.trim()) : []),
     [editable, search, products, inCount] // eslint-disable-line react-hooks/exhaustive-deps
@@ -126,6 +146,7 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
 
   /** With Enter to the next row, but back to the search when the product was looked up. */
   const onMove = useStable((item: CycleCountItem, step: 1 | -1, done: boolean) => {
+    if (done && isWalk) { setSearch(''); toSearch(); return; }
     const at = shown.indexOf(item.id) + step;
     if ((done && (view.scanOne || search.trim())) || at < 0 || at >= shown.length) { toSearch(); return; }
     setPage(Math.floor(at / ROWS) + 1);
@@ -158,9 +179,15 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
     }
   });
   const onClear = useStable((item: CycleCountItem) => { clear(item.id).catch(report); });
-  const onAnswer = useStable((item: CycleCountItem, quantity: number) => {
-    answer(item, quantity).catch((err) => { report(err); load(); });
+  const onAnswer = useStable((item: CycleCountItem, given: Answer) => {
+    const done = 'quantity' in given ? answer(item, given.quantity)
+      : given.does === 'remove' ? remove(item.id)
+      : addToEarlier(item.id).then((earlier) => {
+        toast.success(t('{{product}}: {{quantity}} in all', { product: earlier.product_name, quantity: quantityText(earlier.counted_quantity!, earlier) }));
+      });
+    done.catch((err) => { report(err); load(); });
   });
+  const onCorrect = useCorrection(correct, open);
 
   /** Something was found that the system has never had in stock. */
   const [found, setFound] = useState<{ item: CycleCountItem; product: Product } | null>(null);
@@ -176,7 +203,7 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
     if (byBarcode.has(barcode)) return byBarcode.get(barcode);
     const fresh = await api.cycleCounts.getProducts();
     setProducts(fresh);
-    return fresh.find((p) => p.barcode?.trim() === barcode)?.id;
+    return fresh.find((p) => hasBarcode(p, barcode))?.id;
   };
 
   /** Go to a product, which joins the count when it wasn't expected, or count one pack of it. */
@@ -213,12 +240,32 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
   // ─── Ending it ─────────────────────────────────────────────────────────────
   const [finishing, setFinishing] = useState(false);
   const handleCancel = async () => {
-    const yes = await confirm({
+    const yes = await confirm(ofRound ? {
+      title: t('Throw away what was counted here?'),
+      description: t('Products counted: {{n}}. They have to be counted again.', { n: totals.counted }),
+      confirmLabel: t('Throw away'), cancelLabel: t('Keep counting'), destructive: true,
+    } : {
       title: t('Cancel this count?'),
       description: t('Nothing that was counted changes the stock. You can open the count again if you need it.'),
       confirmLabel: t('Cancel the count'), cancelLabel: t('Keep counting'), destructive: true,
     });
-    if (yes) cancel().then(() => { toast.success(t('Count cancelled')); }, report);
+    if (!yes) return;
+    cancel().then(() => {
+      if (!ofRound) { toast.success(t('Count cancelled')); return; }
+      const undo = () => { api.cycleCounts.reopen(id).then(() => onOpenCount(id), report); };
+      toast.success(t('Thrown away'), { action: { label: t('Undo'), onClick: undo } });
+      onBack();
+    }, report);
+  };
+  /** Back, without leaving a part behind that looks as if somebody were at it, or one that only has to be finished. */
+  const handleBack = async () => {
+    if (editable && ofRound && totals.counted === 0) await cancel().catch(() => undefined);
+    else if (editable && count.part_id !== null && totals.counted === totals.products && !await confirm({
+      title: t('Leave without finishing?'),
+      description: t('Everything here is counted, but the stock is only corrected when the part is finished.'),
+      confirmLabel: t('Leave'), cancelLabel: t('Stay here'),
+    })) return;
+    onBack();
   };
   const handleReopen = async (adjusted: boolean) => {
     const yes = await confirm({
@@ -234,7 +281,7 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
   if (!count) {
     return (
       <div className="flex h-full flex-col gap-4 p-4">
-        <Button variant="ghost" className="self-start" onClick={onBack}><ArrowLeft className="me-2 h-4 w-4" />{t('All counts')}</Button>
+        <Button variant="ghost" className="self-start" onClick={onBack}><ArrowLeft className="me-2 h-4 w-4" />{t('Back')}</Button>
         {error
           ? <div className="space-y-3 py-12 text-center text-sm text-muted-foreground"><p>{error}</p><Button variant="outline" onClick={load}>{t('Try again')}</Button></div>
           : <><Skeleton className="h-10 w-full" /><Skeleton className="h-64 w-full" /></>}
@@ -242,11 +289,10 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
     );
   }
 
-  const chips: Array<[RowFilter, string, number]> = [
-    ['all', t('All'), totals.products],
-    ['open', open ? t('To count') : t('Not counted'), totals.products - totals.counted],
-    ['counted', t('Counted'), totals.counted],
-  ];
+  const left = totals.products - totals.counted;
+  const chips: Array<[RowFilter, string, number]> = [['all', t('All'), totals.products]];
+  if (!isWalk || left > 0) chips.push(['open', open ? t('To count') : t('Not counted'), left]);
+  if (!isWalk) chips.push(['counted', t('Counted'), totals.counted]);
   if (open && (totals.toCheck > 0 || filter.rows === 'check')) chips.push(['check', t('To check'), totals.toCheck]);
   if (totals.leftOut > 0) chips.push(['left-out', t('Left out'), totals.leftOut]);
   if (!blind) chips.push(['shortage', t('Shortages'), totals.shortages], ['overage', t('Overages'), totals.overages]);
@@ -254,18 +300,23 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
   return (
     <div className="flex h-full flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="ghost" size="icon" onClick={onBack} aria-label={t('All counts')} title={t('All counts')}><ArrowLeft className="h-5 w-5" /></Button>
+        <Button variant="ghost" size="icon" onClick={handleBack} aria-label={ofRound ? t('Back to the map') : t('All counts')} title={ofRound ? t('Back to the map') : t('All counts')}><ArrowLeft className="h-5 w-5" /></Button>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h2 className="truncate text-lg font-semibold">{count.name}</h2>
+            <h2 className="truncate text-lg font-semibold">{isWalk ? t('Scanned along the shelves') : ofRound ? <bdi>{partName(count)}</bdi> : count.name}</h2>
             <Badge variant={open ? 'default' : 'secondary'}>{t(COUNT_STATUS_LABELS[count.status])}</Badge>
             {count.status === 'completed' && count.adjusted !== null && (
               <span className="text-xs text-muted-foreground">{count.adjusted ? t('Stock adjusted') : t('Stock not changed')}</span>
             )}
           </div>
           <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-            <Progress className="w-40" value={totals.products ? (100 * totals.counted) / totals.products : 0} />
-            <span>{t('{{counted}} of {{products}} counted', { counted: totals.counted, products: totals.products })}</span>
+            {isWalk ? <span>{t('Products counted: {{n}}', { n: totals.counted })}</span> : (
+              <>
+                <Progress className="w-40" value={totals.products ? (100 * totals.counted) / totals.products : 0} />
+                <span>{t('{{counted}} of {{products}} counted', { counted: totals.counted, products: totals.products })}</span>
+              </>
+            )}
+            {ofRound && !isTaken && count.assigned_to !== me?.id && count.assigned_to_username && <span>· {count.assigned_to_username}</span>}
             {count.notes && <span className="truncate">· {count.notes}</span>}
             {!open && count.completed_at && <span>· {formatDate(count.completed_at.slice(0, 10))} {count.completed_at.slice(11, 16)}</span>}
           </div>
@@ -285,17 +336,32 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
                   {t('Hide what the system expects')}
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuItem onSelect={() => setAskingPaperTime(true)}>{t('Enter a paper list')}</DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem className="text-destructive" onSelect={handleCancel}>{t('Cancel this count')}</DropdownMenuItem>
+                {(!ofRound || totals.counted > 0) && (
+                  <><DropdownMenuSeparator /><DropdownMenuItem className="text-destructive" onSelect={handleCancel}>{ofRound ? t('Throw away what was counted here') : t('Cancel this count')}</DropdownMenuItem></>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button disabled={totals.counted === 0} onClick={() => { load(); setFinishing(true); }}><Check className="me-2 h-4 w-4" />{t('Finish count')}</Button>
+            {ofRound
+              ? <FinishPart count={count} finish={finish} cancel={cancel} onShow={showRows} onLeave={onBack} onOpenCount={onOpenCount} />
+              : <Button disabled={totals.counted === 0} onClick={() => { load(); setFinishing(true); }}><Check className="me-2 h-4 w-4" />{t('Finish count')}</Button>}
           </>
         )}
-        {canCount && !open && (
+        {canCount && !open && !ofRound && (
           <Button variant="outline" onClick={() => handleReopen(!!count.adjusted)}><RotateCcw className="me-2 h-4 w-4" />{t('Open again')}</Button>
         )}
       </div>
+
+      {ofRound && (isTaken || !open) && (
+        <div className="flex items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+          <Info className="h-4 w-4 shrink-0 text-warning" />
+          <span className="flex-1">
+            {!open ? t('This part has been finished meanwhile.')
+              : count.assigned_to_username ? t('{{name}} is counting this part now. What you have entered is kept.', { name: count.assigned_to_username })
+              : t('An administrator has let somebody else count the rest of this part. What you have entered is kept.')}
+          </span>
+          <Button size="sm" variant="outline" className="h-7" onClick={onBack}>{t('Back to the map')}</Button>
+        </div>
+      )}
 
       {editable && paperTime && (
         <div className="flex items-center gap-3 rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-sm">
@@ -369,8 +435,8 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
               {rows.map((rowId) => {
                 const item = byId.get(rowId);
                 return item && (
-                  <CountRow key={rowId} item={item} open={open} editable={editable} blind={blind} showValue={showValue}
-                    asks={!view.scanOne || filter.rows === 'check'}
+                  <CountRow key={rowId} item={item} open={open} editable={editable} blind={blind} showValue={showValue} showPart={isWalk}
+                    asks={!view.scanOne || filter.rows === 'check'} onCorrect={!open && isAdmin ? onCorrect : undefined}
                     onSave={onSave} onClear={onClear} onAnswer={onAnswer} onAddBatch={canAddBatch ? onAddBatch : undefined} onScan={onScan} onMove={onMove} />
                 );
               })}
@@ -379,6 +445,8 @@ export function CountSheet({ id, onBack }: { id: number; onBack: () => void }) {
                   <TableCell colSpan={blind ? 2 : 4} className="py-8 text-center text-muted-foreground">
                     {search.trim() ? t('No product of this count matches your search')
                       : items.length ? t('Nothing here')
+                      : isWalk ? t('Scan what is in front of you. The order does not matter.')
+                      : ofRound ? t('Nothing is left to count in this part.')
                       : t('This count has no products yet. Scan the first one, or type its name.')}
                   </TableCell>
                 </TableRow>

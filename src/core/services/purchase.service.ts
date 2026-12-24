@@ -1,3 +1,4 @@
+import { checkUnchanged, type Edited } from '../common/edits';
 import type { PurchaseRepository } from '../repositories/sql/purchase.repository';
 import type { SupplierRepository } from '../repositories/sql/supplier.repository';
 import type { BaseRepository } from '../repositories/sql/base.repository';
@@ -71,10 +72,11 @@ export class PurchaseService {
     return await this.getSupplierById(newId);
   }
 
-  async updateSupplier(id: number, data: UpdateSupplierInput, userId: number): Promise<Supplier> {
+  async updateSupplier(id: number, { before, ...data }: UpdateSupplierInput & Edited, userId: number): Promise<Supplier> {
     Validate.id(id);
     const existing = await this.supplierRepo.getById(id);
     if (!existing) throw new NotFoundError('Supplier', id);
+    checkUnchanged(existing, before, data);
 
     if (data.name !== undefined) {
       Validate.requiredString(data.name, 'Supplier name', 200);
@@ -194,10 +196,11 @@ export class PurchaseService {
 
   // ─── Update Purchase ─────────────────────────────────────────────────────────
 
-  async updatePurchase(id: number, data: UpdatePurchaseInput, userId: number): Promise<Purchase> {
+  async updatePurchase(id: number, { before, ...data }: UpdatePurchaseInput & Edited, userId: number): Promise<Purchase> {
     Validate.id(id);
     const existing = await this.purchaseRepo.getById(id);
     if (!existing) throw new NotFoundError('Purchase', id);
+    checkUnchanged(existing, before, data);
 
     if (data.supplier_id !== undefined && data.supplier_id !== null) {
       const supplier = await this.supplierRepo.getById(data.supplier_id);

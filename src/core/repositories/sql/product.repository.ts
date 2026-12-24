@@ -2,7 +2,7 @@ import type { BaseRepository } from './base.repository';
 import { containsText } from './search';
 import { packPriceSql, unitPriceSql } from './price-sql';
 import type { IProductRepository } from '../../types/repositories';
-import type { Product, ProductFilters, PaginatedResult, CreateProductInput, UpdateProductInput } from '../../types/models';
+import type { Product, StockOverviewRow, ProductFilters, PaginatedResult, CreateProductInput, UpdateProductInput } from '../../types/models';
 import { PAGINATION } from '../../common/constants';
 import { TODAY_SQL } from '../../common/expiry';
 
@@ -45,12 +45,32 @@ export class ProductRepository implements IProductRepository {
     );
   }
 
+  /** Every active product with what lies on its shelf, also what can't be sold any more, and the numbers of all its batches. */
+  async getStockOverview(): Promise<StockOverviewRow[]> {
+    return await this.base.getAll<StockOverviewRow>(
+      `SELECT p.*, c.name as category_name, ${ProductRepository.STOCK_SUBQUERY},
+              ${ProductRepository.SELL_PRICE_SUBQUERY},
+              COALESCE(s.on_shelf, 0) AS on_shelf, s.next_expiry, s.batch_numbers
+       FROM products p
+       LEFT JOIN categories c ON p.category_id = c.id
+       LEFT JOIN (
+         SELECT product_id,
+                SUM(CASE WHEN quantity_base > 0 AND status != 'sold_out' THEN quantity_base ELSE 0 END) AS on_shelf,
+                MIN(CASE WHEN quantity_base > 0 AND status != 'sold_out' THEN expiry_date END) AS next_expiry,
+                GROUP_CONCAT(batch_number, char(10)) AS batch_numbers
+         FROM batches GROUP BY product_id
+       ) s ON s.product_id = p.id
+       WHERE p.is_active = 1
+       ORDER BY p.name, p.id`
+    );
+  }
+
   async getList(filters: ProductFilters): Promise<PaginatedResult<Product>> {
     const conditions: string[] = ['p.is_active = 1'];
     const params: unknown[] = [];
 
     if (filters.search) {
-      const match = containsText(['p.name', 'p.generic_name', 'p.barcode'], filters.search);
+      const match = containsText(['p.name', 'p.generic_name', 'p.barcode', 'p.other_names'], filters.search);
       conditions.push(match.sql);
       params.push(...match.params);
     }
@@ -99,7 +119,7 @@ export class ProductRepository implements IProductRepository {
   }
 
   async search(query: string): Promise<Product[]> {
-    const match = containsText(['p.name', 'p.generic_name', 'p.barcode'], query);
+    const match = containsText(['p.name', 'p.generic_name', 'p.barcode', 'p.other_names'], query);
     return await this.base.getAll<Product>(
       `SELECT p.*, c.name as category_name, ${ProductRepository.STOCK_SUBQUERY},
               ${ProductRepository.SELL_PRICE_SUBQUERY}
@@ -132,7 +152,22 @@ export class ProductRepository implements IProductRepository {
        LEFT JOIN categories c ON p.category_id = c.id
        WHERE p.barcode = ? AND +p.is_active = 1`, // the + makes SQLite go by the barcode, not through all products
       [barcode]
+    ) ?? await this.findByOtherName(barcode);
+  }
+
+  /** The product that another one with this name or barcode was merged into. */
+  async findByOtherName(name: string): Promise<Product | undefined> {
+    const merged = await this.base.getOne<{ id: number }>(
+      `SELECT m.id FROM products g CROSS JOIN products m ON m.id = g.merged_into AND m.is_active = 1 -- by its index: only the few merged ones
+       WHERE g.merged_into > 0 AND (LOWER(TRIM(g.name)) = LOWER(TRIM(?)) OR TRIM(g.barcode) = TRIM(?)) ORDER BY g.id DESC LIMIT 1`, [name, name]
     );
+    return merged && await this.getById(merged.id);
+  }
+
+  /** A product by its number, or the one it was merged into. */
+  async getCurrent(id: number): Promise<Product | undefined> {
+    const product = await this.getById(id);
+    return product?.merged_into ? await this.getById(product.merged_into) : product;
   }
 
   async create(data: CreateProductInput, categoryId: number | null) {
@@ -156,13 +191,17 @@ export class ProductRepository implements IProductRepository {
   }
 
   async update(id: number, data: UpdateProductInput): Promise<void> {
+    // These can be emptied: null clears them, only undefined leaves them alone.
+    type Clearable = 'generic_name' | 'usage_instructions' | 'barcode';
+    const given = (column: Clearable) => (data[column] !== undefined ? '?' : column);
+    const value = (column: Clearable) => (data[column] !== undefined ? [data[column] || null] : []);
     await this.base.runImmediate(
       `UPDATE products SET
          name = COALESCE(?, name),
-         generic_name = COALESCE(?, generic_name),
-         usage_instructions = COALESCE(?, usage_instructions),
+         generic_name = ${given('generic_name')},
+         usage_instructions = ${given('usage_instructions')},
          category_id = ${'category_id' in data ? '?' : 'category_id'},
-         barcode = COALESCE(?, barcode),
+         barcode = ${given('barcode')},
          parent_unit = COALESCE(?, parent_unit),
          child_unit = COALESCE(?, child_unit),
          conversion_factor = COALESCE(?, conversion_factor),
@@ -173,10 +212,10 @@ export class ProductRepository implements IProductRepository {
        WHERE id = ?`,
       [
         data.name ?? null,
-        data.generic_name ?? null,
-        data.usage_instructions ?? null,
+        ...value('generic_name'),
+        ...value('usage_instructions'),
         ...('category_id' in data ? [data.category_id ?? null] : []),
-        data.barcode ?? null,
+        ...value('barcode'),
         data.parent_unit ?? null,
         data.child_unit ?? null,
         data.conversion_factor ?? null,

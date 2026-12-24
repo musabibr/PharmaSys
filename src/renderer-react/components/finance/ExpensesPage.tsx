@@ -1,3 +1,4 @@
+import { changesOf } from '../../../core/common/edits';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -305,13 +306,14 @@ export function ExpensesPage() {
     setFormSubmitting(true);
     try {
       if (editingExpense) {
-        await api.expenses.update(editingExpense.id, {
+        const changes = changesOf(editingExpense, {
           category_id: Number(formCategoryId),
           amount,
           description: formDescription.trim() || null,
           payment_method: formPaymentMethod,
           expense_date: formExpenseDate || todayStr(),
         });
+        if (changes) await api.expenses.update(editingExpense.id, changes as Partial<Expense>);
         toast.success(t('Expense updated'));
       } else {
         await api.expenses.create({

@@ -12,9 +12,10 @@ import { FileDropZone } from '@/components/ui/file-drop-zone';
 import { Progress } from '@/components/ui/progress';
 import { todayLocalISO } from '../../../core/common/dates';
 import { lineTotal } from '../../../core/common/purchase-lines';
+import { productFinder } from '../../../core/common/purchase-match';
 import { ImportOptionsForm, type ImportOptions } from './ImportOptions';
 import { ImportPreview } from './ImportPreview';
-import { groupErrors, invoiceLine, isImported, planImport, readRows, reportOf, sendRows, type ImportReport, type ImportRow } from './import-rows';
+import { answerRow, groupErrors, invoiceLine, isImported, isOpen, planImport, readRows, reportOf, sendRows, type ImportReport, type ImportRow } from './import-rows';
 import { TEMPLATE_EXAMPLE_ROW, TEMPLATE_HEADERS } from './productIeSchema';
 
 interface ProductImportDialogProps {
@@ -92,9 +93,23 @@ export function ProductImportDialog({ withOptions, onClose, onImported }: Produc
     }
     const results = await sendRows(plan.items.map(({ item }) => item), api.products.bulkCreate, done => setProgress([plan.invoiced.length + done, total]));
     invalidateProducts();
+    if (mayEdit) await keepApart(selected.filter(row => row.isAlike === false));
     onImported();
     setReport(reportOf(plan, results));
     setProgress(null);
+  }
+
+  /** The app doesn't ask again about new products that only look like others. */
+  async function keepApart(rows: ImportRow[]) {
+    if (rows.length === 0) return;
+    try {
+      const { exact } = productFinder(await requireProducts());
+      for (const row of rows) {
+        const made = exact(row);
+        if (made) await api.products.markDifferent(made.id, row.alike!.product.id, true);
+      }
+    } catch { /* then it asks again */ }
+    invalidateProducts();
   }
 
   const step = report ? 'done' : progress ? 'importing' : file ? 'preview' : 'choose';
@@ -146,13 +161,14 @@ export function ProductImportDialog({ withOptions, onClose, onImported }: Produc
               rows={file.rows}
               canUpdate={canUpdate}
               onChange={(which, change) => setFile({ ...file, rows: file.rows.map(row => (which(row) ? { ...row, ...change } : row)) })}
+              onAnswer={(which, isAlike) => setFile({ ...file, rows: file.rows.map(row => (which(row) ? answerRow(row, isAlike) : row)) })}
             />
             <DialogFooter>
               <Button variant="outline" onClick={() => setFile(null)}>
                 <ArrowLeft className="me-1.5 h-4 w-4" />
                 {t('Back')}
               </Button>
-              <Button onClick={() => void run()} disabled={selected.length === 0 || dateMissing}>
+              <Button onClick={() => void run()} disabled={selected.length === 0 || dateMissing || selected.some(isOpen)}>
                 {t('Import {{n}} rows', { n: selected.length })}
               </Button>
             </DialogFooter>

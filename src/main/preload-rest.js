@@ -4,18 +4,23 @@
  * Exposes the same window.api shape as preload.js, but routes through
  * fetch() to the remote PharmaSys server instead of Electron IPC.
  *
- * Server URL is passed via webPreferences.additionalArguments:
+ * Passed via webPreferences.additionalArguments:
  *   --server-url=http://192.168.1.100:3001
+ *   --server-id=…   whose address that was, once it is known
  */
 
-const { contextBridge } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 
-// ─── Server URL from CLI args ────────────────────────────────────────────────
+// ─── The main device ────────────────────────────────────────────────────────
 
-const serverUrlArg = process.argv.find(a => a.startsWith('--server-url='));
-const SERVER_URL = serverUrlArg
-  ? serverUrlArg.split('=').slice(1).join('=')   // handle '=' in URL
-  : 'http://localhost:3001';
+const argument = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+
+/** Changes when the main device gets another address. */
+let serverUrl = argument('server-url') || 'http://localhost:3001';
+/** Which main device it is. Another one may have its old address. */
+let serverId = argument('server-id') || '';
+/** The same as PROTOCOL in src/transport/identity.ts. */
+const PROTOCOL = 2;
 
 // ─── Token Management ───────────────────────────────────────────────────────
 
@@ -24,13 +29,115 @@ let _token = null;
 /** Told when the server no longer accepts the login on this device. */
 const sessionListeners = new Set();
 
+function setToken(token) {
+  _token = token;
+  stream.abort(); // it belonged to the login before
+}
+
 function authHeaders() {
   const h = { 'Content-Type': 'application/json' };
   if (_token) h['x-session-token'] = _token;
   return h;
 }
 
+// ─── Connection ─────────────────────────────────────────────────────────────
+
+/** A busy server answers late, one that is gone not at all. */
+const SILENCE_MS = 5_000;
+const LOOK_EVERY_MS = 3_000;
+/** So many attempts, and it is searched for on the network. */
+const LOOK_ELSEWHERE_AFTER = 3;
+
+const connectionListeners = new Set();
+let lookingAround;                  // the timer that notices a server that went away
+let line = new AbortController();   // aborted when the server is lost, with everything that waits for it
+let comingBack = null;              // while it is lost: resolves when it answers again
+let reason = null;                  // why it is lost
+let firstLook = null;               // resolves when the main device has answered for the first time
+let clockOffset = 0;                // how far the clock of the main device is ahead, in ms
+
+const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+async function whoIsAt(url) {
+  try {
+    const asked = Date.now();
+    const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(SILENCE_MS) });
+    const server = await res.json();
+    if (!res.ok || server.status !== 'ok') return null;
+    return { ...server, offset: typeof server.now === 'number' ? server.now - (asked + Date.now()) / 2 : 0 };
+  } catch {
+    return null;
+  }
+}
+
+/** Is it our main device that answers, and one we can work with? If not, `reason` says why. */
+async function isServerThere() {
+  const server = await whoIsAt(serverUrl);
+  if (!server) reason = 'silent';
+  else if (serverId && server.id && server.id !== serverId) reason = 'another';
+  else if ((server.protocol ?? 1) < PROTOCOL) reason = 'server-old';
+  else if (server.protocol > PROTOCOL) reason = 'client-old';
+  else reason = null;
+  if (reason) return false;
+
+  clockOffset = server.offset;
+  if (server.id && !serverId) {
+    serverId = server.id;
+    await rememberServer();
+  }
+  return true;
+}
+
+async function rememberServer() {
+  const { hostname, port } = new URL(serverUrl);
+  await ipcRenderer.invoke('device:serverFound', { host: hostname, port: Number(port), id: serverId }).catch(() => {});
+}
+
+/** The router may have given it another address. */
+async function lookElsewhere() {
+  if (!serverId) return;
+  const found = await ipcRenderer.invoke('discovery:find', serverId).catch(() => null);
+  if (!found?.ip) return;
+  const url = `http://${found.ip}:${found.port}`;
+  if (url === serverUrl || (await whoIsAt(url))?.id !== serverId) return;
+  serverUrl = url;
+  await rememberServer();
+}
+
+function tellAboutConnection() {
+  connectionListeners.forEach((listener) => listener(!comingBack, comingBack ? reason : null));
+}
+
+/** Resolves once the server answers: at once, or when it is back. */
+async function serverAnswers() {
+  if (comingBack) return comingBack;
+  if (await isServerThere()) return undefined;
+  if (comingBack) return comingBack; // another request was faster to notice
+  comingBack = (async () => {
+    await null; // so that comingBack is set
+    tellAboutConnection();
+    line.abort();
+    for (let attempt = 1, told = reason; ; attempt++) {
+      await pause(1_000);
+      if (await isServerThere()) break;
+      if (told !== reason) tellAboutConnection();
+      told = reason;
+      if (attempt % LOOK_ELSEWHERE_AFTER === 0) await lookElsewhere();
+    }
+    line = new AbortController();
+    comingBack = null;
+    tellAboutConnection();
+  })();
+  return comingBack;
+}
+
 // ─── HTTP Helpers ────────────────────────────────────────────────────────────
+
+/** Longer than anything should take. */
+const ANSWER_MS = 60_000;
+/** This long after the user asked for it, a change can still be carried out. */
+const RESEND_MS = 30_000;
+const ATTEMPTS = 8;
 
 /** Build an Error carrying the transport's code/status, matching preload.js. */
 function apiError(message, code, statusCode) {
@@ -41,37 +148,34 @@ function apiError(message, code, statusCode) {
 }
 
 /**
- * Throws on failure, exactly like invoke() in preload.js: the screens are the
- * same for both, so an answer that is only marked as failed would count as a
- * success here.
+ * Ask once. Throws on failure, exactly like invoke() in preload.js: the screens
+ * are the same for both, so an answer that is only marked as failed would count
+ * as a success here. NO_ANSWER means that nobody knows what the server has done.
  */
-async function request(method, path, body) {
-  const opts = { method, headers: authHeaders() };
+async function send(method, path, body, number) {
+  await (firstLook ??= serverAnswers()); // nothing goes to a computer we don't know
+  const opts = { method, headers: authHeaders(), signal: AbortSignal.any([line.signal, AbortSignal.timeout(ANSWER_MS)]) };
   const token = _token;
+  if (number) opts.headers['Idempotency-Key'] = number;
   if (body !== undefined) opts.body = JSON.stringify(body);
 
   let res;
   let json;
   try {
-    res = await fetch(`${SERVER_URL}${path}`, opts);
+    res = await fetch(`${serverUrl}${path}`, opts);
     json = await res.json();
-  } catch (err) {
-    // Network/parse failure — never reached the server, or it spoke nonsense.
-    const host = SERVER_URL.replace('http://', '');
-    const detail = err.message || 'Network error';
-    if (detail.includes('fetch') || detail.includes('ECONNREFUSED') || detail.includes('network')) {
-      throw apiError(
-        `Cannot reach server at ${host}. Make sure the server is running and both devices are on the same network.`,
-        'NETWORK_ERROR'
-      );
-    }
-    throw apiError(`Server error (${host}): ${detail}`, 'NETWORK_ERROR');
+  } catch {
+    const host = serverUrl.replace('http://', '');
+    throw apiError(
+      `Cannot reach server at ${host}. Make sure the server is running and both devices are on the same network.`,
+      'NO_ANSWER'
+    );
   }
 
   if (!res.ok) {
     // Not if this is a late answer from before a logout.
     if (json.code === 'SESSION_EXPIRED' && token && token === _token) {
-      _token = null;
+      setToken(null);
       sessionListeners.forEach((listener) => listener());
     }
     throw apiError(json.error || 'Request failed', json.code || 'UNKNOWN', res.status);
@@ -79,11 +183,89 @@ async function request(method, path, body) {
   return json.data;
 }
 
-function get(path)        { return request('GET',    path); }
-function post(path, body) { return request('POST',   path, body); }
-function put(path, body)  { return request('PUT',    path, body); }
-function patch(path, body) { return request('PATCH', path, body); }
-function del(path, body)  { return request('DELETE', path, body); }
+/** Ask again until there is an answer, or until `isLate`. Nothing is done twice by that: see ask and change. */
+async function sendUntilAnswered(method, path, body, number, isLate = () => false) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await send(method, path, body, number);
+    } catch (err) {
+      if (err.code !== 'NO_ANSWER' || attempt === ATTEMPTS) throw err;
+      await pause(100 * attempt);
+      await serverAnswers();
+      if (isLate()) throw err;
+    }
+  }
+}
+
+/** A question changes nothing, so it can be asked any number of times. */
+function ask(method, path, body) { return sendUntilAnswered(method, path, body); }
+
+/**
+ * A change has a number. The server saves it together with the change, and
+ * answers the same number with the same answer instead of saving twice.
+ */
+async function change(method, path, body) {
+  const number = crypto.randomUUID();
+  const start = Date.now();
+  try {
+    return await sendUntilAnswered(method, path, body, number, () => Date.now() - start > RESEND_MS);
+  } catch (err) {
+    if (err.code !== 'NO_ANSWER') throw err;
+  }
+  // The user may be doing something else by now, so it isn't carried out any more. But was it, back then?
+  const { saved, answer } = await ask('POST', `/api/v1/requests/${number}/settle`).catch((err) => {
+    if (err.code !== 'SESSION_EXPIRED') throw err;
+    throw apiError('The connection was lost and you were logged out, so it is not known whether this was saved. Log in and check before you do it again.', 'UNCERTAIN');
+  });
+  if (saved) return answer;
+  throw apiError('There was no connection to the server, and nothing was saved. Please do it again.', 'NOT_SAVED');
+}
+
+function get(path)         { return ask('GET', path); }
+function post(path, body)  { return change('POST',   path, body); }
+function put(path, body)   { return change('PUT',    path, body); }
+function patch(path, body) { return change('PATCH',  path, body); }
+function del(path, body)   { return change('DELETE', path, body); }
+
+// ─── What others change ──────────────────────────────────────────────────────
+
+const changeListeners = new Set();
+let listening = null;                // while somebody wants to know
+let stream = new AbortController();  // aborted when it is for another login, or for nobody
+
+/** One request that stays open. The server writes a line into it for each change. */
+async function listen() {
+  let missed = false;
+  while (changeListeners.size > 0) {
+    if (stream.signal.aborted) stream = new AbortController();
+    if (_token && !comingBack) {
+      const again = missed;
+      missed = true; // from now on, whenever it has to be opened another time
+      try {
+        const signal = AbortSignal.any([line.signal, stream.signal]);
+        const name = encodeURIComponent(argument('device-name') || '');
+        const res = await fetch(`${serverUrl}/api/v1/live?device=${name}`, { headers: authHeaders(), signal });
+        if (res.ok) await readChanges(res.body.getReader(), again);
+      } catch { /* it is opened again */ }
+    }
+    await pause(1_000);
+    if (comingBack) await comingBack;
+  }
+  listening = null;
+}
+
+async function readChanges(reader, again) {
+  const tell = (topics) => changeListeners.forEach((listener) => listener(topics));
+  const decoder = new TextDecoder();
+  if (again) tell(null);
+  for (let text = ''; ;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    const lines = (text + decoder.decode(value, { stream: true })).split('\n');
+    text = lines.pop();
+    for (const row of lines) if (row.startsWith('data: ')) tell(JSON.parse(row.slice(6)));
+  }
+}
 
 /** For what needs the disk or a program of the server itself. */
 function onServerOnly(message) {
@@ -100,7 +282,19 @@ function qs(params) {
 
 // ─── Expose API ──────────────────────────────────────────────────────────────
 
-contextBridge.exposeInMainWorld('api', {
+/** Electron strips an error of its code on the way to the screens: src/renderer-react/api/bridge.ts throws it there. */
+function answersFailures(part) {
+  return Object.fromEntries(Object.entries(part).map(([name, member]) => [
+    name,
+    typeof member !== 'function' ? answersFailures(member) : (...args) => {
+      const answer = member(...args);
+      if (!answer || typeof answer.then !== 'function') return answer;
+      return answer.catch(({ message, code, statusCode }) => ({ failed: { message, code, statusCode } }));
+    },
+  ]));
+}
+
+contextBridge.exposeInMainWorld('api', answersFailures({
 
   // ════════════════════════════════════════
   //  AUTHENTICATION & SESSION
@@ -111,14 +305,16 @@ contextBridge.exposeInMainWorld('api', {
     // guards here are gone — a bad login propagates as a thrown Error and is
     // caught by LoginPage, same as in Electron/IPC mode.
     login: async (username, password) => {
-      const result = await post('/api/v1/auth/login', { username, password });
-      _token = result.token;
+      const result = await send('POST', '/api/v1/auth/login', { username, password });
+      setToken(result.token);
       return { success: true, user: result.user };
     },
 
+    getLoginUsers: async (usernames) => ask('POST', '/api/v1/auth/login-users', { usernames }),
+
     logout: async () => {
-      const answer = post('/api/v1/auth/logout', {});
-      _token = null; // logged out here even if the server can't be reached
+      const answer = send('POST', '/api/v1/auth/logout', {});
+      setToken(null); // logged out here even if the server can't be reached
       return answer;
     },
 
@@ -135,16 +331,16 @@ contextBridge.exposeInMainWorld('api', {
     },
 
     changePassword: async (currentPassword, newPassword) =>
-      post('/api/v1/auth/change-password', { currentPassword, newPassword }),
+      send('POST', '/api/v1/auth/change-password', { currentPassword, newPassword }),
 
     getSecurityQuestion: async (username) =>
       get(`/api/v1/auth/security-question?username=${encodeURIComponent(username)}`),
 
     resetPasswordWithSecurityAnswer: async (username, answer, newPassword) =>
-      post('/api/v1/auth/reset-password', { username, answer, newPassword }),
+      send('POST', '/api/v1/auth/reset-password', { username, answer, newPassword }),
 
     setSecurityQuestion: async (question, answer) =>
-      post('/api/v1/auth/security-question/set', { question, answer }),
+      send('POST', '/api/v1/auth/security-question/set', { question, answer }),
 
     /** Returns a function that stops listening. */
     onSessionExpired: (callback) => {
@@ -195,6 +391,11 @@ contextBridge.exposeInMainWorld('api', {
     bulkCreate:    async (items)        => post('/api/v1/products/bulk', items),
     getDeleteInfo: async (id)           => get(`/api/v1/products/${id}/delete-info`),
     bulkDelete:    async (ids)          => post('/api/v1/products/bulk-delete', { ids }),
+    getLookAlikes: async (ids)          => get(`/api/v1/products/look-alikes${ids ? qs({ first: ids[0], second: ids[1] }) : ''}`),
+    markDifferent: async (firstId, secondId, different) => post('/api/v1/products/look-alikes/different', { firstId, secondId, different }),
+    getMerges:     async ()             => get('/api/v1/products/merges'),
+    merge:         async (keepId, goneId, options) => post('/api/v1/products/merges', { keepId, goneId, options }),
+    unmerge:       async (mergeId)      => post(`/api/v1/products/merges/${mergeId}/undo`, {}),
   },
 
   // ════════════════════════════════════════
@@ -207,10 +408,12 @@ contextBridge.exposeInMainWorld('api', {
     getAllAvailable:                async (filters)   => get(`/api/v1/batches/available${qs(filters)}`),
     create:                        async (batchData) => post('/api/v1/batches', batchData),
     update:                        async (id, data)  => put(`/api/v1/batches/${id}`, data),
+    getOverview:                   async ()          => get('/api/v1/batches/overview'),
+    undo:                          async (undoId)    => post('/api/v1/batches/undo', { undoId }),
     getExpiring:                   async (days)      => get(`/api/v1/batches/expiring?days=${days}`),
     getExpired:                    async ()          => get('/api/v1/batches/expired'),
     updatePricesByProduct:         async (data)      => post('/api/v1/batches/update-prices', data),
-    previewBulkPriceUpdate:        async (opts)      => post('/api/v1/batches/price-update/preview', opts),
+    previewBulkPriceUpdate:        async (opts)      => ask('POST', '/api/v1/batches/price-update/preview', opts),
     applyBulkPriceUpdate:          async (opts)      => post('/api/v1/batches/price-update/apply', opts),
     applyManualPriceUpdate:        async (items)     => post('/api/v1/batches/price-update/manual', items),
     getDeleteInfo:                 async (id)        => get(`/api/v1/batches/${id}/delete-info`),
@@ -224,6 +427,9 @@ contextBridge.exposeInMainWorld('api', {
   inventory: {
     reportDamage: async (batchId, quantity, reason, type) =>
       post(`/api/v1/batches/${batchId}/damage`, { quantityBase: quantity, reason, type }),
+
+    takeOut: async (items, reason, type) =>
+      post('/api/v1/batches/take-out', { items, reason, type }),
 
     getAdjustments: async (filters) =>
       get(`/api/v1/batches/adjustments${qs(filters)}`),
@@ -262,7 +468,7 @@ contextBridge.exposeInMainWorld('api', {
       get('/api/v1/cash-exchanges/settings/validation'),
 
     validateCashAvailability: async (data) =>
-      post('/api/v1/cash-exchanges/validate/cash-availability', data),
+      ask('POST', '/api/v1/cash-exchanges/validate/cash-availability', data),
   },
 
   // ════════════════════════════════════════
@@ -273,6 +479,7 @@ contextBridge.exposeInMainWorld('api', {
     create:     async (transactionData) => post('/api/v1/transactions/sale', transactionData),
     getAll:     async (filters)         => get(`/api/v1/transactions${qs(filters)}`),
     getById:    async (id)              => get(`/api/v1/transactions/${id}`),
+    getByCart:  async (cartId)          => get(`/api/v1/transactions/by-cart/${encodeURIComponent(cartId)}`),
 
     void: async (id, reason, force = false) =>
       post(`/api/v1/transactions/${id}/void`, { reason, force }),
@@ -285,6 +492,10 @@ contextBridge.exposeInMainWorld('api', {
 
     getSalesByProduct: async (filters) =>
       get(`/api/v1/transactions/by-product${qs(filters)}`),
+
+    getDoubled:    async ()            => get('/api/v1/transactions/doubled'),
+    cancelDoubled: async (pairs)       => post('/api/v1/transactions/doubled/cancel', { pairs }),
+    setReal:       async (pairs, real) => post('/api/v1/transactions/doubled/real', { pairs, real }),
   },
 
   // ════════════════════════════════════════
@@ -424,9 +635,9 @@ contextBridge.exposeInMainWorld('api', {
   // ════════════════════════════════════════
 
   backup: {
-    create:  async ()         => post('/api/v1/backups', {}),
+    create:  async ()         => send('POST', '/api/v1/backups', {}),
     list:    async ()         => get('/api/v1/backups'),
-    restore: async (filename) => post('/api/v1/backups/restore', { filename }),
+    restore: async (filename) => send('POST', '/api/v1/backups/restore', { filename }),
     saveAs:          onServerOnly('Backup files can only be saved elsewhere on the server device'),
     restoreFromFile: onServerOnly('A backup file can only be opened on the server device'),
   },
@@ -478,7 +689,7 @@ contextBridge.exposeInMainWorld('api', {
     getProductsBySupplier:  async (supplierId, filters)    => get(`/api/v1/purchases/suppliers/${supplierId}/products${qs(filters)}`),
     getSuppliersByProduct:  async (productId, page, limit) => get(`/api/v1/purchases/products/${productId}/suppliers${qs({ page, limit })}`),
     getProductHistory:      async (productId, filters)     => get(`/api/v1/purchases/products/${productId}/history${qs(filters)}`),
-    matchContext:           async (productIds)             => post('/api/v1/purchases/match-context', { product_ids: productIds }),
+    matchContext:           async (productIds)             => ask('POST', '/api/v1/purchases/match-context', { product_ids: productIds }),
   },
 
   // ════════════════════════════════════════
@@ -526,6 +737,28 @@ contextBridge.exposeInMainWorld('api', {
     complete:    async (id, how)        => post(`/api/v1/cycle-counts/${id}/complete`, how),
     cancel:      async (id)             => post(`/api/v1/cycle-counts/${id}/cancel`),
     reopen:      async (id)             => post(`/api/v1/cycle-counts/${id}/reopen`),
+    startDaily:  async (name)           => post('/api/v1/cycle-counts/daily', { name }),
+    removeItem:  async (itemId)         => { await del(`/api/v1/cycle-counts/items/${itemId}`); },
+    addToEarlier: async (itemId)        => post(`/api/v1/cycle-counts/items/${itemId}/add-to-earlier`),
+    correct:     async (itemId, quantity) => post(`/api/v1/cycle-counts/items/${itemId}/correct`, { quantity }),
+    assign:      async (id, to)         => post(`/api/v1/cycle-counts/${id}/assign`, { to }),
+  },
+
+  // Full counts, cut into parts
+  countRounds: {
+    getAll:      async ()               => get('/api/v1/count-rounds'),
+    getById:     async (id)             => get(`/api/v1/count-rounds/${id}`),
+    getPart:     async (partId)         => get(`/api/v1/count-rounds/parts/${partId}`),
+    getItems:    async (id)             => get(`/api/v1/count-rounds/${id}/items`),
+    create:      async (data)           => post('/api/v1/count-rounds', data),
+    change:      async (id, data)       => put(`/api/v1/count-rounds/${id}`, data),
+    openPart:    async (id, partId)     => post(`/api/v1/count-rounds/${id}/open-part`, { partId }),
+    walk:        async (id)             => post(`/api/v1/count-rounds/${id}/walk`),
+    countAgain:  async (partId, again)  => { await post(`/api/v1/count-rounds/parts/${partId}/again`, { again }); },
+    setAbsent:   async (id, productIds, absent) => post(`/api/v1/count-rounds/${id}/absent`, { productIds, absent }),
+    lookAgain:   async (id, productIds, again)  => post(`/api/v1/count-rounds/${id}/look-again`, { productIds, again }),
+    finish:      async (id)             => post(`/api/v1/count-rounds/${id}/finish`),
+    reopen:      async (id)             => post(`/api/v1/count-rounds/${id}/reopen`),
   },
 
   // ════════════════════════════════════════
@@ -537,7 +770,6 @@ contextBridge.exposeInMainWorld('api', {
       get('/api/v1/app'),
 
     restart: () => {
-      const { ipcRenderer } = require('electron');
       return ipcRenderer.invoke('app:restart');
     },
   },
@@ -549,16 +781,42 @@ contextBridge.exposeInMainWorld('api', {
   device: {
     getConfig: async () => {
       // In client mode, device config is managed via Electron IPC (not REST)
-      const { ipcRenderer } = require('electron');
       return ipcRenderer.invoke('device:getConfig');
     },
 
     saveConfig: async (config) => {
-      const { ipcRenderer } = require('electron');
       const result = await ipcRenderer.invoke('device:saveConfig', config);
       if (!result.success) throw new Error(result.error);
       return result;
     },
+
+    getMainStatus: onServerOnly('This can only be changed on the main computer'),
+    makeReachable: onServerOnly('This can only be changed on the main computer'),
+    setAutostart: onServerOnly('This can only be changed on the main computer'),
+  },
+
+  // ════════════════════════════════════════
+  //  CONNECTION TO THE SERVER
+  // ════════════════════════════════════════
+
+  connection: {
+    /** Called with false and the reason when the server is lost, with true when it is back. Returns how to stop. */
+    onChange: (callback) => {
+      connectionListeners.add(callback);
+      callback(!comingBack, comingBack ? reason : null);
+      firstLook ??= serverAnswers();
+      lookingAround ??= setInterval(() => { void serverAnswers(); }, LOOK_EVERY_MS);
+      return () => connectionListeners.delete(callback);
+    },
+    /** Called with what was changed, or with null after the connection was lost. Returns how to stop. */
+    onChanges: (callback) => {
+      changeListeners.add(callback);
+      listening ??= listen();
+      return () => { changeListeners.delete(callback); if (changeListeners.size === 0) stream.abort(); };
+    },
+    getDevices: async () => get('/api/v1/live/devices'),
+    /** How far the clock of the main device is ahead of this one, in milliseconds. */
+    getClockOffset: async () => clockOffset,
   },
 
   // ════════════════════════════════════════
@@ -567,7 +825,6 @@ contextBridge.exposeInMainWorld('api', {
 
   discovery: {
     scan: () => {
-      const { ipcRenderer } = require('electron');
       return ipcRenderer.invoke('discovery:scan');
     },
   },
@@ -587,4 +844,4 @@ contextBridge.exposeInMainWorld('api', {
   notifyReady: () => {},
   // Shown on the server itself.
   onStartupRecurringGenerated: () => () => {},
-});
+}));

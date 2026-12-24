@@ -225,4 +225,17 @@ describe('finding the product an invoice line is', () => {
     expect(closest({ name: 'Cataflam' })).toBeUndefined();
     expect(closest({ name: ' ' })).toBeUndefined();
   });
+
+  it('but first one that is only written in another way', () => {
+    const amox = productFinder([{ id: 1, name: 'Amoxicillin' }, { id: 2, name: 'Amoxicillin 500mg Capsules Hikma' }, { id: 3, name: 'Amoxicillin 500mg Capsules Hikma Forte' }]);
+    expect(amox.closest({ name: 'Amoxicilin 500 mg caps Hikma' })?.id).toBe(2);
+    expect(amox.likely('AMOXICILLIN 500 MG CAPS HIKMA')).toEqual([{ product: expect.objectContaining({ id: 2 }), reason: 'short' }]);
+  });
+
+  it('also by the names and barcodes of products that were merged into it', () => {
+    const merged = productFinder([{ id: 1, name: 'Panadol Extra', barcode: '1', other_names: 'Panadol-Xtra 24s\n622999' }, { id: 2, name: 'Zinc' }]);
+    expect(merged.exact({ name: 'panadol-xtra 24S' })?.id).toBe(1);
+    expect(merged.exact({ name: 'Zinc', barcode: '622999' })?.id).toBe(1);
+    expect(merged.likely('Panadol Xtra 24 s').map(({ product }) => product.id)).toEqual([1]); // once, although two names fit
+  });
 });

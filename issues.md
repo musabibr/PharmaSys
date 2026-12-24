@@ -680,7 +680,7 @@ and the two behavioral decisions above.
 | #9 quantity counted twice in `_createBatch` | Not a bug. Goods in go through one function, tested in `tests/integration/goods-in.test.ts` |
 | #23 `sql.js` | Only the maintenance scripts in `scripts/` use it; it isn't shipped with the app any more |
 | #27 firewall rules stay after uninstalling | Unchanged. They have fixed names and don't pile up |
-| #30 limit for wrong passwords | The account locks after the number of attempts saved in Settings, in both modes. The network also limits a device to 10 wrong passwords in 15 minutes |
+| #30 limit for wrong passwords | The account locks after the number of attempts saved in Settings, in both modes. The network also limits a device to 30 wrong passwords in 15 minutes |
 | #40 tests that couldn't run | Solved: all suites run on Node's own SQLite (`tests/helpers/better-sqlite3-node.ts`), also in the shop's time zone |
 | Damage to part of a batch | The rest stays on sale |
 | Import in which every row fails | Is recorded in the audit log, as an attempt |
@@ -798,7 +798,30 @@ At the start the app loads 0.7 MB of code instead of 2.3 MB. The libraries shipp
 
 At its first start the new version corrects sales with a line discount and the days of recurring expenses, once, after a backup that is kept. See `src/core/repositories/sql/migrations/past-records-correction.ts`. `npm run preview:corrections -- "path to a database"` shows beforehand what would change. Closed shifts keep the variance they were closed with.
 
+### Second round: counting, batches, login, several computers
+
+- **Number boxes.** A box that showed 0 kept it while typing ("0150", "1500"). It is selected on entry now, everywhere (`components/ui/number-typing.ts`).
+- **Saved twice.** When the answer to a change got lost on the network, the till sent it again and the server did it again. Every change has a number now and is carried out once. The Transactions page lists past sales that look doubled, for administrators to decide.
+- **Stock count.** The whole stock can be counted in parts, over days and by several people. Administrators can open and correct every part, also finished ones.
+- **Products entered twice** are found (one letter, a space, another order of words), asked about while typing, and can be merged with their stock and history.
+- **Batches.** One screen for stock, prices and expiry. What is done there can be undone.
+- **Login.** Names of the active staff who used the computer, a visible password, and a way back. A password reset by an administrator left the account locked. A new shop is set up by its owner.
+- **Errors lost their code** between Electron's preload script and the page. In the installed app the question about a different invoice total never appeared, only the error.
+- **The cart** was gone after a crash or a restart, and could be sold a second time if the first answer got lost.
+- **The main computer got another address** from the router and the tills never found it again. They know it by an ID now, search for it, and stay logged in when it restarts.
+- **Old prices and stock** stayed on the tills until the next login. Changes arrive within about a second.
+- **Two people editing one record**: the last to save took back the changes of the first. A sale at a till made the edit of a batch fail.
+- **Emptying** the barcode, generic name or instructions of a product had no effect.
+- **Imports of more than 1 MB** (about 2,000 products) were refused.
+- **The main computer** fell asleep, could be closed while tills were working, and was unreachable without a word if the Windows firewall blocked it.
+
+`tests/rest/busy-day.test.ts` lets three tills sell the same goods at the same time while requests and answers get lost, and compares every sale, the stock and the drawers.
+
+Not tested, because it needs Windows and two real computers: the firewall question, opening with Windows, keeping awake, finding the main computer by broadcast.
+
 ### Left on purpose
+
+- Tills can't sell while the main computer is off.
 
 - Electron 28 gets no security updates any more. An upgrade needs testing on Windows.
 - `xlsx` 0.18.5 has known vulnerabilities; the fixed version isn't on npm.
@@ -807,6 +830,5 @@ At its first start the new version corrects sales with a line discount and the d
 - The device ID for the licence is read with `wmic`, which new Windows 11 versions no longer have. All of them get the same ID. A change would invalidate licences that are already activated.
 - Importing the same file twice with "Update and add stock" adds the stock twice; the option says so.
 - Stock counts from before the update that have a row for every batch are still compared with the whole stock of the product.
-- A LAN client reads the settings when somebody logs in, not while they work.
 - Dates show English month names on some Arabic pages.
 - REST has two addresses for resetting a password and unlocking an account (`/auth` and `/users`).

@@ -102,9 +102,22 @@ export class MigrationRepository {
         min_stock_level INTEGER DEFAULT 0 CHECK(min_stock_level >= 0),
         requires_expiry INTEGER NOT NULL DEFAULT 1,
         is_active INTEGER DEFAULT 1,
+        merged_into INTEGER REFERENCES products(id),
+        other_names TEXT,
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         updated_at TEXT DEFAULT (datetime('now', 'localtime')),
         FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
+      )`,
+      // Products that were entered twice. `before` is what it takes to separate them again.
+      `CREATE TABLE IF NOT EXISTS product_merges (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kept_id INTEGER NOT NULL REFERENCES products(id),
+        gone_id INTEGER NOT NULL REFERENCES products(id),
+        before TEXT NOT NULL,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        undone_by INTEGER REFERENCES users(id),
+        undone_at TEXT
       )`,
       `CREATE TABLE IF NOT EXISTS batches (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -124,6 +137,7 @@ export class MigrationRepository {
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         updated_at TEXT DEFAULT (datetime('now', 'localtime')),
         price_manually_set_at TEXT,
+        merged_from INTEGER REFERENCES products(id),
         FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE RESTRICT
       )`,
       `CREATE TABLE IF NOT EXISTS transactions (
@@ -150,6 +164,7 @@ export class MigrationRepository {
         voided_by INTEGER,
         voided_at TEXT,
         parent_transaction_id INTEGER REFERENCES transactions(id),
+        cart_id TEXT,
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         FOREIGN KEY (user_id) REFERENCES users(id),
         FOREIGN KEY (shift_id) REFERENCES shifts(id),
@@ -258,6 +273,20 @@ export class MigrationRepository {
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         FOREIGN KEY (user_id) REFERENCES users(id)
       )`,
+      // Two records that may be the same: sales saved twice, products entered twice. user_id: who has decided.
+      `CREATE TABLE IF NOT EXISTS look_alikes (
+        kind TEXT NOT NULL,
+        first_id INTEGER NOT NULL,
+        second_id INTEGER NOT NULL,
+        user_id INTEGER,
+        PRIMARY KEY (kind, first_id, second_id)
+      )`,
+      `CREATE TABLE IF NOT EXISTS saved_requests (
+        number TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        answer TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+      )`,
       `CREATE TABLE IF NOT EXISTS inventory_adjustments (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         product_id INTEGER NOT NULL,
@@ -364,6 +393,35 @@ export class MigrationRepository {
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         FOREIGN KEY (purchase_id) REFERENCES purchases(id) ON DELETE CASCADE
       )`,
+      `CREATE TABLE IF NOT EXISTS count_rounds (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        order_by TEXT NOT NULL,
+        part_size INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'finished')),
+        created_by INTEGER NOT NULL,
+        created_at TEXT DEFAULT (datetime('now', 'localtime')),
+        finished_at TEXT,
+        FOREIGN KEY (created_by) REFERENCES users(id)
+      )`,
+      `CREATE TABLE IF NOT EXISTS count_parts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        round_id INTEGER NOT NULL,
+        title TEXT,
+        FOREIGN KEY (round_id) REFERENCES count_rounds(id) ON DELETE CASCADE
+      )`,
+      `CREATE TABLE IF NOT EXISTS count_round_products (
+        round_id INTEGER NOT NULL,
+        product_id INTEGER NOT NULL,
+        part_id INTEGER NOT NULL,
+        position INTEGER NOT NULL,
+        not_found INTEGER,
+        outdated INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (round_id, product_id),
+        FOREIGN KEY (round_id) REFERENCES count_rounds(id) ON DELETE CASCADE,
+        FOREIGN KEY (product_id) REFERENCES products(id),
+        FOREIGN KEY (part_id) REFERENCES count_parts(id)
+      )`,
       `CREATE TABLE IF NOT EXISTS cycle_counts (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL,
@@ -374,6 +432,10 @@ export class MigrationRepository {
         completed_at TEXT,
         notes TEXT,
         adjusted INTEGER,
+        round_id INTEGER REFERENCES count_rounds(id),
+        part_id INTEGER REFERENCES count_parts(id),
+        kind TEXT,
+        assigned_at TEXT,
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         FOREIGN KEY (created_by) REFERENCES users(id),
         FOREIGN KEY (assigned_to) REFERENCES users(id)
@@ -397,6 +459,10 @@ export class MigrationRepository {
         last_transaction_id INTEGER,
         last_batch_id INTEGER,
         last_adjustment_id INTEGER,
+        first_quantity INTEGER,
+        corrected_by INTEGER REFERENCES users(id),
+        corrected_at TEXT,
+        outdated INTEGER NOT NULL DEFAULT 0,
         FOREIGN KEY (cycle_count_id) REFERENCES cycle_counts(id) ON DELETE CASCADE,
         FOREIGN KEY (product_id) REFERENCES products(id),
         FOREIGN KEY (batch_id) REFERENCES batches(id)
@@ -414,6 +480,7 @@ export class MigrationRepository {
       'CREATE INDEX IF NOT EXISTS idx_batches_expiry ON batches(expiry_date)',
       'CREATE INDEX IF NOT EXISTS idx_transactions_created ON transactions(created_at)',
       'CREATE INDEX IF NOT EXISTS idx_transactions_shift ON transactions(shift_id)',
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_cart ON transactions(cart_id) WHERE cart_id IS NOT NULL',
       // With the quantity, the Stock Ledger can add up every line without reading the table.
       'CREATE INDEX IF NOT EXISTS idx_transaction_items_product_txn ON transaction_items(product_id, transaction_id, quantity_base)',
       'CREATE INDEX IF NOT EXISTS idx_transaction_items_batch ON transaction_items(batch_id)',
@@ -460,11 +527,15 @@ export class MigrationRepository {
       'CREATE INDEX IF NOT EXISTS idx_purchase_pending_items_purchase ON purchase_pending_items(purchase_id)',
       'CREATE INDEX IF NOT EXISTS idx_cycle_count_items_ccid ON cycle_count_items(cycle_count_id)',
       'CREATE INDEX IF NOT EXISTS idx_cycle_count_items_product ON cycle_count_items(product_id, counted_at)',
+      'CREATE INDEX IF NOT EXISTS idx_cycle_counts_round ON cycle_counts(round_id) WHERE round_id IS NOT NULL',
+      'CREATE INDEX IF NOT EXISTS idx_count_round_products_part ON count_round_products(part_id)',
       'CREATE INDEX IF NOT EXISTS idx_adjustments_count ON inventory_adjustments(cycle_count_id) WHERE cycle_count_id IS NOT NULL',
       // What was voided since a product was counted, without reading every sale.
       'CREATE INDEX IF NOT EXISTS idx_transactions_voided_at ON transactions(voided_at) WHERE is_voided = 1',
       'CREATE INDEX IF NOT EXISTS idx_purchases_created ON purchases(created_at)',
       'CREATE INDEX IF NOT EXISTS idx_products_active_name ON products(is_active, name)',
+      'CREATE INDEX IF NOT EXISTS idx_products_merged ON products(merged_into) WHERE merged_into IS NOT NULL',
+      'CREATE INDEX IF NOT EXISTS idx_product_merges_gone ON product_merges(gone_id)',
       // Report performance indexes
       'CREATE INDEX IF NOT EXISTS idx_expenses_date_method ON expenses(expense_date, payment_method)',
       'CREATE INDEX IF NOT EXISTS idx_batches_product_status_expiry ON batches(product_id, status, expiry_date)',
@@ -715,6 +786,25 @@ export class MigrationRepository {
     await this._migrateColumn('inventory_adjustments', 'corrects_batch_id',
       'ALTER TABLE inventory_adjustments ADD COLUMN corrects_batch_id INTEGER REFERENCES batches(id)');
     await this._migrateCountMoments();
+    // Full counts, cut into parts: which one a count belongs to, and who corrected an entry later.
+    await this._migrateColumn('cycle_counts', 'round_id',
+      'ALTER TABLE cycle_counts ADD COLUMN round_id INTEGER REFERENCES count_rounds(id)',
+      'ALTER TABLE cycle_counts ADD COLUMN part_id INTEGER REFERENCES count_parts(id)',
+      'ALTER TABLE cycle_counts ADD COLUMN kind TEXT',
+      'ALTER TABLE cycle_counts ADD COLUMN assigned_at TEXT');
+    await this._migrateColumn('cycle_count_items', 'outdated',
+      'ALTER TABLE cycle_count_items ADD COLUMN first_quantity INTEGER',
+      'ALTER TABLE cycle_count_items ADD COLUMN corrected_by INTEGER REFERENCES users(id)',
+      'ALTER TABLE cycle_count_items ADD COLUMN corrected_at TEXT',
+      'ALTER TABLE cycle_count_items ADD COLUMN outdated INTEGER NOT NULL DEFAULT 0');
+
+    // Merged products: into which one, under what it is found since, and which batches came along.
+    await this._migrateColumn('products', 'merged_into',
+      'ALTER TABLE products ADD COLUMN merged_into INTEGER REFERENCES products(id)',
+      'ALTER TABLE products ADD COLUMN other_names TEXT');
+    await this._migrateColumn('transactions', 'cart_id', 'ALTER TABLE transactions ADD COLUMN cart_id TEXT');
+    await this._migrateColumn('batches', 'merged_from',
+      'ALTER TABLE batches ADD COLUMN merged_from INTEGER REFERENCES products(id)');
 
     await this._migrateCashReceived();
 

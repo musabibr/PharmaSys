@@ -19,7 +19,11 @@ import { ExpiryInput } from '@/components/ui/expiry-input';
 import { QtyInput } from '@/components/ui/qty-input';
 import { isExpired } from '../../../core/common/expiry';
 import { lineTotal } from '../../../core/common/purchase-lines';
+import { searchText } from '../../../core/common/product-names';
+import { productFinder } from '../../../core/common/purchase-match';
+import { sameProduct, type SameProduct } from './look-alikes';
 import { MarginNote, MarkupInput } from './PriceFields';
+import { SameProductQuestion } from './SameProductQuestion';
 import { priceInput, typedPricesOf, typePrice, workOutPrices, type PriceField, type TypedPrices } from './price-entry';
 
 interface QuickRow {
@@ -40,6 +44,8 @@ interface QuickRow {
   prices: TypedPrices;
   expiry: string;
   batchNumber: string;
+  /** New ones: products it looks like, but isn't. */
+  others?: number[];
 }
 
 let _seq = 0;
@@ -57,6 +63,11 @@ export function QuickStockEntryPage() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const finder = useMemo(() => productFinder(allProducts), [allProducts]);
+  /** What was typed as a new product looks like this one. */
+  const [question, setQuestion] = useState<SameProduct | null>(null);
+  const [declined, setDeclined] = useState<number[]>([]);
+  useEffect(() => { setQuestion(null); setDeclined([]); }, [query]);
 
   useEffect(() => {
     loadProducts().then(setAllProducts).catch(() => setAllProducts([]));
@@ -72,10 +83,7 @@ export function QuickStockEntryPage() {
     const addedIds = new Set(rows.map((r) => r.productId).filter(Boolean));
     return allProducts
       .filter((p) => !addedIds.has(p.id))
-      .filter((p) =>
-        p.name.toLowerCase().includes(q) ||
-        (p.generic_name && p.generic_name.toLowerCase().includes(q)) ||
-        (p.barcode && p.barcode.includes(query.trim())))
+      .filter((p) => searchText(p).includes(q))
       .slice(0, 8);
   }, [query, allProducts, rows]);
 
@@ -109,12 +117,21 @@ export function QuickStockEntryPage() {
     searchRef.current?.focus();
   }
 
-  function addNew(name: string) {
+  /** Add something new, unless it looks like a product the shop has: that is asked first. */
+  function addNew(name: string, others: number[] = []) {
+    const same = sameProduct(finder, { name }, others);
+    setQuestion(same);
+    setDeclined(others);
+    if (same) {
+      setSearchOpen(true);
+      return;
+    }
     setRows((prev) => [...prev, {
       _key: newKey(),
       productId: undefined,
       productName: name.trim(),
       isNew: true,
+      others,
       genericName: '',
       usageInstructions: '',
       category: '',
@@ -198,6 +215,9 @@ export function QuickStockEntryPage() {
         toast.error(t('{{count}} row(s) failed', { count: failed })
           + (firstFail?.error ? `: ${localMessage(firstFail.error)}` : ''));
       }
+      for (const [i, { success, id }] of results.entries()) {
+        for (const other of rows[i].others ?? []) if (success && id) await api.products.markDifferent(id, other, true).catch(() => { /* it is asked again then */ });
+      }
       if (ok > 0) {
         // Keep only the failed rows so they can be corrected and retried.
         setRows((prev) => prev.filter((_r, i) => !results[i]?.success));
@@ -254,6 +274,7 @@ export function QuickStockEntryPage() {
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
+                  if (question) return;
                   if (searchResults.length > 0) addExisting(searchResults[0]);
                   else if (query.trim()) addNew(query);
                 }
@@ -274,7 +295,12 @@ export function QuickStockEntryPage() {
 
         {searchOpen && query.trim().length >= 2 && (
           <div className="absolute z-20 mt-1 w-full rounded-md border bg-popover shadow-md">
-            {searchResults.length > 0 ? (
+            {question ? (
+              <SameProductQuestion
+                found={question} onUse={() => addExisting(question.product)} onOther={() => addNew(query, [...declined, question.product.id])}
+                onFix={() => { setQuestion(null); searchRef.current?.focus(); }}
+              />
+            ) : searchResults.length > 0 ? (
               <div className="max-h-56 overflow-y-auto p-1">
                 {searchResults.map((p) => (
                   <button

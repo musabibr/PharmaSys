@@ -5,7 +5,9 @@ import { Header } from './Header';
 import { PageBoundary } from './PageBoundary';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { ConnectionOverlay } from './ConnectionOverlay';
+import { useClockCheck } from '@/hooks/useClockCheck';
 import { useIdleLock } from '@/hooks/useIdleLock';
+import { useLiveUpdates } from '@/hooks/useLiveUpdates';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 
 /** Shows up only if a page takes noticeably long. */
@@ -21,6 +23,8 @@ function PageLoading() {
 export function AppShell() {
   useKeyboardShortcuts();
   useIdleLock();
+  useClockCheck();
+  useLiveUpdates();
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
   return (

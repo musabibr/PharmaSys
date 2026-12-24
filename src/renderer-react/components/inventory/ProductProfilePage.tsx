@@ -13,11 +13,10 @@ import { useAnyPermission, usePermission, useIsAdmin } from '@/hooks/usePermissi
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { ProductForm } from './ProductForm';
 import { BatchForm } from './BatchForm';
-import { DamageReportForm } from './DamageReportForm';
+import { ChangePriceDialog } from './batches/ChangePrice';
+import { TakeOutDialog } from './batches/TakeOut';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -25,102 +24,10 @@ import {
   Table, TableHeader, TableBody, TableHead, TableRow, TableCell,
 } from '@/components/ui/table';
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
-} from '@/components/ui/dialog';
-import {
-  ArrowLeft, Pencil, Plus, DollarSign, Power, PowerOff, Loader2,
+  ArrowLeft, Pencil, Plus, DollarSign, Power, PowerOff,
   AlertTriangle, Trash2, ShieldAlert,
 } from 'lucide-react';
 import { packPrice } from '../../../core/common/batch-prices';
-
-// ---------------------------------------------------------------------------
-// Update-prices-by-product — small scoped dialog for the "Price updates"
-// profile action. Calls the same endpoint BatchForm's "also update existing
-// batches" checkbox uses, but as a direct, explicit action (D1: this clears
-// per-batch overrides so the new price actually reaches the till).
-// ---------------------------------------------------------------------------
-
-function UpdatePricesDialog({
-  open, onOpenChange, product, onSaved,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  product: Product;
-  onSaved: () => void;
-}) {
-  const { t } = useTranslation();
-  const hasChildUnit = product.conversion_factor > 1;
-  const [parentPrice, setParentPrice] = useState('');
-  const [childPrice, setChildPrice] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (open) {
-      setParentPrice(product.selling_price != null ? String(product.selling_price) : '');
-      setChildPrice(product.selling_price_child != null ? String(product.selling_price_child) : '');
-      setError('');
-    }
-  }, [open, product]);
-
-  async function handleSave() {
-    const parent = Math.round(Number(parentPrice));
-    if (!Number.isFinite(parent) || parent <= 0) {
-      setError(t('Enter a valid selling price'));
-      return;
-    }
-    const child = childPrice.trim() ? Math.round(Number(childPrice)) : undefined;
-    setSaving(true);
-    setError('');
-    try {
-      const count = await api.batches.updatePricesByProduct({
-        productId: product.id,
-        sellingPriceParent: parent,
-        ...(hasChildUnit && child ? { sellingPriceChild: child } : {}),
-      });
-      toast.success(t('Updated price on {{count}} active batch(es)', { count }));
-      onSaved();
-      onOpenChange(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('Failed to update prices'));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm">
-        <DialogHeader>
-          <DialogTitle>{t('Update Prices')}</DialogTitle>
-          <DialogDescription>
-            {t('Applies to every active batch of {{name}} and clears any per-batch price override, so the new price reaches the till immediately.', { name: product.name })}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-3">
-          <div className="space-y-1.5">
-            <Label>{t('Selling price')} ({unitLabel(product.parent_unit)})</Label>
-            <Input type="number" min={1} value={parentPrice} onChange={(e) => setParentPrice(e.target.value)} autoFocus />
-          </div>
-          {hasChildUnit && (
-            <div className="space-y-1.5">
-              <Label>{t('Selling price')} ({unitLabel(product.child_unit)}) <span className="text-muted-foreground">({t('optional — derived if blank')})</span></Label>
-              <Input type="number" min={0} value={childPrice} onChange={(e) => setChildPrice(e.target.value)} />
-            </div>
-          )}
-          {error && <p className="text-sm text-destructive">{error}</p>}
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>{t('Cancel')}</Button>
-          <Button onClick={handleSave} disabled={saving}>
-            {saving && <Loader2 className="me-1.5 h-4 w-4 animate-spin" />}
-            {t('Update Prices')}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // ProductProfilePage — the single place to see everything about one product
@@ -314,7 +221,7 @@ export function ProductProfilePage() {
               )}
               {canManageBatches && (
                 <Button variant="outline" size="sm" onClick={() => setPriceDialogOpen(true)} className="gap-1.5">
-                  <DollarSign className="h-4 w-4" /> {t('Update Prices')}
+                  <DollarSign className="h-4 w-4" /> {t('Change price')}
                 </Button>
               )}
               {canDeleteProduct && (
@@ -404,7 +311,7 @@ export function ProductProfilePage() {
                           </Button>
                         )}
                         {canReportDamage && b.quantity_base > 0 && (
-                          <Button variant="ghost" size="icon" className="h-8 w-8" title={t('Report Damage')} onClick={() => setDamageBatch(b)}>
+                          <Button variant="ghost" size="icon" className="h-8 w-8" title={t('Take out')} onClick={() => setDamageBatch(b)}>
                             <AlertTriangle className="h-3.5 w-3.5" />
                           </Button>
                         )}
@@ -578,22 +485,8 @@ export function ProductProfilePage() {
       {batchFormOpen && (
         <BatchForm product={product} batch={editingBatch} onClose={() => setBatchFormOpen(false)} onSaved={refresh} />
       )}
-      <DamageReportForm
-        open={!!damageBatch}
-        onOpenChange={(o) => { if (!o) setDamageBatch(null); }}
-        batch={damageBatch}
-        productName={product.name}
-        parentUnit={pUnit}
-        childUnit={cUnit}
-        conversionFactor={cf}
-        onSaved={refresh}
-      />
-      <UpdatePricesDialog
-        open={priceDialogOpen}
-        onOpenChange={setPriceDialogOpen}
-        product={product}
-        onSaved={refresh}
-      />
+      {damageBatch && <TakeOutDialog product={product} batch={damageBatch} onClose={() => setDamageBatch(null)} onSaved={refresh} />}
+      {priceDialogOpen && <ChangePriceDialog product={product} onClose={() => setPriceDialogOpen(false)} onSaved={refresh} />}
       <AuditDetailDialog open={detailOpen} onOpenChange={setDetailOpen} entry={detailEntry} />
     </div>
   );

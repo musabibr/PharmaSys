@@ -89,6 +89,8 @@ export class TransactionService {
     rights: SaleRights = { discounts: true, bankTransfers: true },
   ): Promise<Transaction> {
     Validate.id(userId, 'User');
+    const earlier = await this._soldBefore(input, userId);
+    if (earlier) return earlier;
     if (!input.items || input.items.length === 0) {
       throw new ValidationError('Sale must contain at least one item', 'items');
     }
@@ -110,6 +112,8 @@ export class TransactionService {
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
       try {
         return await this.base.inTransaction(async () => {
+          const meanwhile = await this._soldBefore(data, userId);
+          if (meanwhile) return meanwhile;
           const lines = await this._deductFIFO(data.items, rights.discounts);
           const sale = await this._commitTransaction(data, lines, userId, shiftId, null);
           if (data.cash_exchange) {
@@ -134,6 +138,23 @@ export class TransactionService {
       }
     }
     throw new ConflictError('Sale could not be committed after 3 retries. Please try again.');
+  }
+
+  /** The sale a cart of this user became, if it was sold. */
+  async getByCart(cartId: string, userId: number): Promise<Transaction | null> {
+    const id = await this.repo.getIdByCart(Validate.requiredString(cartId, 'Cart', 64));
+    const sale = id === undefined ? undefined : await this.repo.getById(id);
+    return sale?.user_id === userId ? sale : null;
+  }
+
+  /** A till that got no answer sends its cart again. */
+  private async _soldBefore(data: CreateTransactionInput, userId: number): Promise<Transaction | null> {
+    if (!data.cart_id) return null;
+    const sale = await this.getByCart(data.cart_id, userId);
+    if (sale && sale.total_amount !== data.total_amount) {
+      throw new BusinessRuleError(`This cart was already sold as ${sale.transaction_number}. Clear the cart and start a new sale.`);
+    }
+    return sale;
   }
 
   async createReturn(data: CreateReturnInput, userId: number, userRole?: string): Promise<Transaction> {
@@ -400,7 +421,10 @@ export class TransactionService {
     return await this.repo.getSalesByProduct(filters);
   }
 
-  async voidTransaction(id: number, reason: string, voidedBy: number, force?: boolean, voidedByRole?: string): Promise<Transaction> {
+  /** `neverHappened`: the sale was only a record, so no goods come back. Stock that was counted since stays as it is. */
+  async voidTransaction(
+    id: number, reason: string, voidedBy: number, force?: boolean, voidedByRole?: string, neverHappened = false,
+  ): Promise<Transaction> {
     Validate.id(id);
     Validate.id(voidedBy, 'User');
     const r = Validate.requiredString(reason, 'Void reason', 500);
@@ -503,6 +527,7 @@ export class TransactionService {
 
           const restoreQty = item.quantity_base - deductFromThis;
           if (restoreQty <= 0) continue; // Fully returned — nothing to restore
+          if (neverHappened && await this._isCounted(id, item, restoreQty, voidedBy)) continue;
           newQty    = batch.quantity_base + restoreQty;
           // Don't restore expired batches to active — quarantine instead
           if (isExpired(batch.expiry_date)) {
@@ -576,6 +601,24 @@ export class TransactionService {
   }
 
   // ─── Private Helpers ────────────────────────────────────────────────────────
+
+  /**
+   * Was this line's product counted after the sale? Then the count has put the
+   * stock right already, and an adjustment explains to the Stock Ledger why it
+   * doesn't go up with the void.
+   */
+  private async _isCounted(saleId: number, line: TransactionItem, units: number, userId: number): Promise<boolean> {
+    if (await this.batchRepo.isBeingCounted(line.product_id)) {
+      throw new BusinessRuleError(`"${line.product_name}" is being counted right now. Finish the stock count first.`);
+    }
+    const count = await this.batchRepo.getCountSince(line.batch_id, { sale: saleId });
+    if (!count) return false;
+    await this.batchRepo.insertAdjustment({
+      product_id: line.product_id, batch_id: line.batch_id, quantity_base: units, type: 'correction', user_id: userId,
+      reason: 'Sale saved twice, stock stays as counted', cycle_count_id: count,
+    });
+    return true;
+  }
 
   /** One line of a sale with its numbers checked; an omitted price falls back to the batch's. */
   private _checkedItem(item: CreateTransactionItemInput): CreateTransactionItemInput {
@@ -676,10 +719,13 @@ export class TransactionService {
     const lines: DeductedLine[] = [];
 
     for (const item of items) {
-      const product = await this.productRepo.getById(item.product_id);
+      const product = await this.productRepo.getCurrent(item.product_id);
       if (!product) throw new NotFoundError('Product', item.product_id);
 
       const cf = product.conversion_factor ?? 1;
+      if (item.conversion_factor && item.conversion_factor !== cf) {
+        throw new BusinessRuleError(`The units of "${product.name}" have changed. Remove it from the cart and add it again.`);
+      }
       const basePerUnit = item.unit_type === 'parent' ? cf : 1;
       let remainingBase = item.quantity * basePerUnit;
 
@@ -692,9 +738,9 @@ export class TransactionService {
         ? await (async () => {
             const b = await this.batchRepo.getById(item.batch_id!) as unknown as IFIFOBatch | undefined;
             if (!b) throw new NotFoundError('Batch', item.batch_id!);
-            if (b.product_id !== item.product_id) {
+            if (b.product_id !== product.id) {
               throw new ValidationError(
-                `Batch ${item.batch_id} does not belong to product ${item.product_id}`, 'batch_id'
+                `Batch ${item.batch_id} does not belong to product ${product.id}`, 'batch_id'
               );
             }
             if (b.status !== 'active') {
@@ -705,11 +751,11 @@ export class TransactionService {
             }
             return [b];
           })()
-        : await this.batchRepo.getAvailableByProduct(item.product_id);
+        : await this.batchRepo.getAvailableByProduct(product.id);
 
       if (batches.length === 0) {
         // Check if stock exists but is expired/quarantined to give a better error message
-        const allBatches = await this.batchRepo.getByProduct(item.product_id);
+        const allBatches = await this.batchRepo.getByProduct(product.id);
         const hasExpired = allBatches.some(b => b.status === 'active' && b.quantity_base > 0 && isExpired(b.expiry_date));
         const hasQuarantined = allBatches.some(b => b.status === 'quarantine' && b.quantity_base > 0);
         const reason = hasExpired ? ' (all batches are expired)'
@@ -776,7 +822,7 @@ export class TransactionService {
         const costTotal = Math.round((f.costPrice * f.take) / basePerUnit);
         lines.push({
           batchId:      f.batchId,
-          productId:    item.product_id,
+          productId:    product.id,
           quantityBase: f.take,
           unitType:     item.unit_type,
           unitPrice:    f.unitPrice,
@@ -873,6 +919,7 @@ export class TransactionService {
       customer_phone:        data.customer_phone ?? null,
       notes:                 data.notes ?? null,
       parent_transaction_id: parentTxnId,
+      cart_id: data.cart_id ?? null,
       created_at: null,
     });
 

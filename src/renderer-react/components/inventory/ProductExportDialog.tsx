@@ -22,6 +22,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { todayLocalISO } from '../../../core/common/dates';
+import { searchText } from '../../../core/common/product-names';
 
 // ---------------------------------------------------------------------------
 // Column definitions come from the shared import/export schema so that the
@@ -114,8 +115,7 @@ export function ProductExportDialog({ open, onOpenChange }: ProductExportDialogP
     if (!productSearch.trim()) return true;
     const q = productSearch.toLowerCase();
     return (
-      p.name.toLowerCase().includes(q) ||
-      (p.generic_name ?? '').toLowerCase().includes(q) ||
+      searchText(p).includes(q) ||
       (p.category_name ?? '').toLowerCase().includes(q)
     );
   });

@@ -31,8 +31,12 @@ export function useCount(id: number) {
 
   const take = useCallback((rows: CycleCountItem[]) => {
     changes.current++;
-    setCount((c) => c && { ...c, items: mergeRows(c.items ?? [], rows) });
+    setCount((c) => c && { ...c, items: mergeRows(c.items ?? [], rows, !c.part_id && !c.kind) });
     return rows[0];
+  }, []);
+  const drop = useCallback((itemId: number) => {
+    changes.current++;
+    setCount((c) => c && { ...c, items: (c.items ?? []).filter((item) => item.id !== itemId) });
   }, []);
   const replace = (closed: CycleCount) => {
     changes.current++;
@@ -78,6 +82,20 @@ export function useCount(id: number) {
       return take([row]);
     }, [take]),
     clear: useCallback(async (itemId: number) => take([await api.cycleCounts.clearCount(itemId)]), [take]),
+    /** Take a row off the list. */
+    remove: useCallback(async (itemId: number) => { await api.cycleCounts.removeItem(itemId); drop(itemId); }, [drop]),
+    /** Put what was found on top of what the full count has of the product already. Returns that entry. */
+    addToEarlier: useCallback(async (itemId: number) => {
+      const { item } = await api.cycleCounts.addToEarlier(itemId);
+      drop(itemId);
+      return item;
+    }, [drop]),
+    /** Administrators: put a number right, whenever and by whomever it was entered. */
+    correct: useCallback(async (itemId: number, quantity: number) => {
+      const corrected = await api.cycleCounts.correct(itemId, quantity);
+      take([corrected.item]);
+      return corrected;
+    }, [take]),
     addProduct: useCallback(async (productId: number) => take(await api.cycleCounts.addProducts(id, [productId])), [id, take]),
     finish: async (how: FinishCount) => replace(await api.cycleCounts.complete(id, how)),
     cancel: async () => replace(await api.cycleCounts.cancel(id)),
