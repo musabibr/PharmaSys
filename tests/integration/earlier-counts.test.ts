@@ -20,7 +20,7 @@ afterEach(() => { ctx.destroy(); jest.restoreAllMocks(); });
 const sql = (text: string) => ctx.repos.base.db.exec(text);
 const start = () => new MigrationRepository(ctx.repos.base, '/tmp').prepareSchema();
 const stockOf = async (id: number) => (await ctx.services.batch.getByProduct(id)).reduce((sum, b) => sum + b.quantity_base, 0);
-const ago = (hours: number) => `datetime('now', 'localtime', '-${hours} hours')`;
+const ago = (hours: number, seconds = 0) => `datetime('now', 'localtime', '-${hours} hours', '-${seconds} seconds')`;
 /** Everything that exists by now is this old. */
 const age = (hours: number) => {
   for (const table of ['batches', 'transactions', 'inventory_adjustments']) {
@@ -57,7 +57,7 @@ async function history() {
   asBefore();
   sql(`
     INSERT INTO cycle_counts (id, name, status, created_by, started_at, completed_at) VALUES
-      (1, 'March', 'completed', 1, ${ago(26)}, ${ago(24)}), (2, 'Only a look', 'completed', 1, ${ago(26)}, ${ago(25)}),
+      (1, 'March', 'completed', 1, ${ago(26)}, ${ago(24, 30)}), (2, 'Only a look', 'completed', 1, ${ago(26)}, ${ago(25)}),
       (3, 'April', 'in_progress', 1, ${ago(9)}, NULL);
     INSERT INTO cycle_count_items (id, cycle_count_id, product_id, batch_id, expected_quantity, counted_quantity, variance, status) VALUES
       (11, 1, ${a.id}, NULL, 100, 90, -10, 'counted'), (21, 2, ${b.product.id}, NULL, 20, 19, -1, 'counted'),

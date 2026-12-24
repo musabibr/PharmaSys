@@ -125,7 +125,7 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('transactions.getSalesByProduct', { batch_id: soon.id, user_id: 1, transaction_type: 'return' });
   await ask('transactions.getSalesByProduct');
   for (let i = 0; i < 2; i++) await ask('transactions.create', sale());
-  const [doubled] = await ask('transactions.getDoubled');
+  const [doubled] = byNumber(await ask('transactions.getDoubled'));
   const pair = [doubled.first.id, doubled.second.id];
   await ask('transactions.setReal', [pair], true);
   await ask('transactions.setReal', [pair], false);
@@ -303,9 +303,13 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
 
 export type Answer = { method: string; args: unknown[]; answer?: unknown; error?: unknown };
 
+/** Sales that look doubled come with the shortest time between them first, which is different every day. */
+const byNumber = (pairs: any[]) => [...pairs].sort((a, b) => a.first.id - b.first.id);
+
 /** Two databases can't agree on the time, on file names made from it, or on their size: the server keeps its answers to a LAN client. */
 function comparable(value: unknown): unknown {
-  return JSON.parse((JSON.stringify(value) ?? 'null')
+  const answer = Array.isArray(value) && value[0]?.seconds !== undefined ? byNumber(value) : value;
+  return JSON.parse((JSON.stringify(answer) ?? 'null')
     .replace(/\d{4}-\d\d-\d\d[T ]\d\d[:-]\d\d[:-]\d\d([.-]\d+Z?)?/g, 'TIME')
     .replace(/\/tmp\/same-\w+/g, 'FOLDER')
     .replace(/"(size|seconds)":\d+/g, '"$1":"VARIES"'));

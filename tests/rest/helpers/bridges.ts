@@ -39,8 +39,10 @@ export function loadBridge(file: 'preload.js' | 'preload-rest.js', options: Opti
     require: (name: string) => (name === 'electron' ? electron : {}),
     process: { argv: options.serverUrl ? [`--server-url=${options.serverUrl}`] : [] },
     console: { log() {}, warn() {}, error() {} },
-    URLSearchParams, encodeURIComponent, clearTimeout, setInterval, clearInterval, AbortController, AbortSignal, crypto,
-    setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms / (options.hurry ?? 1)),
+    URLSearchParams, encodeURIComponent, clearTimeout, clearInterval, AbortController, AbortSignal, crypto,
+    // A till looks for a server that is away for ever; that doesn't keep the tests from ending.
+    setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms / (options.hurry ?? 1)).unref(),
+    setInterval: (fn: () => void, ms: number) => setInterval(fn, ms).unref(),
     Date: options.clock ?? Date,
     fetch: options.fetch ?? fetch,
   });
