@@ -490,8 +490,8 @@ export class BatchRepository implements IBatchRepository {
    * 50 strips), ROUNDED (not floored) to avoid losing the remainder. Only called
    * when rescaleStock === 'keep_packs'.
    *
-   * Invoice lines are restated as well, so the stock ledger still reads "5 boxes
-   * bought". Past sales keep the units they were recorded in; an adjustment
+   * Invoice lines and stock counts are restated as well, so the stock ledger still
+   * reads "5 boxes bought" and an open count still says "5 boxes". Past sales keep the units they were recorded in; an adjustment
    * covers the difference, or the ledger would report it as missing stock.
    */
   async rescaleQuantitiesForProduct(productId: number, oldCf: number, newCf: number, userId: number): Promise<void> {
@@ -502,6 +502,16 @@ export class BatchRepository implements IBatchRepository {
        SET conversion_factor_snapshot = MAX(1, CAST(ROUND(conversion_factor_snapshot * 1.0 * ? / ?) AS INTEGER))
        WHERE product_id = ? AND batch_id IS NOT NULL`,
       [newCf, oldCf, productId]
+    );
+    const restated = (column: string) => `CAST(ROUND(${column} * 1.0 * ? / ?) AS INTEGER)`;
+    await this.base.run(
+      `UPDATE cycle_count_items
+       SET expected_quantity = ${restated('expected_quantity')},
+           counted_quantity = ${restated('counted_quantity')},
+           system_quantity = ${restated('system_quantity')},
+           variance = ${restated('counted_quantity')} - ${restated('COALESCE(system_quantity, expected_quantity)')}
+       WHERE product_id = ?`,
+      [newCf, oldCf, newCf, oldCf, newCf, oldCf, newCf, oldCf, newCf, oldCf, productId]
     );
     await this.base.runImmediate(
       `UPDATE batches SET

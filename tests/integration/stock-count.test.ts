@@ -63,6 +63,17 @@ describe('counting while the shop is open', () => {
   });
 });
 
+it('keeps what was counted when the pack size changes', async () => {
+  const { product } = await till.stock({ cf: 1, price: 1000, cost: 500, batches: [5] });
+  const c = await startCount(product.id);
+  await c.count(product.id, 4); // boxes
+  await ctx.services.product.update(product.id, { conversion_factor: 10, rescaleStock: 'keep_packs' } as any, ADMIN);
+  const [item] = (await ctx.services.cycleCount.getById(c.id)).items!;
+  expect(item).toMatchObject({ counted_quantity: 40, system_quantity: 50, variance: -10 });
+  await c.complete();
+  expect(await stockOf(product.id)).toBe(40);
+});
+
 describe('what a count covers', () => {
   it('is every product in stock when none are picked', async () => {
     for (let i = 0; i < 130; i++) await till.stock({ price: 100, batches: [5] });
