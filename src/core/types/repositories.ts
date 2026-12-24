@@ -2,9 +2,6 @@
  * Repository interfaces — one per domain.
  * Repositories are pure data access: SQL in, typed objects out.
  * No business logic, no cross-domain calls, no event emission.
- *
- * All methods are async (Promise-returning) to support both synchronous
- * backends (sql.js) and asynchronous backends (PostgreSQL).
  */
 
 import type { PriceColumns } from '../common/batch-prices';
@@ -33,7 +30,7 @@ import type {
   ProductSupplierRecord,
 } from './models';
 
-// ─── Run result (mirrors sql.js semantics) ───
+// ─── Run result ───
 
 export interface RunResult {
   lastInsertRowid: number;

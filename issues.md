@@ -2,6 +2,10 @@
 
 > Full-system audit performed on **2026-06-20**. Issues sorted by severity.
 
+> **Reviewed again in December 2026.** What was found and fixed then, the points that were still open here,
+> and what was left on purpose: [Review of December 2026](#-review-of-december-2026) at the end of this file.
+> Many files named in the older sections have been split or removed since.
+
 ---
 
 ## 🔴 CRITICAL — Data Loss / Corruption Risk
@@ -661,3 +665,143 @@ but can shift reconciliation by a unit on non-divisible factors. Avoid changing 
 
 **Remaining:** #9 (frontend, verify), #30 (IPC login rate-limit — design choice), #40b (ABI tooling),
 and the two behavioral decisions above.
+
+---
+
+## 🔎 REVIEW OF DECEMBER 2026
+
+> Every fix below was reproduced first, with the real services and the calls the screens send, and has a test
+> that failed before it. Each is a commit of its own, so it can be looked up (`git log --grep`) or reverted alone.
+
+### Open points of the June audit
+
+| Point | Now |
+|---|---|
+| #9 quantity counted twice in `_createBatch` | Not a bug. Goods in go through one function, tested in `tests/integration/goods-in.test.ts` |
+| #23 `sql.js` | Only the maintenance scripts in `scripts/` use it; it isn't shipped with the app any more |
+| #27 firewall rules stay after uninstalling | Unchanged. They have fixed names and don't pile up |
+| #30 limit for wrong passwords | The account locks after the number of attempts saved in Settings, in both modes. The network also limits a device to 10 wrong passwords in 15 minutes |
+| #40 tests that couldn't run | Solved: all suites run on Node's own SQLite (`tests/helpers/better-sqlite3-node.ts`), also in the shop's time zone |
+| Damage to part of a batch | The rest stays on sale |
+| Import in which every row fails | Is recorded in the audit log, as an attempt |
+
+### Money and sales
+
+- A discount on a line was taken off twice: the customer paid 900, 800 was saved. Mixed payments were refused for it.
+- The till and the server rounded discounts differently, in a quarter of the combinations. Both use the same function now, and the server refuses a sale that doesn't come to what the till showed.
+- The return dialog left out the checkout discount (said 1,000, saved 809). A box returned in several parts gave back a little less than was paid.
+- The server took prices with decimals, and prices below the shelf price from people without the discount permission.
+- After "Open Shift" the till didn't know its shift, so the drawer wasn't checked. Cashiers never saw the "not enough cash in the drawer" warning.
+- The Currency field in Settings did nothing and is gone. Receipts now print the shop's header, footer, address and phone.
+
+### Prices and stock
+
+- Changing a pack size kept the old price at the till (a box of 10 sold for the price of a box of 3) and stored prices with decimals.
+- Goods received without a price set the price of the whole product to 0, or lowered it (1,500 became 1,320).
+- A price corrected on an invoice didn't reach the till, and could be emptied.
+- Correcting a batch's expiry or quantity cut it off from later price changes.
+- "Update Prices" took negative prices and prices with decimals.
+- An expiry date that couldn't be read ("13/27") was stored as "never expires", in invoices, imports and forms.
+- On its last day stock was sold at the till but counted as expired elsewhere. "Expired" means before today everywhere.
+- Searching for "5%" found nothing, also at the till.
+- The Stock Ledger showed differences that didn't exist, and real shortages as 0.
+- Unit costs lost a thousandth in 1 % of cases, and decimal costs couldn't be entered in several dialogs.
+
+### Stock count
+
+- Counts were compared with the stock at the start, so sales during the count became shortages.
+- Two people finishing a count together booked its differences twice.
+- A pack-size change during a count booked a missing box as a missing strip.
+- Counting "everything" left out all but the first 100 batches, and products with only expired stock.
+- Two people counting the same product replaced each other's number without a word.
+- "Stock Adjustments" alone couldn't run a count.
+- The screen is new: start with everything, a category, what wasn't counted for a while, or chosen products; scan or type; several people at once; correct, add to or take back an entry; finish early, finish without adjusting, or cancel; count sheets on paper.
+
+### Purchases
+
+- Removing an invoice line left the instalments at the old total.
+- An invoice whose total differs from its lines could never be saved, and neither could one with much of its value parked.
+- A line that met an existing product with another pack size got wrong stock and price.
+- Parked lines forgot the product they were matched to and created a new one.
+- Lines were matched to the first product with a similar name instead of the closest.
+- Default batch numbers collided, and a collision refused the whole invoice.
+- "Add items" changed prices of existing products without asking, and lost everything on Escape or a click beside it.
+- Going back, "Total Only", "Hold", hand-typed items, the purchase date and unsaved categories each lost or changed something that had been entered.
+
+### Imports, quick entry, forms
+
+- CSV files garbled Arabic names and dropped the zeros in front of barcodes. "1,500" was read as 1, dates from Excel came out a day early.
+- A failed row left its product or category behind, and a full disk half an import.
+- "Always create new" never did, update imports ignored prices and overwrote minimum stock with 0.
+- One import could give two products the same barcode. Counted boxes of 10 could arrive as boxes of 3.
+- Forms suggested a price from a fixed 20 % instead of the markup in Settings, and from the first digit typed.
+
+### Reports, dates, audit log
+
+- Recurring expenses were booked a day early, so rent due on the 1st landed in the month before. Deleted ones still counted.
+- One sale showed three different profits on three screens.
+- Every start deleted all audit history older than a year. Sales, refunds and shift closings were recorded twice, automatic backups as manual ones made by nobody.
+- 33 of 80 actions in the audit log had no name, and some filters found nothing.
+- Lists had no fixed order, so pages could repeat or skip rows. Printed lists had only the rows on the screen.
+
+### Data safety
+
+- **Installing over data from the portable version, or copying a database to a new computer before the first start, deleted the database and the licence.** The step that did it is gone.
+- One failed transaction could freeze all writing until a restart, or take somebody else's entry back with it.
+- The last sales could be lost in a power cut.
+- A locked database was taken for a damaged one. Restoring could mix old and new data.
+- Backups stopped the app while they ran, "0 = off" meant every hour, and manual backups were deleted by the rotation.
+
+### Users, permissions, network
+
+- Deactivating and reactivating a user reset their permissions. Renaming a deactivated user activated them.
+- Discounts, bank transfer, other people's sales, cash-exchange rules and costs were only hidden, not refused by the server.
+- Several permissions could be ticked but did nothing or led to error pages.
+- A LAN client answered differently from the server's own window in 45 of about 200 calls.
+- A session that had ended couldn't be left. 100 requests a minute stopped a busy till. A deactivated user could go on for 8 hours.
+- After a lock ran out, one more wrong password locked again. Resetting a password left the account locked.
+- A server port in use was reported as running, and an app that couldn't start closed without a word.
+
+### Interface
+
+- A page that failed took the menu, the session and the cart with it.
+- Messages of the server were always English. About 20 texts, all roles and states and many audit entries were missing in Arabic. Arrows pointed the wrong way, and the Arabic receipt was mirrored wrongly.
+- The side menu was cut off at 1366×768, and buttons of confirmation dialogs touched.
+- Session timeout, lockout limits and other number settings did nothing, or treated 0 as "not set".
+- The login page moved the cursor while typing, so a password could end up in the username field.
+
+### Speed
+
+Two years of data (200,000 sales, 500,000 lines, 3,000 products), in milliseconds. The answers are the same, except that sold-out products now show their last price.
+
+| | Before | Now |
+|---|---:|---:|
+| Stock Ledger | 5,000 | 100 |
+| Stock Ledger, only differences | 9,000–12,000 | 110 |
+| Profit & Loss, 30 days | 1,700 | 50 |
+| Shifts | 500 | 2 |
+| Products of a supplier | 450 | 60 |
+| Dead Capital | 210–270 | 20–30 |
+| Cash Flow, 30 days | 150 | 15 |
+| Dashboard | 76 | 25 |
+| Sales of today | 50 | 0.1 |
+| Opening a receipt | 13 | 0.2 |
+
+At the start the app loads 0.7 MB of code instead of 2.3 MB. The libraries shipped with it shrank from 104 MB to 13 MB. The first start after the update builds the new indexes once, which takes less than a second.
+
+### Past records
+
+At its first start the new version corrects sales with a line discount and the days of recurring expenses, once, after a backup that is kept. See `src/core/repositories/sql/migrations/past-records-correction.ts`. `npm run preview:corrections -- "path to a database"` shows beforehand what would change. Closed shifts keep the variance they were closed with.
+
+### Left on purpose
+
+- Electron 28 gets no security updates any more. An upgrade needs testing on Windows.
+- `xlsx` 0.18.5 has known vulnerabilities; the fixed version isn't on npm.
+- `ValuationTab` and `DiagnosticsTab` exist, but no menu opens them.
+- `must_change_password` is asked for by the screens, not enforced by the server.
+- The device ID for the licence is read with `wmic`, which new Windows 11 versions no longer have. All of them get the same ID. A change would invalidate licences that are already activated.
+- Importing the same file twice with "Update and add stock" adds the stock twice; the option says so.
+- Stock counts from before the update that have a row for every batch are still compared with the whole stock of the product.
+- A LAN client reads the settings when somebody logs in, not while they work.
+- Dates show English month names on some Arabic pages.
+- REST has two addresses for resetting a password and unlocking an account (`/auth` and `/users`).
