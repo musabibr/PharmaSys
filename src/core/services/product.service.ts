@@ -222,17 +222,17 @@ export class ProductService {
 
   /**
    * The product that goods are: the one with their barcode, or else with their
-   * name, completed with what it lacks; otherwise a new one. Two active products
-   * can't share a name (there is a unique index), so goods named like an
-   * existing product belong to it. Part of the caller's transaction.
+   * name, completed with what it lacks (see complete); otherwise a new one. Two
+   * active products can't share a name (there is a unique index), so goods named
+   * like an existing product belong to it. Part of the caller's transaction.
    */
-  async findOrCreate(details: ProductDetails, userId: number): Promise<{ product: ReceivingProduct; matchedBy: 'barcode' | 'name' | null }> {
+  async findOrCreate(details: ProductDetails, userId: number, replace = false): Promise<{ product: ReceivingProduct; matchedBy: 'barcode' | 'name' | null }> {
     const name = Validate.requiredString(details.name, 'Product name', 200);
     const barcode = Validate.optionalString(details.barcode, 'Barcode', 100) ?? undefined;
     const sameBarcode = barcode ? await this.repo.findByBarcode(barcode) : undefined;
     const existing = sameBarcode ?? await this.repo.findByName(name);
     if (existing) {
-      await this.complete(existing, details, userId);
+      await this.complete(existing, details, userId, replace);
       return { product: existing, matchedBy: sameBarcode ? 'barcode' : 'name' };
     }
 
@@ -253,33 +253,39 @@ export class ProductService {
   }
 
   /**
-   * Fill in what a product lacks: its generic (scientific) name, its category
-   * and its barcode, unless another product has that barcode. What is already
-   * set is never overwritten: the product record stays the authority.
+   * Fill in what a product lacks: its generic (scientific) name, instructions,
+   * category and barcode, unless another product has that barcode. What is
+   * already set stays, as the product record is the authority. With `replace`,
+   * the generic name, the instructions and the minimum stock given replace it.
    */
-  async complete(product: Product, details: Pick<ProductDetails, 'generic_name' | 'category_name' | 'barcode'>, userId: number): Promise<void> {
+  async complete(product: Product, details: Omit<ProductDetails, 'name'>, userId: number, replace = false): Promise<void> {
     const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
-    const generic = text(details.generic_name).slice(0, 200);
-    const category = text(details.category_name);
-    const barcode = text(details.barcode);
     const change: UpdateProductInput = {};
     const oldValues: Record<string, unknown> = {};
     const newValues: Record<string, unknown> = {};
-    if (generic && !text(product.generic_name)) {
-      change.generic_name = generic;
-      oldValues.generic_name = product.generic_name ?? null;
-      newValues.generic_name = generic;
+    const set = <K extends keyof UpdateProductInput & keyof Product>(field: K, value: UpdateProductInput[K]) => {
+      change[field] = value;
+      oldValues[field] = product[field] ?? null;
+      newValues[field] = value;
+    };
+
+    const generic = text(details.generic_name).slice(0, 200);
+    if (generic && generic !== text(product.generic_name) && (replace || !text(product.generic_name))) set('generic_name', generic);
+    const instructions = text(details.usage_instructions);
+    if (instructions && instructions !== text(product.usage_instructions) && (replace || !text(product.usage_instructions))) set('usage_instructions', instructions);
+    if (replace && details.min_stock_level !== undefined) {
+      const minimum = Validate.nonNegativeNumber(details.min_stock_level, 'Min stock level');
+      if (minimum !== product.min_stock_level) set('min_stock_level', minimum);
     }
+    const category = text(details.category_name);
     if (category && !product.category_id) {
       change.category_id = await this._categoryId(category);
       oldValues.category_id = product.category_id ?? null;
       newValues.category_name = category;
     }
-    if (barcode && !text(product.barcode) && !(await this.repo.findByBarcode(barcode))) {
-      change.barcode = barcode;
-      oldValues.barcode = product.barcode ?? null;
-      newValues.barcode = barcode;
-    }
+    const barcode = text(details.barcode);
+    if (barcode && !text(product.barcode) && !(await this.repo.findByBarcode(barcode))) set('barcode', barcode);
+
     if (Object.keys(change).length === 0) return;
     await this.repo.update(product.id, change);
     this.bus.emit('entity:mutated', {
@@ -322,34 +328,43 @@ export class ProductService {
   }
 
   private async _importRow(item: BulkCreateProductInput, userId: number): Promise<{ id: number; created: boolean }> {
-    const goods = {
+    let product: ReceivingProduct;
+    let created = false;
+    if (item.product_id) {
+      const known = await this.getForReceiving(item.product_id);
+      await this.complete(known, item, userId, item.update);
+      product = known;
+    } else {
+      const found = await this.findOrCreate(item, userId, item.update);
+      product = found.product;
+      created = !found.matchedBy;
+    }
+
+    const given = {
       ...item,
       expiry_date: batchExpiry(item.expiry_date, item.name),
       quantity_base: Validate.nonNegativeNumber(item.quantity_base ?? 0, 'Quantity'),
       cost_per_parent: item.cost_per_parent ?? 0,
     };
-    if (item.product_id) { // quick entry, in the product's own units
-      const product = await this.getForReceiving(item.product_id);
-      await this.complete(product, item, userId);
-      if (goods.quantity_base > 0) await this.batches.receive(product, goods, userId);
-      return { id: product.id, created: false };
-    }
-    const { product, matchedBy } = await this.findOrCreate(item, userId);
+    const goods = created ? given : ProductService._inPacksOf(product, given);
     if (goods.quantity_base > 0) {
-      // Every batch of a file has its own price, so an exported file comes back as it was.
-      await this.batches.receive(product, matchedBy ? ProductService._inPacksOf(product, goods) : goods, userId, { keepOtherPrices: true });
+      await this.batches.receive(product, goods, userId, { keepOtherPrices: item.keep_other_prices });
+    } else if (item.update && !created && goods.selling_price_parent) {
+      await this.batches.updateSellingPricesByProduct(product.id, goods.selling_price_parent, goods.selling_price_child ?? null, userId);
     }
-    return { id: product.id, created: !matchedBy };
+    return { id: product.id, created };
   }
 
   /** Goods counted in the packs of their row (a box of 10 strips), in those of their product (a box of 3). */
   private static _inPacksOf<T extends BulkCreateProductInput & { quantity_base: number; cost_per_parent: number }>(product: ReceivingProduct, goods: T): T {
+    if (!goods.parent_unit && !goods.conversion_factor) return goods; // counted in the product's own
     const packSize = product.conversion_factor || 1;
     const from = { parentUnit: goods.parent_unit ?? '', childUnit: goods.child_unit ?? '', convFactor: goods.conversion_factor || 1 };
     const line = restateLine(
       { quantity: goods.quantity_base / from.convFactor, cost: goods.cost_per_parent, sellPrice: goods.selling_price_parent ?? 0, sellPriceChild: goods.selling_price_child ?? 0 },
       from, { parentUnit: product.parent_unit ?? '', childUnit: product.child_unit ?? '', convFactor: packSize },
     );
+    if (from.convFactor === packSize && line.cost === goods.cost_per_parent) return goods; // the same packs
     return {
       ...goods,
       quantity_base: Math.round(line.quantity * packSize),

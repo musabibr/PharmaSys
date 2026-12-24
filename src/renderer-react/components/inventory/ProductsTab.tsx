@@ -17,12 +17,11 @@ import {
   X,
 } from 'lucide-react';
 import type { Product, Category } from '@/api/types';
-import { api } from '@/api';
+import { api, localMessage } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
 import { formatQuantity } from '@/lib/utils';
 import { usePermission } from '@/hooks/usePermission';
 import { useNavigate } from 'react-router-dom';
-import { BulkImportDialog } from './BulkImportDialog';
 import { ProductExportDialog } from './ProductExportDialog';
 import { ProductImportDialog } from './ProductImportDialog';
 import { useDebounce } from '@/hooks/useDebounce';
@@ -326,7 +325,7 @@ function BulkDeleteProductsDialog({
       if (result.errors && result.errors.length > 0) {
         for (const err of result.errors) {
           const product = toDelete.find((p) => p.id === err.id);
-          toast.error(`${product?.name ?? `#${err.id}`}: ${err.reason}`);
+          toast.error(`${product?.name ?? `#${err.id}`}: ${localMessage(err.reason)}`);
         }
       }
       setToDelete([]);
@@ -493,8 +492,7 @@ export function ProductsTab() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
   const [categoryDialogOpen, setCategoryDialogOpen] = useState(false);
-  const [bulkImportOpen, setBulkImportOpen] = useState(false);
-  const [smartImportOpen, setSmartImportOpen] = useState(false);
+  const [importing, setImporting] = useState<'smart' | 'bulk' | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const navigate = useNavigate();
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
@@ -649,11 +647,11 @@ export function ProductsTab() {
           )}
           {canImport && (
             <>
-              <Button size="sm" variant="outline" onClick={() => setSmartImportOpen(true)}>
+              <Button size="sm" variant="outline" onClick={() => setImporting('smart')}>
                 <Upload className="me-1.5 h-4 w-4" />
                 {t('Smart Import')}
               </Button>
-              <Button data-tour="inv-bulk-import" size="sm" variant="outline" onClick={() => setBulkImportOpen(true)}>
+              <Button data-tour="inv-bulk-import" size="sm" variant="outline" onClick={() => setImporting('bulk')}>
                 <Upload className="me-1.5 h-4 w-4" />
                 {t('Bulk Import')}
               </Button>
@@ -839,22 +837,14 @@ export function ProductsTab() {
         onCreated={handleCategoryCreated}
       />
 
-      <BulkImportDialog
-        open={bulkImportOpen}
-        onOpenChange={setBulkImportOpen}
-        onImported={() => fetchProducts()}
-      />
-
       <ProductExportDialog
         open={exportOpen}
         onOpenChange={setExportOpen}
       />
 
-      <ProductImportDialog
-        open={smartImportOpen}
-        onOpenChange={setSmartImportOpen}
-        onImported={() => fetchProducts()}
-      />
+      {importing && (
+        <ProductImportDialog withOptions={importing === 'smart'} onClose={() => setImporting(null)} onImported={() => fetchProducts()} />
+      )}
 
       <BulkDeleteProductsDialog
         open={bulkDeleteOpen}

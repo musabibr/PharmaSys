@@ -1,6 +1,7 @@
 import type { IpcRouter }        from '../ipc-router';
 import type { ServiceContainer } from '../../../core/services/index';
 import type { CreateProductInput, UpdateProductInput, BulkCreateProductInput, ProductFilters } from '../../../core/types/models';
+import { assertImportAllowed } from '../../../core/common/product-permissions';
 
 export function registerProductHandlers(router: IpcRouter, services: ServiceContainer): void {
   // Read-only — any authenticated user can browse products (needed for POS)
@@ -38,6 +39,7 @@ export function registerProductHandlers(router: IpcRouter, services: ServiceCont
   }, { permission: 'inventory.products.delete' });
 
   router.handle('products:bulkCreate', async (user, items: BulkCreateProductInput[]) => {
+    assertImportAllowed(user!, items);
     return await services.product.bulkCreate(items, user!.id);
   }, { permission: 'inventory.products.bulk_import' });
 

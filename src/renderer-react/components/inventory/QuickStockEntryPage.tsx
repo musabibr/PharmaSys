@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Search, Plus, Trash2, Check, Loader2, PackagePlus, ArrowLeft } from 'lucide-react';
 import type { Product } from '@/api/types';
-import { api } from '@/api';
+import { api, localMessage } from '@/api';
 import { loadProducts } from '@/stores/products.store';
 import { formatCurrency, formatQuantity, unitLabel, parseCost } from '@/lib/utils';
 import { nextBatchNumber } from '@/lib/batch-number';
@@ -212,7 +212,7 @@ export function QuickStockEntryPage() {
         selling_price_child: r.cf > 1 && r.sellSmall > 0 ? r.sellSmall : undefined,
       }));
 
-      const results = await api.products.bulkCreate(items as unknown[]);
+      const results = await api.products.bulkCreate(items);
       const ok = results.filter((x) => x.success).length;
       const failed = results.length - ok;
 
@@ -222,7 +222,7 @@ export function QuickStockEntryPage() {
       if (failed > 0) {
         const firstFail = results.find((x) => !x.success);
         toast.error(t('{{count}} row(s) failed', { count: failed })
-          + (firstFail?.error ? `: ${firstFail.error}` : ''));
+          + (firstFail?.error ? `: ${localMessage(firstFail.error)}` : ''));
       }
       if (ok > 0) {
         // Keep only the failed rows so they can be corrected and retried.

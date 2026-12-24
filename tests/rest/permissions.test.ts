@@ -161,6 +161,18 @@ describe.each([['the server\'s window', () => office], ['a LAN client', () => ti
     await expect(ask().purchases.completePendingItem(parked.id, line as any)).resolves.toMatchObject({ id });
   });
 
+  it('updates existing products from a file only with the rights to edit and price them', async () => {
+    const row = { product_id: product, name: 'x', quantity_base: 0, generic_name: `Generic ${_name}`, selling_price_parent: 1000 };
+    const rows = [row, { ...row, update: true }];
+    await mayDo('inventory.products.bulk_import');
+    await expect(ask().products.bulkCreate([row] as any)).resolves.toMatchObject([{ success: true, created: false }]);
+    await refused(ask().products.bulkCreate(rows as any)).toMatchObject({ code: 'PERMISSION_ERROR' });
+    await mayDo('inventory.products.bulk_import', 'inventory.products.manage');
+    await refused(ask().products.bulkCreate(rows as any)).toMatchObject({ code: 'PERMISSION_ERROR' });
+    await mayDo('inventory.products.bulk_import', 'inventory.products.manage', 'inventory.batches.manage');
+    await expect(ask().products.bulkCreate(rows as any)).resolves.toMatchObject([{ success: true }, { success: true }]);
+  });
+
   it('keeps "own" to the user\'s own sales and shifts', async () => {
     if (!await ctx.services.shift.getCurrent(1)) await ctx.services.shift.open(1, 7000);
     const mine = (await ctx.services.shift.getCurrent(sara))!.id;

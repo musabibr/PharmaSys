@@ -196,6 +196,7 @@
   "Item quantity must be greater than 0 for \"{{1}}\"": "يجب أن تكون كمية الصنف «{{1}}» أكبر من الصفر",
   "Item cost must be greater than 0 for \"{{1}}\"": "يجب أن تكون تكلفة الصنف «{{1}}» أكبر من الصفر",
   "Changing a product's units is not available here": "لا يمكن تغيير وحدات المنتج من هنا",
+  "Updating existing products needs permission to manage products and batches": "تحديث المنتجات الموجودة يحتاج صلاحية إدارة المنتجات والدفعات",
   "\"{{1}}\" has been deleted, so nothing can be received for it": "تم حذف «{{1}}»، لذلك لا يمكن استلام كمية منه",
   "Item {{1}} must have either product_id or new_product": "الصنف {{1}} بلا منتج",
   "Payment plan is required": "يجب تحديد خطة السداد",

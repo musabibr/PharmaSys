@@ -9,6 +9,11 @@ if (!window.api) {
   console.warn('[PharmaSys] window.api is not available — preload script did not run. Running outside Electron?');
 }
 
+/** A message of the server in the language of the screen. Errors that are thrown have it already; those inside of an answer don't. */
+export function localMessage(message: string): string {
+  return i18n.language === 'ar' ? serverMessageInArabic(message) : message;
+}
+
 /** The bridge, with its error messages in the language of the screen. */
 function withLocalErrors<Part extends object>(part: Part): Part {
   return Object.fromEntries(Object.entries(part).map(([name, member]) => [
@@ -18,7 +23,7 @@ function withLocalErrors<Part extends object>(part: Part): Part {
       : (...args: unknown[]) => {
           const answer = member(...args);
           return typeof answer?.catch !== 'function' ? answer : answer.catch((err: unknown) => {
-            if (i18n.language === 'ar' && err instanceof Error) err.message = serverMessageInArabic(err.message);
+            if (err instanceof Error) err.message = localMessage(err.message);
             throw err;
           });
         },

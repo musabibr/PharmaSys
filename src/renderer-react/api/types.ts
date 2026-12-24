@@ -1,3 +1,6 @@
+import type { BulkCreateProductInput, ImportedRow } from '../../core/types/models';
+export type { BulkCreateProductInput, ImportedRow };
+
 // ─── Domain types (public-facing subset from core/types/models.ts) ──────────
 // These are duplicated from the backend to decouple the Vite build pipeline.
 
@@ -702,8 +705,9 @@ export interface CreatePurchaseItemInput {
   product_id?: number;
   /** Given to an existing product that has no barcode yet. */
   barcode?: string;
-  /** Generic (scientific) name and category: an existing product takes them only when it has none. */
+  /** Details: an existing product takes them only when it has none. */
   generic_name?: string;
+  usage_instructions?: string;
   category_name?: string;
   new_product?: {
     name: string;
@@ -722,6 +726,8 @@ export interface CreatePurchaseItemInput {
   selling_price_child?: number;
   expiry_date: string;
   batch_number?: string;
+  /** The product's other batches keep their prices. */
+  keep_other_prices?: boolean;
   /** The units the numbers above are in (product_id lines); restated on the server where the product's differ. */
   line_units?: {
     parent_unit: string;
@@ -1101,7 +1107,7 @@ export interface PharmaSysApi {
     delete(id: number): Promise<{ success: boolean }>;
     search(query: string): Promise<Product[]>;
     findByBarcode(barcode: string): Promise<Product | null>;
-    bulkCreate(items: unknown[]): Promise<Array<{ success: boolean; name: string; id?: number; error?: string }>>;
+    bulkCreate(items: BulkCreateProductInput[]): Promise<ImportedRow[]>;
     getDeleteInfo(id: number): Promise<{ has_stock: boolean; batch_count: number; txn_count: number } | undefined>;
     bulkDelete(ids: number[]): Promise<{ deleted: number[]; errors: Array<{ id: number; reason: string }> }>;
   };

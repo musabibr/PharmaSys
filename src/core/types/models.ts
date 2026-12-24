@@ -690,18 +690,20 @@ export interface ProductDetails {
 }
 
 export interface BulkCreateProductInput extends ProductDetails {
-  /** When set, add stock to this exact existing product (Quick Stock Entry) instead
-   *  of matching by barcode/name. Also triggers selling-price propagation to the
-   *  product's other active batches, keeping its shelf price consistent. */
+  /** This existing product, instead of the one with the row's barcode or name. */
   product_id?: number;
+  /** For an existing product: replace its generic name, instructions, minimum stock and price with the row's. */
+  update?: boolean;
+  /** The product's other batches keep their prices, instead of taking the one of these goods. */
+  keep_other_prices?: boolean;
   batch_number?: string;
   expiry_date?: string;
-  /** In small units of the row's own packs. 0 or left out: the product only. */
+  /** In small units. 0 or left out: the product only. */
   quantity_base?: number;
   cost_per_parent?: number;
   /** Optional explicit small-unit cost; derived from the parent cost when omitted. */
   cost_per_child?: number;
-  /** Left out or 0: the cost plus the usual markup. */
+  /** Left out or 0: as much as now, or the cost plus the usual markup (see usualPrices). */
   selling_price_parent?: number;
   /** Optional explicit small-unit price; derived from the parent price when omitted. */
   selling_price_child?: number;
@@ -1146,8 +1148,9 @@ export interface UpdatePurchaseInput {
 export interface CreatePurchaseItemInput {
   product_id?: number;
   barcode?: string;
-  /** Generic (scientific) name and category from the invoice: an existing product takes them only when it has none. */
+  /** Details from the invoice: an existing product takes them only when it has none. */
   generic_name?: string;
+  usage_instructions?: string;
   category_name?: string;
   new_product?: ProductDetails;
   quantity: number;             // in parent units
@@ -1156,6 +1159,8 @@ export interface CreatePurchaseItemInput {
   selling_price_child?: number;
   expiry_date: string;
   batch_number?: string;
+  /** The product's other batches keep their prices. */
+  keep_other_prices?: boolean;
   /**
    * The units the quantity, cost and prices above are given in (product_id
    * lines; new_product has its own). Where the product's differ, the line is

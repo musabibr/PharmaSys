@@ -80,14 +80,20 @@ describe('a product that exists already', () => {
     expect(await prices(zinc.id)).toEqual([[450, 150]]);
   });
 
-  it('keeps the prices of its other batches, unless it is quick entry', async () => {
+  it('sells all its stock at the new price, unless the row says otherwise', async () => {
     await load({ name: 'Zinc', selling_price_parent: 1500 });
     const zinc = await product('Zinc');
-    await load({ name: 'Zinc', selling_price_parent: 1800, selling_price_child: 200 });
+    await load({ name: 'Zinc', selling_price_parent: 1800, selling_price_child: 200, keep_other_prices: true });
     expect(await prices(zinc.id)).toEqual([[1500, 150], [1800, 200]]);
     await load({ product_id: zinc.id, selling_price_parent: 2000 });
     expect(await prices(zinc.id)).toEqual([[2000, 200], [2000, 200], [2000, 200]]);
     expect(await audited('PROPAGATE_SELLING_PRICE')).toHaveLength(1);
+  });
+
+  it('keeps its price when the row has none', async () => {
+    await load({ name: 'Zinc', selling_price_parent: 1500, selling_price_child: 170 });
+    await load({ name: 'Zinc', selling_price_parent: undefined, cost_per_parent: 1100 });
+    expect(await prices((await product('Zinc')).id)).toEqual([[1500, 170], [1500, 170]]);
   });
 
   it('cannot be a deleted one', async () => {
@@ -96,6 +102,53 @@ describe('a product that exists already', () => {
     await ctx.services.product.delete(zinc.id, ADMIN);
     const [result] = await load({ product_id: zinc.id });
     expect(result).toMatchObject({ success: false, error: '"Zinc" has been deleted, so nothing can be received for it' });
+  });
+});
+
+describe('a row that updates its product', () => {
+  const old = { name: 'Zinc', generic_name: 'Zn', usage_instructions: 'Daily', min_stock_level: 5, category_name: 'Minerals', barcode: '622', batch_number: 'A' };
+
+  it('replaces the generic name, instructions, minimum stock and price, and nothing else', async () => {
+    await load(old, { ...old, batch_number: 'B', keep_other_prices: true, selling_price_parent: 1600 });
+    const { id } = await product('Zinc');
+    const [result] = await load({
+      product_id: id, name: 'ZINC 20', update: true, quantity_base: 0, selling_price_parent: 1900, selling_price_child: 210,
+      generic_name: 'Zinc sulphate', usage_instructions: 'Twice a day', min_stock_level: 8, category_name: 'Vitamins', barcode: '999', conversion_factor: 10,
+    });
+    expect(result).toMatchObject({ success: true, id, created: false });
+    expect(await product('Zinc')).toMatchObject({
+      name: 'Zinc', generic_name: 'Zinc sulphate', usage_instructions: 'Twice a day', min_stock_level: 8, category_name: 'Minerals', barcode: '622',
+    });
+    expect(await prices(id)).toEqual([[1900, 210], [1900, 210]]);
+    const [entry] = await audited('UPDATE_PRODUCT');
+    expect([JSON.parse(entry.old_values!), JSON.parse(entry.new_values!)]).toEqual([
+      { generic_name: 'Zn', usage_instructions: 'Daily', min_stock_level: 5 },
+      { generic_name: 'Zinc sulphate', usage_instructions: 'Twice a day', min_stock_level: 8 },
+    ]);
+  });
+
+  it('leaves alone what the file does not say, and logs nothing when nothing changes', async () => {
+    await load(old);
+    const { id } = await product('Zinc');
+    await load({ product_id: id, update: true, quantity_base: 0, selling_price_parent: undefined, min_stock_level: undefined });
+    await load({ ...old, product_id: id, update: true, quantity_base: 0 });
+    expect(await product('Zinc')).toMatchObject({ generic_name: 'Zn', usage_instructions: 'Daily', min_stock_level: 5, selling_price: 1500 });
+    expect([await audited('UPDATE_PRODUCT'), await audited('BULK_UPDATE_BATCH_PRICES')]).toEqual([[], []]);
+  });
+
+  it('prices the packs of the product when the file counts in others', async () => {
+    await load({ ...old, conversion_factor: 3, selling_price_parent: 400 });
+    const { id } = await product('Zinc');
+    await load({ product_id: id, update: true, quantity_base: 0, conversion_factor: 10, selling_price_parent: 1500 });
+    expect(await prices(id)).toEqual([[450, 150]]);
+  });
+
+  it('is undone completely when it fails', async () => {
+    await load(old);
+    const { id } = await product('Zinc');
+    const [failed] = await load({ ...old, product_id: id, update: true, generic_name: 'New', selling_price_parent: 2000 }); // batch A again
+    expect(failed.error).toBe('Batch number "A" already exists for "Zinc". Use another number.');
+    expect(await product('Zinc')).toMatchObject({ generic_name: 'Zn', selling_price: 1500 });
   });
 });
 

@@ -3,7 +3,7 @@
  *
  * This is the SINGLE SOURCE OF TRUTH for the columns used by:
  *   - ProductExportDialog  (export current products + their batches)
- *   - ProductImportDialog / BulkImportDialog  ("Download Template" + parsing)
+ *   - ProductImportDialog  ("Download Template" + parsing)
  *
  * Because export, template, and import all derive their headers from the same
  * list, a file exported (or templated) by the app re-imports cleanly — the
@@ -16,6 +16,7 @@
  */
 
 import type { Product, Batch } from '@/api/types';
+import { packPrice, unitPrice } from '../../../core/common/batch-prices';
 
 export type ColumnLevel = 'product' | 'batch';
 
@@ -25,8 +26,7 @@ export interface IeColumn {
   /** Exact Excel header text (English). Used verbatim for export + template,
    *  and as the primary key for exact-match import resolution. */
   header: string;
-  /** Lowercased substrings used as a fallback when an exact header match is not
-   *  found (covers hand-made files, including a few Arabic aliases). */
+  /** What the headings of files made by hand contain, in lower case (see matchColumns). */
   keywords: string[];
   level: ColumnLevel;
   /** Whether the column is required (cannot be deselected in the export UI). */
@@ -52,7 +52,7 @@ export function baseToSmallRemainder(quantityBase: number, conversionFactor: num
 export const PRODUCT_IE_COLUMNS: IeColumn[] = [
   {
     id: 'name', header: 'Product Name', level: 'product', required: true,
-    keywords: ['product name', 'product', 'اسم المنتج', 'الاسم', 'اسم'],
+    keywords: ['product name', 'product', 'item name', 'item', 'name', 'اسم المنتج', 'المنتج', 'اسم الصنف', 'الصنف', 'الاسم', 'اسم'],
     exportValue: (p) => p.name ?? '',
   },
   {
@@ -117,15 +117,13 @@ export const PRODUCT_IE_COLUMNS: IeColumn[] = [
   },
   {
     id: 'selling_price_parent', header: 'Sell Price per Parent Unit (SDG)', level: 'batch',
-    // Note: 'sell price'/'selling price' also appear in the small-unit header, so
-    // exact-header match (handled by resolveImportRow) disambiguates the two.
     keywords: ['sell price per parent', 'selling price per parent', 'sell price', 'selling price', 'sell_price', 'selling_price', 'سعر بيع الوحدة الكبيرة', 'سعر البيع'],
-    exportValue: (p, b) => b?.selling_price_parent ?? p.selling_price ?? '',
+    exportValue: (p, b) => (b ? packPrice(b) : p.selling_price) || '',
   },
   {
     id: 'selling_price_child', header: 'Sell Price per Small Unit (SDG)', level: 'batch',
     keywords: ['sell price per small', 'selling price per small', 'small unit price', 'small price', 'sell price child', 'sell_price_child', 'small sell', 'سعر بيع الوحدة الصغيرة', 'سعر القطعة'],
-    exportValue: (p, b) => b?.selling_price_child ?? p.selling_price_child ?? '',
+    exportValue: (p, b) => (b ? unitPrice(b) : p.selling_price_child) || '',
   },
   {
     id: 'usage_instructions', header: 'Usage Instructions', level: 'product',
@@ -133,14 +131,6 @@ export const PRODUCT_IE_COLUMNS: IeColumn[] = [
     exportValue: (p) => p.usage_instructions ?? '',
   },
 ];
-
-const COLS_BY_ID: Record<string, IeColumn> = Object.fromEntries(
-  PRODUCT_IE_COLUMNS.map((c) => [c.id, c]),
-);
-
-export function getColumn(id: string): IeColumn | undefined {
-  return COLS_BY_ID[id];
-}
 
 /** Exact header labels in canonical order — used for export + template headers. */
 export const TEMPLATE_HEADERS: string[] = PRODUCT_IE_COLUMNS.map((c) => c.header);
@@ -156,7 +146,7 @@ export const TEMPLATE_EXAMPLE_ROW: Array<string | number> = [
   10,                  // Conv Factor
   5,                   // Min Stock Level
   'B001',              // Batch Number
-  '2027-06-30',        // Expiry Date
+  `${new Date().getFullYear() + 2}-06-30`, // Expiry Date
   50,                  // Qty (Parent Units)
   5,                   // Qty (Small Units)
   1200,                // Cost per Parent Unit
@@ -166,41 +156,26 @@ export const TEMPLATE_EXAMPLE_ROW: Array<string | number> = [
 ];
 
 /**
- * Resolve a raw spreadsheet row (object keyed by header text, as returned by
- * XLSX.utils.sheet_to_json) into a map keyed by column id.
- *
- * Two passes, each claiming a header so no header feeds two columns:
- *   1. Exact header match (case-insensitive, trimmed) — guarantees that files
- *      produced by the app's own export/template map perfectly.
- *   2. Keyword substring fallback — for hand-made or translated files.
+ * Which heading of a file holds which column, by column id. The app's own
+ * headings come first; for the others the longest matching keyword decides, so
+ * "Small Unit Price" is a price and not the small unit.
  */
-export function resolveImportRow(raw: Record<string, unknown>): Record<string, unknown> {
-  const keys = Object.keys(raw);
-  const claimed = new Set<string>();
-  const result: Record<string, unknown> = {};
+export function matchColumns(headings: string[]): Record<string, string> {
+  const matches = headings.flatMap((heading) => {
+    const text = heading.trim().toLowerCase();
+    return PRODUCT_IE_COLUMNS.flatMap((column) => [
+      ...(text === column.header.toLowerCase() ? [{ heading, id: column.id, weight: 1e6 }] : []),
+      ...column.keywords.filter((word) => text.includes(word))
+        .map((word) => ({ heading, id: column.id, weight: word.length + (text === word ? 1000 : 0) })),
+    ]);
+  }).sort((a, b) => b.weight - a.weight);
 
-  // Pass 1 — exact header match.
-  for (const col of PRODUCT_IE_COLUMNS) {
-    const k = keys.find(
-      (key) => !claimed.has(key) && key.trim().toLowerCase() === col.header.toLowerCase(),
-    );
-    if (k !== undefined) {
-      result[col.id] = raw[k];
-      claimed.add(k);
-    }
+  const columns: Record<string, string> = {};
+  const taken = new Set<string>();
+  for (const { heading, id } of matches) {
+    if (id in columns || taken.has(heading)) continue;
+    columns[id] = heading;
+    taken.add(heading);
   }
-
-  // Pass 2 — keyword substring fallback on still-unclaimed headers.
-  for (const col of PRODUCT_IE_COLUMNS) {
-    if (col.id in result) continue;
-    const k = keys.find(
-      (key) => !claimed.has(key) && col.keywords.some((w) => key.toLowerCase().includes(w)),
-    );
-    if (k !== undefined) {
-      result[col.id] = raw[k];
-      claimed.add(k);
-    }
-  }
-
-  return result;
+  return columns;
 }

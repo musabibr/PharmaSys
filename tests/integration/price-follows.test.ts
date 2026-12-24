@@ -86,8 +86,8 @@ describe('correcting the newest batch', () => {
   it('leaves the prices of the others alone when its price stays the same', async () => {
     // An import from Excel keeps the price of every batch in the file.
     await ctx.services.product.bulkCreate([
-      { name: 'Amoxil', parent_unit: 'Box', child_unit: 'Strip', conversion_factor: 3, quantity_base: 30, expiry_date: day(400), cost_per_parent: 1000, selling_price_parent: 1500 },
-      { name: 'Amoxil', parent_unit: 'Box', child_unit: 'Strip', conversion_factor: 3, quantity_base: 30, expiry_date: day(800), cost_per_parent: 1000, selling_price_parent: 1800 },
+      { name: 'Amoxil', parent_unit: 'Box', child_unit: 'Strip', conversion_factor: 3, quantity_base: 30, expiry_date: day(400), cost_per_parent: 1000, selling_price_parent: 1500, keep_other_prices: true },
+      { name: 'Amoxil', parent_unit: 'Box', child_unit: 'Strip', conversion_factor: 3, quantity_base: 30, expiry_date: day(800), cost_per_parent: 1000, selling_price_parent: 1800, keep_other_prices: true },
     ] as never, ADMIN);
     const [first, second] = (await ctx.services.batch.getByProduct((await ctx.services.product.search('Amoxil'))[0].id)).sort((a, b) => a.id - b.id);
     expect([charged(first), charged(second)]).toEqual([[1500, 500], [1800, 600]]);

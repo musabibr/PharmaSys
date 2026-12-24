@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { api } from '@/api';
+import { api, localMessage } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
 import type { Product, Batch, ProductMovements, AuditEntry } from '@/api/types';
 import { formatCurrency, formatCost, formatDate, formatQuantity, unitLabel, displayInvoiceId } from '@/lib/utils';
@@ -252,7 +252,7 @@ export function ProductProfilePage() {
       toast.success(t('Batch deleted'));
       loadBatches();
     } else {
-      toast.error(result.errors[0]?.reason || t('Failed to delete batch'));
+      toast.error(localMessage(result.errors[0]?.reason ?? '') || t('Failed to delete batch'));
     }
   }
 

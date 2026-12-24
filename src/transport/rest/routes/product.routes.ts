@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { ServiceContainer } from '../../../core/services/index';
 import type { ProductFilters } from '../../../core/types/models';
+import { assertImportAllowed } from '../../../core/common/product-permissions';
 import { requireAuth, requireMicroPerm } from '../../middleware/auth.middleware';
 import { filtersFrom, handle } from '../../middleware/route-helpers';
 
@@ -43,6 +44,7 @@ export function productRoutes(services: ServiceContainer): Router {
   }));
 
   router.post('/bulk', requireMicroPerm('inventory.products.bulk_import'), handle(async (req, res) => {
+    assertImportAllowed(req.user!, req.body);
     res.status(201).json({ data: await services.product.bulkCreate(req.body, req.user!.id) });
   }));
 

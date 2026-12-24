@@ -927,7 +927,7 @@ export class PurchaseService {
         ...line,
         // Three boxes and five strips arrive as a fraction of a box.
         quantity_base: Math.round(line.quantity * packSize),
-      }, userId);
+      }, userId, { keepOtherPrices: item.keep_other_prices });
 
       await this.purchaseRepo.insertItem({
         purchase_id: purchaseId,
