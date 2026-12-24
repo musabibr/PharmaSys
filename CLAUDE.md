@@ -28,6 +28,10 @@ You are a specialist developer for **PharmaSys**, a Pharmacy Management System b
 
 10. **The data layer is async.** better-sqlite3 is synchronous, but `BaseRepository` returns Promises and queues transactions so that they never interleave. Repositories and services are `async` and must be `await`ed.
 
+11. **A change can arrive twice.** A till repeats what got no answer. REST changes go through `onlyOnce` (`transport/middleware/only-once.ts`), which saves the answer in the same transaction as the change; a cart is sold once by its `cart_id`. Don't add a way of saving that goes around them.
+
+12. **Two people have the same form open.** Send only what was changed, with `changesOf()`; the service checks with `checkUnchanged()` (`core/common/edits.ts`).
+
 ---
 
 ## Project Architecture
@@ -116,6 +120,10 @@ Use these, don't write them again. Everything in `core/common` is pure and works
 | Settings that are numbers: default and limits | `core/common/number-settings.ts` |
 | Permission keys and what they include | `core/common/permissions.ts`, and `*-permissions.ts` for what one service call allows |
 | "All records" and "own records" permissions | `transport/own-records.ts` |
+| Dividing the stock into parts to count | `core/common/count-parts.ts` |
+| Products with nearly the same name | `core/common/product-names.ts`, merging: `product-merge.ts` |
+| What was changed in a form, and conflicts | `core/common/edits.ts` |
+| Text typed with the other keyboard layout | `core/common/keyboard.ts` |
 | Hashing passwords and security answers | `core/common/passwords.ts` |
 | Old and new values for the audit log | `core/common/audit-diff.ts` |
 | SQLite constraint errors in plain words | `core/common/sql-errors.ts` |
@@ -123,6 +131,8 @@ Use these, don't write them again. Everything in `core/common` is pure and works
 | Text search, "since / until this day" in SQL | `repositories/sql/search.ts` |
 | Printing (escapes everything), receipts | `renderer-react/lib/print.ts`, `lib/receipt.ts` |
 | Reading and writing Excel and CSV files | `renderer-react/lib/spreadsheet.ts` |
+| Typing in number boxes that show 0 | `components/ui/number-typing.ts`, used by `Input` |
+| The cart that survives a restart | `renderer-react/lib/kept-cart.ts` |
 | Suggested batch numbers | `renderer-react/lib/batch-number.ts` |
 | Quantities in packs and small units, typed or scanned into a count | `components/inventory/stock-count/quantities.ts` |
 | Which entries of a count are questioned, and what is asked | `components/inventory/stock-count/doubts.ts` |
@@ -141,7 +151,10 @@ Use these, don't write them again. Everything in `core/common` is pure and works
 | `src/core/services/transaction.service.ts` | Sale (FIFO), return, void |
 | `src/core/services/purchase.service.ts` | Invoices, instalments, parked lines, merging |
 | `src/core/services/batch.service.ts` | Goods in, prices of all batches, damage, adjustments |
+| `src/core/services/batch-undo.ts` | Takes back what was done on the batches screen |
 | `src/core/services/cycle-count.service.ts` | Stock counts |
+| `src/core/services/count-round.service.ts` | Full counts in parts, over several days |
+| `src/core/events/live-updates.ts` | Tells all screens what others changed. A new table needs its topic here |
 
 ### Transport and platform
 
@@ -152,9 +165,11 @@ Use these, don't write them again. Everything in `core/common` is pure and works
 | `src/transport/rest/server.ts` | `createApp()`: mounts all routes, limits strangers and wrong passwords |
 | `src/transport/rest/sessions.ts` | Who is logged in on the LAN |
 | `src/transport/middleware/` | `auth.middleware.ts`, `route-helpers.ts` (`handle`, `filtersFrom`), `error-handler.ts` |
+| `src/transport/identity.ts` | ID of the main computer, and `PROTOCOL`: raise it (also in `preload-rest.js`) when old and new versions can't work together |
+| `src/transport/limits.ts` | The largest request |
 | `src/transport/discovery.ts` | Finds the server on the network (UDP) |
 | `src/platform/electron/main.ts` | Starts everything: database, licence, window, timers, device mode |
-| `src/platform/electron/` | `lan-server.ts`, `backup-dialogs.ts`, `startup-messages.ts`, `error-log.ts` |
+| `src/platform/electron/` | `lan-server.ts`, `firewall.ts`, `backup-dialogs.ts`, `startup-messages.ts`, `error-log.ts` |
 | `src/license/` | Activation. Don't change without being asked: installed licences depend on it |
 
 ### Renderer (`src/renderer-react/`)
@@ -164,13 +179,14 @@ React 18, Vite 5, Tailwind CSS 3, Shadcn/ui, Zustand, react-i18next, Recharts.
 | Path | Purpose |
 |------|---------|
 | `App.tsx`, `pages.tsx` | Routes. Each page is a file of its own, loaded when it is needed |
+| `api/bridge.ts` | Electron keeps only the message of an error between preload and page, so both preloads answer `{ failed }` and this throws it again. Never use `window.api` directly |
 | `api/index.ts` | `api`: `window.api` with its error messages in the user's language |
 | `stores/` | `auth`, `cart`, `products` (cached list), `settings`, `shift`, `ui` |
 | `hooks/` | `usePermission`, `useAnyPermission`, `useDebounce`, `useStable` (for memoized rows), `useLiveRefresh` (shared screens), `useIdleLock`, … |
 | `components/ui/` | Shadcn/ui plus our own: `useConfirm`, `usePrompt`, `DateField`, `ExpiryInput`, `QtyInput`, `DataPagination`, `FileDropZone` |
 | `components/layout/` | Shell, menu, `PageBoundary` (a page that fails keeps the menu and the cart) |
 | `components/pos/` | Till. `lib/checkout.ts` builds the sale that is sent |
-| `components/inventory/` | Tabs, forms, import. `stock-count/` is the stock count |
+| `components/inventory/` | Tabs, forms, import. `stock-count/` is the stock count, `batches/` the screen for batches and expiry |
 | `components/purchases/` | Invoices. `CreatePurchaseFlow` and `AddItemsDialog` share `ReviewStep`, `MatchStep` and `useInvoiceLines` |
 | `components/finance/`, `reports/`, `admin/`, `setup/`, `auth/`, `dashboard/` | The other pages and their dialogs |
 | `tours/` | Guided tours, remembered per user |
@@ -294,7 +310,7 @@ Both bridges throw them in the renderer with `message`, `code` and `statusCode`.
 - Roles `admin`, `pharmacist`, `cashier`. Admins may do everything; for the others **micro-permissions** decide (`inventory.batches.manage`, `pos.discounts`, …). The list is `PERMISSION_REGISTRY` in `core/common/permissions.ts`. The old `perm_finance` / `perm_inventory` / `perm_reports` columns are only read for users who were never saved with the new ones.
 - **The server decides.** Hiding a button is for the user's comfort: also check in the route, the handler, or the service. Show a button only to people who may use it.
 - Users are read again for every request, so a change or a deactivation counts at once. Changing a password ends the other sessions.
-- LAN sessions are tokens in memory (`Authorization: Bearer …` or `x-session-token`) that end after 8 hours without use. The screens lock earlier when a session timeout is saved in Settings.
+- LAN sessions are tokens (kept as hashes in `sessions.json`, so they survive a restart; `Authorization: Bearer …` or `x-session-token`) that end after 8 hours without use. The screens lock earlier when a session timeout is saved in Settings.
 
 ### 7. Languages and Right-to-Left
 
@@ -313,6 +329,8 @@ Both bridges throw them in the renderer with `message`, `code` and `statusCode`.
 - Mount a dialog only while it is open; then it always starts fresh.
 - Long tables: memoized rows with `useStable()` handlers, so that typing in one row doesn't draw all the others.
 - Low windows (up to 800 px, most shop laptops) get the *compact* density: check there too. It narrows `grid-cols-*`, use flex where columns must stay side by side.
+- After an action that can be taken back, offer it in the message: `toast.success(text, { action: { label: t('Undo'), onClick } })`.
+- What others change arrives through `useLiveUpdates`; a page that shows shared data uses `useLiveRefresh`.
 - Print with `printHtml(html\`…\`)`. Lists come in pages of at most 100; `allPages()` gets all rows.
 
 ### 9. Tests
@@ -450,5 +468,6 @@ Run these checks after ANY code change:
 | Backups | `backups/` |
 | Errors, also of the screens | `errors.log` |
 | Mode and server address | `device-config.json` |
+| ID of the main computer, logins from the network | `device-id`, `sessions.json` |
 
 Environment of the server: `PORT`, `HOST`, `DB_PATH`, `CORS_ORIGIN`, `SEED_DEMO=true`.
