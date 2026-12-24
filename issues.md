@@ -709,13 +709,17 @@ and the two behavioral decisions above.
 
 ### Stock count
 
-- Counts were compared with the stock at the start, so sales during the count became shortages.
-- Two people finishing a count together booked its differences twice.
+**This is why the stock was wrong after a count** although staff entered everything. Finishing set the stock to the number that had been counted, so whatever was sold, received or given back between counting a product and finishing the count was undone. In a simulated month of a shop without a single mistake (60 products, a count every week), 14 to 28 products were wrong after each count, and the till refused sales of goods that were on the shelf. Without counts, or with this version, none was. The remedy for a shop is to update and then count everything once.
+
+- What was sold, received or given back after counting is now taken into account, whenever the count is finished: a number is compared with the records of the moment it was counted.
+- Found stock was dropped without a word when the product had no batch with stock.
+- Two people counting one product in two places replaced each other's number.
 - A pack-size change during a count booked a missing box as a missing strip.
 - Counting "everything" left out all but the first 100 batches, and products with only expired stock.
-- Two people counting the same product replaced each other's number without a word.
 - "Stock Adjustments" alone couldn't run a count.
-- The screen is new: start with everything, a category, what wasn't counted for a while, or chosen products; scan or type; several people at once; correct, add to or take back an entry; finish early, finish without adjusting, or cancel; count sheets on paper.
+- Correcting or deleting an invoice, or taking back a damage report, from before a count changed the stock that had just been counted.
+- The screen is new: start with everything, a category, what wasn't counted for a while, or chosen products; scan or type; several people at once; correct, add to or take back an entry; finish early, finish without adjusting, cancel, or open a finished count again; count sheets on paper, entered later with the time they were counted at.
+- Entries that may be wrong are questioned before they count: packs and small units mixed up, a typing error, goods sold, received or damaged around the time of counting, a delivery that isn't entered yet, a product without a batch. What stays unanswered doesn't change the stock.
 
 ### Purchases
 
@@ -725,6 +729,7 @@ and the two behavioral decisions above.
 - Parked lines forgot the product they were matched to and created a new one.
 - Lines were matched to the first product with a similar name instead of the closest.
 - Default batch numbers collided, and a collision refused the whole invoice.
+- Deleting an invoice that had been entered twice left its goods in stock when some had been sold, and correcting a line after a change of the pack size took the wrong quantity.
 - "Add items" changed prices of existing products without asking, and lost everything on Escape or a click beside it.
 - Going back, "Total Only", "Hold", hand-typed items, the purchase date and unsaved categories each lost or changed something that had been entered.
 

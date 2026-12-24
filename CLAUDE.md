@@ -14,7 +14,7 @@ You are a specialist developer for **PharmaSys**, a Pharmacy Management System b
 
 3. **Optimistic locking on batches.** Batch quantity updates MUST use `batchRepo.updateQuantityOptimistic(id, newQty, newStatus, expectedVersion)`. If it returns `false`, throw `ConflictError`. Never do a raw update on batch quantities.
 
-4. **FIFO stock deduction is mandatory for sales.** Stock is always deducted oldest-expiry-first via `batchRepo.getAvailableByProduct()`. See `TransactionService._deductFIFO()`.
+4. **FIFO stock deduction is mandatory for sales.** Stock is always deducted oldest-expiry-first via `batchRepo.getAvailableByProduct()`. See `TransactionService._deductFIFO()`. When a past record is corrected (an invoice line, a damage report), the stock changes only through `BatchService.correctStock()` or `correctReceived()`: they leave it alone if the product was counted since, and take units that were sold meanwhile off other batches.
 
 5. **Event-driven audit replaces manual logging.** Services emit to the `EventBus`; `AuditListener` writes the audit log from `entity:mutated` and `auth:event`, as the last step of the same transaction. NEVER call `auditRepo.log()` from a service. The other events only tell listeners that something happened: a change that emits just `shift:changed` is not in the audit log.
 
@@ -91,6 +91,7 @@ Words that mean something specific:
 - **Override**: a price or unit cost set by hand, in its own column. It wins over the calculated one. Read prices with `packPrice()` / `unitPrice()`, never the columns.
 - **Price set by hand** (`price_manually_set_at`): the batch is left out when a new price is passed on to a product's other batches.
 - `inventory_adjustments.quantity_base > 0` means stock was **removed**.
+- **Stock count**: an entry is compared with the records of the moment it was counted, not with those of the start or the end. Finishing books the difference, so sales in between stay deducted. A product is in one open count at a time.
 - **Expiry** is stored as the last day of the month, `2099-12-31` means never. Expired is *before* today.
 
 Services receive the acting user as `userId`, and `role` or the whole user where a rule depends on it.
@@ -123,6 +124,8 @@ Use these, don't write them again. Everything in `core/common` is pure and works
 | Printing (escapes everything), receipts | `renderer-react/lib/print.ts`, `lib/receipt.ts` |
 | Reading and writing Excel and CSV files | `renderer-react/lib/spreadsheet.ts` |
 | Suggested batch numbers | `renderer-react/lib/batch-number.ts` |
+| Quantities in packs and small units, typed or scanned into a count | `components/inventory/stock-count/quantities.ts` |
+| Which entries of a count are questioned, and what is asked | `components/inventory/stock-count/doubts.ts` |
 | Names of roles, states and audit entries | `renderer-react/lib/labels.ts`, `lib/audit-labels.ts` |
 
 ### Core
