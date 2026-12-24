@@ -184,8 +184,8 @@ function createWindow(): void {
   mainWindow = win;
 
   const builtPage = path.join(projectRoot, 'dist-renderer/index.html');
-  if (isDev) {
-    // In dev mode, wait for Vite dev server then load it
+  if (isDev && process.argv.includes('--dev')) {
+    // npm run dev: wait for the Vite dev server, then load it
     const viteUrl = 'http://localhost:5173';
     const tryLoadVite = (retries: number): void => {
       if (win.isDestroyed()) return;

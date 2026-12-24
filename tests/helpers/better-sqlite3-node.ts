@@ -14,7 +14,7 @@
  *  - double-quoted string literals are off (SQLITE_DQS=0 in both);
  *  - constraint violations carry SQLite's own message text.
  *
- * Needs Node 22.13 or newer.
+ * Needs Node 22.16 or newer.
  */
 
 import type { DatabaseSync as NodeDatabase, StatementSync, SQLInputValue } from 'node:sqlite';
@@ -26,7 +26,7 @@ function loadNodeSqlite(): NodeSqlite {
   // `node:` prefix, so ask Node for the module directly.
   const mod = process.getBuiltinModule?.('node:sqlite') as NodeSqlite | undefined;
   if (!mod) {
-    throw new Error('The database tests need Node 22.13 or newer (built-in node:sqlite).');
+    throw new Error('The database tests need Node 22.16 or newer (built-in node:sqlite).');
   }
   return mod;
 }
