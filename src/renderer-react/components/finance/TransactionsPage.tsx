@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { api } from '@/api';
 import type { Transaction, TransactionType, PaymentMethod, User } from '@/api/types';
 import { useAuthStore } from '@/stores/auth.store';
-import { usePermission, useAnyPermission } from '@/hooks/usePermission';
+import { usePermission } from '@/hooks/usePermission';
 import { useDebounce } from '@/hooks/useDebounce';
 import { formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';

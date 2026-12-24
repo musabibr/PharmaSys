@@ -24,7 +24,6 @@ import {
   Package,
   CheckCircle,
   Calendar,
-  Activity,
   CreditCard,
   Clock,
   ArrowUpRight,
@@ -171,7 +170,6 @@ export function DashboardPage() {
   const canViewTotals = usePermission('finance.view_totals');
   const canViewCosts = usePermission('inventory.view_costs');
   const canViewTransactions = useAnyPermission(['finance.transactions.view', 'finance.transactions.view_own']);
-  const canViewInventory = useAnyPermission(['inventory.products.view', 'inventory.batches.view', 'inventory.expiry_alerts']);
 
   useEffect(() => {
     let cancelled = false;

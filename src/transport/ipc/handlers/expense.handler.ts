@@ -1,6 +1,6 @@
 import type { IpcRouter }        from '../ipc-router';
 import type { ServiceContainer } from '../../../core/services/index';
-import type { CreateExpenseInput, CreateCashDropInput, ExpenseFilters } from '../../../core/types/models';
+import type { CreateExpenseInput, ExpenseFilters } from '../../../core/types/models';
 
 export function registerExpenseHandlers(router: IpcRouter, services: ServiceContainer): void {
   router.handle('expenses:getCategories', async (_user) => {

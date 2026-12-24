@@ -30,7 +30,7 @@ import { createRepositories }   from '../../core/repositories/sql/index';
 import { ServiceContainer }     from '../../core/services/index';
 import { EventBus }             from '../../core/events/event-bus';
 import { registerAllHandlers, type WindowSession } from '../../transport/ipc/register';
-import { startRestServer, getLanIp, getAllLanIps } from '../../transport/rest/index';
+import { getLanIp, getAllLanIps } from '../../transport/rest/index';
 import { discoverServers }      from '../../transport/discovery';
 
 // License system

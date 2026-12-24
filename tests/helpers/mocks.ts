@@ -6,8 +6,8 @@
  */
 
 import { EventBus } from '@core/events/event-bus';
-import type { UserPublic, User, Category, Product, Batch, Transaction, TransactionItem, Shift, Expense, ExpenseCategory, CashDrop, HeldSale, ShiftExpectedCash, ShiftReport, PaginatedResult, ReturnedQuantityMap, Setting, AuditLog } from '@core/types/models';
-import type { IFIFOBatch, RunResult, BackupEntry } from '@core/types/repositories';
+import type { UserPublic, User, Product, Batch, Transaction, Shift, ShiftExpectedCash } from '@core/types/models';
+import type { IFIFOBatch, RunResult } from '@core/types/repositories';
 
 // ─── Event Bus ────────────────────────────────────────────────────────────────
 

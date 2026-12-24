@@ -40,9 +40,8 @@ export function registerShiftHandlers(router: IpcRouter, services: ServiceContai
     return await own.getShiftReport(services, user!, shiftId);
   });
 
-  // Frontend uses 'shifts:getLastCash' (not 'shifts:getLastClosedCash')
-  router.handle('shifts:getLastCash', async (user) => {
-    return await services.shift.getLastClosedCash(user!.id);
+  router.handle('shifts:getLastCash', async () => {
+    return await services.shift.getLastClosedCash();
   });
 
   // Admin-only: force-close any user's shift

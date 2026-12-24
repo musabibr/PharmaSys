@@ -735,7 +735,7 @@ describe('TransactionService', () => {
         .mockResolvedValue({ ...txn, is_voided: 1 });
       deps.batchRepo.getById.mockResolvedValue({ ...sampleBatch, quantity_base: 180 });
       deps.batchRepo.updateQuantityOptimistic.mockResolvedValue(true);
-      const result = await deps.svc.voidTransaction(1, 'wrong sale', 1);
+      await deps.svc.voidTransaction(1, 'wrong sale', 1);
       // 180 + 20 = 200 restored
       expect(deps.batchRepo.updateQuantityOptimistic).toHaveBeenCalledWith(
         1, 200, 'active', 1

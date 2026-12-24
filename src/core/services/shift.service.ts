@@ -182,9 +182,8 @@ export class ShiftService {
     return report;
   }
 
-  async getLastClosedCash(userId: number): Promise<number> {
-    Validate.id(userId, 'User');
-    return await this.repo.getLastClosedCash(userId);
+  async getLastClosedCash(): Promise<number> {
+    return await this.repo.getLastClosedCash();
   }
 
   /**

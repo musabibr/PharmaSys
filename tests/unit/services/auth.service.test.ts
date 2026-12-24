@@ -1,4 +1,4 @@
-import { AuthService, LoginResult } from '@core/services/auth.service';
+import { AuthService } from '@core/services/auth.service';
 import { ValidationError, NotFoundError, AuthenticationError } from '@core/types/errors';
 import {
   createMockAuthRepo,
@@ -13,7 +13,6 @@ import {
   newPass123Hash,
 } from '../../helpers/mocks';
 import type { EventBus } from '@core/events/event-bus';
-import type { User } from '@core/types/models';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -447,11 +446,9 @@ describe('AuthService', () => {
   describe('getSecurityQuestion', () => {
     let service: AuthService;
     let authRepo: MockAuthRepo;
-    let userRepo: MockUserRepo;
-    let bus: EventBus;
 
     beforeEach(() => {
-      ({ service, authRepo, userRepo, bus } = makeService());
+      ({ service, authRepo } = makeService());
     });
 
     it('returns question when user has one set', async () => {
@@ -498,11 +495,10 @@ describe('AuthService', () => {
   describe('resetPasswordWithSecurityAnswer', () => {
     let service: AuthService;
     let authRepo: MockAuthRepo;
-    let userRepo: MockUserRepo;
     let bus: EventBus;
 
     beforeEach(() => {
-      ({ service, authRepo, userRepo, bus } = makeService());
+      ({ service, authRepo, bus } = makeService());
     });
 
     it('resets password on correct answer', async () => {
@@ -900,11 +896,9 @@ describe('AuthService', () => {
   describe('isFirstLaunch', () => {
     let service: AuthService;
     let authRepo: MockAuthRepo;
-    let userRepo: MockUserRepo;
-    let bus: EventBus;
 
     beforeEach(() => {
-      ({ service, authRepo, userRepo, bus } = makeService());
+      ({ service, authRepo } = makeService());
     });
 
     it('returns true when admin has default password (admin123)', async () => {

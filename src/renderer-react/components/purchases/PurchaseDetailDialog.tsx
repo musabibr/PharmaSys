@@ -586,8 +586,6 @@ export function PurchaseDetailDialog({ purchase: initialPurchase, open, onOpenCh
               {purchase.payments.map((payment, idx) => {
                 const overdue = !payment.is_paid && isOverdue(payment.due_date);
                 const isExpanded = expandedPayId === payment.id;
-                const unpaidCount = purchase.payments!.filter(p => !p.is_paid).length;
-                const isLastUnpaid = !payment.is_paid && unpaidCount === 1;
 
                 return (
                   <div

@@ -6,7 +6,7 @@ import { handle }           from '../../middleware/route-helpers';
 export function createCycleCountRoutes(services: ServiceContainer): Router {
   const router = Router();
 
-  router.get('/', requireMicroPerm('inventory.batches.view'), handle(async (req, res) => {
+  router.get('/', requireMicroPerm('inventory.batches.view'), handle(async (_req, res) => {
     const counts = await services.cycleCount.getAll();
     res.json({ data: counts });
   }));

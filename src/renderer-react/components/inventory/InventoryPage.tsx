@@ -9,7 +9,6 @@ import {
   Skull,
   History,
   Search,
-  Check,
   Scale,
 } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';

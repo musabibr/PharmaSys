@@ -12,7 +12,7 @@ export function userRoutes(services: ServiceContainer, sessions: Sessions): Rout
     if (Number(req.params.id) === req.user!.id) await sessions.renew(req.sessionToken!, req.user!.id);
   };
 
-  router.get('/',           requireAdmin, handle(async (req, res) => {
+  router.get('/',           requireAdmin, handle(async (_req, res) => {
     res.json({ data: await services.user.getAll() });
   }));
 

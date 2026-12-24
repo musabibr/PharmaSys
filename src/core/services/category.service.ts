@@ -1,5 +1,4 @@
 import type { CategoryRepository } from '../repositories/sql/category.repository';
-import type { AuditRepository }    from '../repositories/sql/audit.repository';
 import type { EventBus }            from '../events/event-bus';
 import type { Category }            from '../types/models';
 import { Validate }                 from '../common/validation';
@@ -9,7 +8,6 @@ import { NotFoundError }            from '../types/errors';
 export class CategoryService {
   constructor(
     private readonly repo:  CategoryRepository,
-    private readonly audit: AuditRepository,
     private readonly bus:   EventBus
   ) {}
 

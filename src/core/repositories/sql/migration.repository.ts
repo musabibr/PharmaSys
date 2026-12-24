@@ -1294,7 +1294,6 @@ export class MigrationRepository {
       id: number; conversion_factor: number; name: string;
     }>('SELECT id, conversion_factor, name FROM products WHERE is_active = 1 ORDER BY id');
 
-    const nowStr = toLocalISODate(new Date());
     const bList = await this.base.getAll<{
       id: number; product_id: number; selling_price_parent: number;
       selling_price_child: number; cost_per_parent: number;

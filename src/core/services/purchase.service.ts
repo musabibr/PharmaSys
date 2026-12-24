@@ -503,11 +503,8 @@ export class PurchaseService {
       }
     }
 
-    let supplierName: string | null = null;
-    if (data.supplier_id) {
-      const supplier = await this.supplierRepo.getById(data.supplier_id);
-      if (!supplier) throw new NotFoundError('Supplier', data.supplier_id);
-      supplierName = supplier.name;
+    if (data.supplier_id && !await this.supplierRepo.getById(data.supplier_id)) {
+      throw new NotFoundError('Supplier', data.supplier_id);
     }
 
     // Validate payment plan
@@ -521,12 +518,6 @@ export class PurchaseService {
     const isPaidInFull = data.payment_plan.type === 'full';
     const initialStatus = isPaidInFull ? 'paid' as const : 'unpaid' as const;
     const initialPaid = isPaidInFull ? totalAmount : 0;
-
-    // Build descriptive label for expenses
-    const invoiceLabel = data.invoice_reference
-      ? `Invoice #${data.invoice_reference}`
-      : purchaseNumber;
-    const supplierLabel = supplierName ? ` — ${supplierName}` : '';
 
     // Everything in one transaction
     return await this.base.inTransaction(async () => {
@@ -1328,7 +1319,7 @@ export class PurchaseService {
       const cf = Number(r.conversion_factor) || 1;
       const current = Number(r.current_price) > 0;
       const lastCost = r.last_cost_per_base !== null && Number(r.last_cost_per_base) > 0
-        ? Math.round(Number(r.last_cost_per_base) * cf * 1000) / 1000
+        ? Money.roundCost(Number(r.last_cost_per_base) * cf)
         : r.last_batch_cost !== null && Number(r.last_batch_cost) > 0 ? Number(r.last_batch_cost) : null;
       return {
         product_id: r.product_id,

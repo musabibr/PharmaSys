@@ -12,7 +12,7 @@
 
 import type { Application } from 'express';
 import request from 'supertest';
-import { createTestContext, type TestContext } from '../../helpers/test-db';
+import { createTestContext } from '../../helpers/test-db';
 import { createApp } from '@transport/rest/server';
 import type { UserPublic } from '@core/types/models';
 import type { ServiceContainer } from '@core/services/index';

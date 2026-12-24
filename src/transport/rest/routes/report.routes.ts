@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { ServiceContainer } from '../../../core/services/index';
 import type { InventoryValuationFilters, PurchaseReportFilters } from '../../../core/types/models';
-import { requireAuth, requireMicroPerm, requireAnyMicroPerm, requireAdmin } from '../../middleware/auth.middleware';
+import { requireMicroPerm, requireAnyMicroPerm, requireAdmin } from '../../middleware/auth.middleware';
 import { filtersFrom, handle } from '../../middleware/route-helpers';
 
 export function reportRoutes(services: ServiceContainer): Router {

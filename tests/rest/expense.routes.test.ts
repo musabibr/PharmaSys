@@ -97,7 +97,6 @@ describe('GET /api/v1/expenses', () => {
 
 describe('POST /api/v1/expenses', () => {
   let expenseCategoryId: number;
-  let createdExpenseId: number;
 
   beforeAll(async () => {
     // Get or create an expense category
@@ -130,7 +129,6 @@ describe('POST /api/v1/expenses', () => {
 
     expect(res.body.data).toHaveProperty('id');
     expect(res.body.data.amount).toBe(50000);
-    createdExpenseId = res.body.data.id;
   });
 
   it('rejects cashier (no perm_finance)', async () => {

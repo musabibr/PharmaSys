@@ -203,7 +203,7 @@ export function WaterfallChart({ data }: WaterfallChartProps) {
 
         {/* Invisible base segment */}
         <Bar dataKey="base" stackId="waterfall" fill="transparent" isAnimationActive={false}>
-          {bars.map((entry, index) => (
+          {bars.map((_, index) => (
             <Cell key={`base-${index}`} fill="transparent" />
           ))}
         </Bar>

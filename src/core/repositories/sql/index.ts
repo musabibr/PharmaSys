@@ -3,7 +3,7 @@
  * All repos share the same db connection and can participate in the same transaction.
  */
 
-import { BaseRepository, type BetterDatabase } from './base.repository';
+import { BaseRepository } from './base.repository';
 import { AuthRepository }        from './auth.repository';
 import { UserRepository }        from './user.repository';
 import { CategoryRepository }    from './category.repository';

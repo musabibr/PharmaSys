@@ -129,7 +129,6 @@ export function ReorderTab() {
   const handlePrint = () => {
     if (allItems.length === 0) return;
     const urgencyBadge = (item: ReorderRecommendation) => {
-      const days = daysLeft(item);
       const u = urgencyLevel(item);
       const cls = u === 'critical' ? 'badge badge-red' : u === 'low' ? 'badge badge-yellow' : 'badge badge-green';
       const label = u === 'critical' ? t('Critical') : u === 'low' ? t('Low') : t('Monitor');

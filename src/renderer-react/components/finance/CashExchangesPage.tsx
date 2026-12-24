@@ -5,7 +5,6 @@ import { toast } from 'sonner';
 import {
   Plus,
   Loader2,
-  Filter,
   RotateCcw,
   ArrowLeftRight,
   Search,
@@ -14,7 +13,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { api } from '@/api';
-import type { CashExchange, PaginatedResult, CashExchangeValidationSettings, CashAvailabilityValidation } from '@/api/types';
+import type { CashExchange, PaginatedResult, CashExchangeValidationSettings } from '@/api/types';
 import { DataPagination } from '@/components/ui/data-pagination';
 import { useAuthStore } from '@/stores/auth.store';
 import { useSettingsStore } from '@/stores/settings.store';

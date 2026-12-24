@@ -29,7 +29,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { ShoppingCart, CreditCard, Banknote, ArrowLeftRight, AlertTriangle, Wallet } from 'lucide-react';
-import type { PaymentMethod, Transaction, CashExchangeValidationSettings, CashAvailabilityValidation } from '@/api/types';
+import type { PaymentMethod, Transaction, CashExchangeValidationSettings } from '@/api/types';
 
 // ---------------------------------------------------------------------------
 // Props

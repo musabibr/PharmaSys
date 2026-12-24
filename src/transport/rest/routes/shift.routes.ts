@@ -12,8 +12,8 @@ export function shiftRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.shift.getCurrent(req.user!.id) ?? null });
   }));
 
-  router.get('/last-cash', requireAuth, handle(async (req, res) => {
-    res.json({ data: await services.shift.getLastClosedCash(req.user!.id) });
+  router.get('/last-cash', requireAuth, handle(async (_req, res) => {
+    res.json({ data: await services.shift.getLastClosedCash() });
   }));
 
   router.get('/', requireAuth, handle(async (req, res) => {

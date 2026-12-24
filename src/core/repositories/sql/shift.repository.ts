@@ -265,7 +265,7 @@ export class ShiftRepository implements IShiftRepository {
     );
   }
 
-  async getLastClosedCash(userId: number): Promise<number> {
+  async getLastClosedCash(): Promise<number> {
     // Cash drawer is shared — show the LAST person's closing amount (any user)
     // so the next pharmacist can verify the physical cash in the drawer
     const row = await this.base.getOne<{ actual_cash: number }>(

@@ -73,8 +73,6 @@ describe('GET /api/v1/users/:id', () => {
 // ─── POST /api/v1/users ──────────────────────────────────────────────────────
 
 describe('POST /api/v1/users', () => {
-  let createdUserId: number;
-
   it('admin creates user', async () => {
     const res = await authRequest(ctx.app, ctx.tokens.admin)
       .post('/api/v1/users')
@@ -89,7 +87,6 @@ describe('POST /api/v1/users', () => {
     expect(res.body.data).toHaveProperty('id');
     expect(res.body.data.username).toBe('newuser');
     expect(res.body.data.role).toBe('cashier');
-    createdUserId = res.body.data.id;
   });
 
   it('rejects missing username', async () => {

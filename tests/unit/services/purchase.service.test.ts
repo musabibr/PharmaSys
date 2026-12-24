@@ -186,7 +186,7 @@ describe('PurchaseService', () => {
 
   describe('createPurchase', () => {
     it('creates purchase with installments', async () => {
-      const { svc, purchaseRepo, supplierRepo, base, bus } = createService();
+      const { svc, purchaseRepo, supplierRepo, bus } = createService();
 
       supplierRepo.getById.mockResolvedValue(sampleSupplier);
       purchaseRepo.insert.mockResolvedValue(1);
@@ -207,7 +207,7 @@ describe('PurchaseService', () => {
     });
 
     it('creates purchase paid in full with expense', async () => {
-      const { svc, purchaseRepo, supplierRepo, expenseRepo, shiftRepo, base } = createService();
+      const { svc, purchaseRepo, supplierRepo, expenseRepo, shiftRepo } = createService();
 
       supplierRepo.getById.mockResolvedValue(sampleSupplier);
       purchaseRepo.insert.mockResolvedValue(1);
@@ -221,7 +221,7 @@ describe('PurchaseService', () => {
         payment_plan: { type: 'full', payment_method: 'cash' },
       });
 
-      const result = await svc.createPurchase(input, 1);
+      await svc.createPurchase(input, 1);
 
       // Supplier payments should NOT create expenses (capital outflow, not operational expense)
       expect(expenseRepo.create).not.toHaveBeenCalled();
@@ -274,7 +274,7 @@ describe('PurchaseService', () => {
 
   describe('markPaymentPaid', () => {
     it('marks payment as paid, creates expense, updates totals', async () => {
-      const { svc, purchaseRepo, expenseRepo, shiftRepo, base, bus } = createService();
+      const { svc, purchaseRepo, expenseRepo, shiftRepo, bus } = createService();
 
       purchaseRepo.getPaymentById.mockResolvedValue(samplePayment);
       purchaseRepo.getById.mockResolvedValue(samplePurchase);

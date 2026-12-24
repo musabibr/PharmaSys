@@ -251,7 +251,7 @@ export interface IShiftRepository {
   }): Promise<number>;
   getExpectedCash(shiftId: number): Promise<ShiftExpectedCash>;
   getReport(shiftId: number): Promise<ShiftReport | undefined>;
-  getLastClosedCash(userId: number): Promise<number>;
+  getLastClosedCash(): Promise<number>;
   findOpenByUser(userId: number): Promise<Shift | undefined>;
   updateOpeningAmount(id: number, newAmount: number): Promise<void>;
 }

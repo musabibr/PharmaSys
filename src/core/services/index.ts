@@ -83,7 +83,6 @@ export class ServiceContainer {
   get category(): CategoryService {
     return (this._category ??= new CategoryService(
       this.repos.category,
-      this.repos.audit,
       this.bus
     ));
   }

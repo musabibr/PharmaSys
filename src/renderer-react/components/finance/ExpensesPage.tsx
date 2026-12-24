@@ -23,7 +23,6 @@ import { api } from '@/api';
 import type { Expense, ExpenseCategory } from '@/api/types';
 import { RecurringExpensesPanel } from './RecurringExpensesPanel';
 import { DataPagination } from '@/components/ui/data-pagination';
-import { useAuthStore } from '@/stores/auth.store';
 import { usePermission } from '@/hooks/usePermission';
 import { formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -129,39 +128,6 @@ function toApiFilters(f: Filters): Record<string, string | number> {
 }
 
 // ---------------------------------------------------------------------------
-// Loading skeleton
-// ---------------------------------------------------------------------------
-
-function ExpensesSkeleton() {
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <Skeleton className="h-8 w-40" />
-        <div className="flex gap-2">
-          <Skeleton className="h-8 w-20" />
-          <Skeleton className="h-8 w-28" />
-        </div>
-      </div>
-      <Card>
-        <CardContent className="p-0">
-          <div className="flex gap-3 border-b p-3">
-            <Skeleton className="h-8 w-32" />
-            <Skeleton className="h-8 w-32" />
-            <Skeleton className="h-8 w-32" />
-            <Skeleton className="h-8 w-16" />
-          </div>
-          <div className="p-3 space-y-2">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <Skeleton key={i} className="h-9 w-full" />
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // ExpensesPage
 // ---------------------------------------------------------------------------
 
@@ -169,7 +135,6 @@ export function ExpensesPage() {
   const { t, i18n } = useTranslation();
   const confirm = useConfirm();
   const prompt = usePrompt();
-  const currentUser = useAuthStore((s) => s.currentUser);
   const canManageExpenses = usePermission('finance.expenses.manage');
   const canDeleteExpenses = usePermission('finance.expenses.delete');
   const canManageCategories = usePermission('finance.expense_categories');

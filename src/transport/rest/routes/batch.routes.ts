@@ -23,7 +23,7 @@ export function batchRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.batch.getExpiring(Number(req.query.days ?? 30)) });
   }));
 
-  router.get('/expired', requireAnyMicroPerm(['inventory.batches.view', 'inventory.expiry_alerts']), handle(async (req, res) => {
+  router.get('/expired', requireAnyMicroPerm(['inventory.batches.view', 'inventory.expiry_alerts']), handle(async (_req, res) => {
     res.json({ data: await services.batch.getExpired() });
   }));
 
