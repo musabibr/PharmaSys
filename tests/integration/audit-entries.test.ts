@@ -66,6 +66,23 @@ it('shows a change to many products in the history of each', async () => {
   expect(await bulk(c)).toEqual(['BULK_MARGIN_PRICE_UPDATE']);
 });
 
+it('says what was counted, and has one entry for starting and one for ending a count', async () => {
+  const till = createTill(ctx);
+  const { product } = await till.stock({ price: 1000, batches: [5] });
+  const { product: other } = await till.stock({ price: 1000, batches: [5] });
+  entries();
+  const { cycleCount } = ctx.services;
+  const count = await cycleCount.create({ name: 'Shelf 1', product_ids: [product.id] }, ADMIN);
+  expect(entries()).toEqual([{ action: 'CREATE_CYCLE_COUNT', user: ADMIN, record: count.id, values: { name: 'Shelf 1', notes: null, status: 'in_progress', item_count: 1 } }]);
+  await cycleCount.recordCount(count.items![0].id, 4, ADMIN);
+  expect(entries()).toEqual([{ action: 'RECORD_CYCLE_COUNT_ITEM', user: ADMIN, record: count.items![0].id, values: { product_id: product.id, counted_quantity: 4, system_quantity: 5, variance: -1 } }]);
+  await cycleCount.addProducts(count.id, [other.id], ADMIN);
+  await cycleCount.addProducts(count.id, [other.id], ADMIN); // it is there already, so nothing happens
+  expect(entries()).toEqual([{ action: 'ADD_CYCLE_COUNT_PRODUCTS', user: ADMIN, record: count.id, values: { product_ids: [other.id] } }]);
+  await cycleCount.complete(count.id, true, ADMIN, true);
+  expect(entries()).toEqual([{ action: 'COMPLETE_CYCLE_COUNT', user: ADMIN, record: count.id, values: { status: 'completed', adjusted: true, item_count: 1, differences: 1 } }]);
+});
+
 it('has an entry for logging in and out', async () => {
   const { user } = await ctx.services.auth.login('admin', 'admin123');
   ctx.services.auth.logout(user);

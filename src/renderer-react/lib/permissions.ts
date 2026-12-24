@@ -8,6 +8,7 @@ import type { PermissionKey } from '../../core/common/permissions';
 export {
   ALL_PERMISSION_KEYS,
   PERMISSION_REGISTRY,
+  STOCK_COUNT_PERMISSIONS,
   hasAnyPermission,
   hasPermission,
   resolvePermissions,

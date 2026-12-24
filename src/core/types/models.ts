@@ -284,10 +284,21 @@ export interface CycleCount {
   started_at: string | null;
   completed_at: string | null;
   notes: string | null;
+  /** Whether completing it booked the differences; null while open, and unknown for counts of earlier versions. */
+  adjusted: number | null;
   created_at: string;
   created_by_username?: string;
   assigned_to_username?: string;
   items?: CycleCountItem[];
+}
+
+/** A stock count in the list: how far it got and what it found, valued at cost. */
+export interface CycleCountSummary extends CycleCount {
+  products: number;
+  counted: number;
+  differences: number;
+  shortage_value: number;
+  overage_value: number;
 }
 
 export interface CycleCountItem {
@@ -302,11 +313,43 @@ export interface CycleCountItem {
   system_quantity: number | null;
   variance: number | null;
   status: 'pending' | 'counted' | 'verified';
+  counted_by: number | null;
+  counted_at: string | null;
+  /** What a base unit cost when it was counted; null for counts of earlier versions. */
+  unit_cost: number | null;
   product_name?: string;
+  barcode?: string | null;
   batch_number?: string;
   parent_unit?: string;
   child_unit?: string;
   conversion_factor?: number;
+  counted_by_username?: string | null;
+  /** Stock on hand now, and how much of it is expired or in quarantine. */
+  stock_now?: number;
+  unsellable_now?: number;
+}
+
+/** A product as the start of a stock count needs it. */
+export interface CountableProduct {
+  id: number;
+  name: string;
+  generic_name: string | null;
+  barcode: string | null;
+  category_name: string | null;
+  parent_unit: string;
+  child_unit: string;
+  conversion_factor: number;
+  /** Everything not sold out, also what is expired or in quarantine. */
+  on_hand: number;
+  last_counted_at: string | null;
+}
+
+export interface CreateCycleCountInput {
+  name: string;
+  notes?: string | null;
+  assigned_to?: number | null;
+  /** What to count. With a list, also an empty one, the count starts at once. */
+  product_ids?: number[];
 }
 
 export interface Expense {

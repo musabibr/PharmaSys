@@ -13,10 +13,10 @@ function makeService(cc: any, batches: any[]) {
   const repo = {
     getById: jest.fn().mockResolvedValue(cc),
     inTransaction: jest.fn(async (fn: () => Promise<unknown>) => await fn()),
-    updateStatus: jest.fn().mockResolvedValue(undefined),
+    close: jest.fn().mockResolvedValue(undefined),
   };
   const batchRepo = {
-    getBatchesForProducts: jest.fn().mockResolvedValue(batches),
+    getByProduct: jest.fn().mockResolvedValue(batches),
     updateQuantityOptimistic: jest.fn().mockResolvedValue(true),
     insertAdjustment: jest.fn().mockResolvedValue(undefined),
   };

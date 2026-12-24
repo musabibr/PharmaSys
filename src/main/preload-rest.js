@@ -516,11 +516,15 @@ contextBridge.exposeInMainWorld('api', {
 
   cycleCounts: {
     getAll:      async ()               => get('/api/v1/cycle-counts'),
+    getProducts: async ()               => get('/api/v1/cycle-counts/products'),
     getById:     async (id)             => get(`/api/v1/cycle-counts/${id}`),
     create:      async (data)           => post('/api/v1/cycle-counts', data),
     start:       async (id, productIds) => post(`/api/v1/cycle-counts/${id}/start`, { productIds }),
-    recordCount: async (itemId, counted_quantity) => post(`/api/v1/cycle-counts/items/${itemId}`, { counted_quantity }),
-    complete:    async (id, applyAdjustments) => post(`/api/v1/cycle-counts/${id}/complete`, { applyAdjustments }),
+    addProducts: async (id, productIds) => post(`/api/v1/cycle-counts/${id}/products`, { productIds }),
+    recordCount: async (itemId, counted_quantity, add) => post(`/api/v1/cycle-counts/items/${itemId}`, { counted_quantity, add }),
+    clearCount:  async (itemId)         => post(`/api/v1/cycle-counts/items/${itemId}/clear`),
+    complete:    async (id, applyAdjustments, skipUncounted) => post(`/api/v1/cycle-counts/${id}/complete`, { applyAdjustments, skipUncounted }),
+    cancel:      async (id)             => post(`/api/v1/cycle-counts/${id}/cancel`),
   },
 
   // ════════════════════════════════════════

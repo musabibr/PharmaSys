@@ -1,40 +1,54 @@
 import { Router } from 'express';
 import type { ServiceContainer } from '../../../core/services/index';
-import { requireMicroPerm } from '../../middleware/auth.middleware';
+import { STOCK_COUNT_PERMISSIONS } from '../../../core/common/permissions';
+import { requireAnyMicroPerm, requireMicroPerm } from '../../middleware/auth.middleware';
 import { handle }           from '../../middleware/route-helpers';
 
 export function createCycleCountRoutes(services: ServiceContainer): Router {
   const router = Router();
+  const view = requireMicroPerm('inventory.batches.view');
+  const count = requireAnyMicroPerm(STOCK_COUNT_PERMISSIONS);
 
-  router.get('/', requireMicroPerm('inventory.batches.view'), handle(async (_req, res) => {
-    const counts = await services.cycleCount.getAll();
-    res.json({ data: counts });
+  router.get('/', view, handle(async (_req, res) => {
+    res.json({ data: await services.cycleCount.getAll() });
   }));
 
-  router.get('/:id', requireMicroPerm('inventory.batches.view'), handle(async (req, res) => {
-    const count = await services.cycleCount.getById(Number(req.params.id));
-    res.json({ data: count });
+  router.get('/products', view, handle(async (_req, res) => {
+    res.json({ data: await services.cycleCount.getProducts() });
   }));
 
-  router.post('/', requireMicroPerm('inventory.batches.manage'), handle(async (req, res) => {
-    const count = await services.cycleCount.create(req.body, req.user!.id);
-    res.status(201).json({ data: count });
+  router.get('/:id', view, handle(async (req, res) => {
+    res.json({ data: await services.cycleCount.getById(Number(req.params.id)) });
   }));
 
-  router.post('/:id/start', requireMicroPerm('inventory.batches.manage'), handle(async (req, res) => {
-    const count = await services.cycleCount.start(Number(req.params.id), req.user!.id, req.body?.productIds);
-    res.json({ data: count });
+  router.post('/', count, handle(async (req, res) => {
+    res.status(201).json({ data: await services.cycleCount.create(req.body, req.user!.id) });
   }));
 
-  // Path matches preload-rest.js client contract (POST /items/:itemId)
-  router.post('/items/:itemId', requireMicroPerm('inventory.batches.manage'), handle(async (req, res) => {
-    await services.cycleCount.recordCount(Number(req.params.itemId), req.body.counted_quantity, req.user!.id);
-    res.json({ data: { success: true } });
+  router.post('/:id/start', count, handle(async (req, res) => {
+    res.json({ data: await services.cycleCount.start(Number(req.params.id), req.user!.id, req.body?.productIds) });
   }));
 
-  router.post('/:id/complete', requireMicroPerm('inventory.batches.manage'), handle(async (req, res) => {
-    const count = await services.cycleCount.complete(Number(req.params.id), req.body.applyAdjustments, req.user!.id);
-    res.json({ data: count });
+  router.post('/:id/products', count, handle(async (req, res) => {
+    res.json({ data: await services.cycleCount.addProducts(Number(req.params.id), req.body?.productIds, req.user!.id) });
+  }));
+
+  router.post('/items/:itemId', count, handle(async (req, res) => {
+    const { counted_quantity, add } = req.body;
+    res.json({ data: await services.cycleCount.recordCount(Number(req.params.itemId), counted_quantity, req.user!.id, add === true) });
+  }));
+
+  router.post('/items/:itemId/clear', count, handle(async (req, res) => {
+    res.json({ data: await services.cycleCount.clearCount(Number(req.params.itemId), req.user!.id) });
+  }));
+
+  router.post('/:id/complete', count, handle(async (req, res) => {
+    const { applyAdjustments, skipUncounted } = req.body;
+    res.json({ data: await services.cycleCount.complete(Number(req.params.id), applyAdjustments, req.user!.id, skipUncounted === true) });
+  }));
+
+  router.post('/:id/cancel', count, handle(async (req, res) => {
+    res.json({ data: await services.cycleCount.cancel(Number(req.params.id), req.user!.id) });
   }));
 
   return router;

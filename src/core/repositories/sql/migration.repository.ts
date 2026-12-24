@@ -369,6 +369,7 @@ export class MigrationRepository {
         started_at TEXT,
         completed_at TEXT,
         notes TEXT,
+        adjusted INTEGER,
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         FOREIGN KEY (created_by) REFERENCES users(id),
         FOREIGN KEY (assigned_to) REFERENCES users(id)
@@ -383,6 +384,9 @@ export class MigrationRepository {
         system_quantity INTEGER,
         variance INTEGER,
         status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'counted', 'verified')),
+        counted_by INTEGER,
+        counted_at TEXT,
+        unit_cost REAL,
         FOREIGN KEY (cycle_count_id) REFERENCES cycle_counts(id) ON DELETE CASCADE,
         FOREIGN KEY (product_id) REFERENCES products(id),
         FOREIGN KEY (batch_id) REFERENCES batches(id)
@@ -713,6 +717,12 @@ export class MigrationRepository {
     // a count, so neither the stock at the start nor at the end can stand in for it.
     await this._migrateColumn('cycle_count_items', 'system_quantity',
       'ALTER TABLE cycle_count_items ADD COLUMN system_quantity INTEGER');
+    await this._migrateColumn('cycle_count_items', 'counted_at',
+      'ALTER TABLE cycle_count_items ADD COLUMN counted_by INTEGER',
+      'ALTER TABLE cycle_count_items ADD COLUMN counted_at TEXT',
+      'ALTER TABLE cycle_count_items ADD COLUMN unit_cost REAL');
+    await this._migrateColumn('cycle_counts', 'adjusted',
+      'ALTER TABLE cycle_counts ADD COLUMN adjusted INTEGER');
 
     await this._migrateCashReceived();
 

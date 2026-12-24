@@ -97,7 +97,7 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
       { key: 'inventory.batches.view',         label: 'View Batches',            description: 'View batch list, expiring, expired' },
       { key: 'inventory.batches.manage',       label: 'Manage Batches',          description: 'Create and update batches' },
       { key: 'inventory.batches.damage',       label: 'Report Damage',           description: 'Report batch damage' },
-      { key: 'inventory.batches.adjust',      label: 'Stock Adjustments',       description: 'Make stock corrections and adjustments' },
+      { key: 'inventory.batches.adjust',      label: 'Stock Adjustments',       description: 'Count stock, and make corrections and adjustments' },
       { key: 'inventory.categories.view',      label: 'View Categories',         description: 'View product categories' },
       { key: 'inventory.categories.manage',    label: 'Manage Categories',       description: 'Create and update categories' },
       { key: 'inventory.valuation',            label: 'Inventory Valuation',     description: 'View inventory valuation report' },
@@ -168,6 +168,9 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
 ];
 
 /** Flat array of all permission keys */
+/** Counting the shelves and booking what differs: either of these is enough. */
+export const STOCK_COUNT_PERMISSIONS: PermissionKey[] = ['inventory.batches.manage', 'inventory.batches.adjust'];
+
 export const ALL_PERMISSION_KEYS: PermissionKey[] =
   PERMISSION_REGISTRY.flatMap(g => g.permissions.map(p => p.key));
 

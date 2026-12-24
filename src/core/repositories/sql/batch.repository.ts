@@ -37,29 +37,6 @@ export class BatchRepository implements IBatchRepository {
     );
   }
 
-  /** Every product with stock that can be sold today. */
-  async getProductIdsInStock(): Promise<number[]> {
-    const rows = await this.base.getAll<{ product_id: number }>(
-      `SELECT DISTINCT product_id FROM batches
-       WHERE status = 'active' AND quantity_base > 0 AND expiry_date >= ${TODAY_SQL}`
-    );
-    return rows.map((r) => r.product_id);
-  }
-
-  /** Live (active/quarantine) batches for a set of products — used to scope a stock count. */
-  async getBatchesForProducts(productIds: number[]): Promise<Batch[]> {
-    if (productIds.length === 0) return [];
-    const placeholders = productIds.map(() => '?').join(',');
-    return await this.base.getAll<Batch>(
-      `SELECT b.*, p.name as product_name, p.parent_unit, p.child_unit, p.conversion_factor
-       FROM batches b
-       JOIN products p ON b.product_id = p.id
-       WHERE b.product_id IN (${placeholders}) AND b.status IN ('active','quarantine')
-       ORDER BY p.name, b.expiry_date, b.id`,
-      productIds
-    );
-  }
-
   async getById(id: number): Promise<Batch | undefined> {
     return await this.base.getOne<Batch>(
       `SELECT b.*, p.name as product_name, p.parent_unit, p.child_unit, p.conversion_factor
@@ -509,9 +486,10 @@ export class BatchRepository implements IBatchRepository {
        SET expected_quantity = ${restated('expected_quantity')},
            counted_quantity = ${restated('counted_quantity')},
            system_quantity = ${restated('system_quantity')},
-           variance = ${restated('counted_quantity')} - ${restated('COALESCE(system_quantity, expected_quantity)')}
+           variance = ${restated('counted_quantity')} - ${restated('COALESCE(system_quantity, expected_quantity)')},
+           unit_cost = ROUND(unit_cost * ? / ?, 3)
        WHERE product_id = ?`,
-      [newCf, oldCf, newCf, oldCf, newCf, oldCf, newCf, oldCf, newCf, oldCf, productId]
+      [newCf, oldCf, newCf, oldCf, newCf, oldCf, newCf, oldCf, newCf, oldCf, oldCf, newCf, productId]
     );
     await this.base.runImmediate(
       `UPDATE batches SET

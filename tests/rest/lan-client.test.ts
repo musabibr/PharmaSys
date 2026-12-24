@@ -234,8 +234,15 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   const started = await ask('cycleCounts.start', count.id, [other.id]);
   await ask('cycleCounts.recordCount', started.items[0].id, 90);
   await ask('cycleCounts.recordCount', started.items[0].id, -1);
+  await ask('cycleCounts.recordCount', started.items[0].id, 2, true);
+  await ask('cycleCounts.addProducts', count.id, [other.id, product.id]);
   await ask('cycleCounts.complete', count.id, true);
+  await ask('cycleCounts.clearCount', started.items[0].id);
+  await ask('cycleCounts.complete', count.id, true, true);
   await ask('cycleCounts.getById', count.id);
+  const unwanted = await ask('cycleCounts.create', { name: 'Shelf 2', notes: 'By mistake', product_ids: [] });
+  await ask('cycleCounts.cancel', unwanted.id);
+  await ask('cycleCounts.getProducts');
   await ask('cycleCounts.getAll');
 
   // Reports

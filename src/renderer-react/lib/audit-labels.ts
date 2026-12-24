@@ -66,8 +66,11 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   PROPAGATE_SELLING_PRICE:  'Price Propagated to Older Batches',
   CREATE_CYCLE_COUNT:       'Stock Count Created',
   START_CYCLE_COUNT:        'Stock Count Started',
+  ADD_CYCLE_COUNT_PRODUCTS: 'Products Added to Stock Count',
   RECORD_CYCLE_COUNT_ITEM:  'Stock Count Item Counted',
+  CLEAR_CYCLE_COUNT_ITEM:   'Stock Count Entry Removed',
   COMPLETE_CYCLE_COUNT:     'Stock Count Completed',
+  CANCEL_CYCLE_COUNT:       'Stock Count Cancelled',
 
   CREATE_PURCHASE:          'Purchase Created',
   UPDATE_PURCHASE:          'Purchase Updated',
@@ -162,7 +165,7 @@ export const FIELD_LABELS: Record<string, string> = {
   // Money
   amount: 'Amount', total_amount: 'Total Amount', subtotal: 'Subtotal', discount_amount: 'Discount', cash_tendered: 'Cash Tendered',
   cash_amount: 'Cash Amount', bank_amount: 'Bank Amount', bank_name: 'Bank Name', reference_number: 'Reference Number',
-  payment: 'Payment Method', payment_method: 'Payment Method', item_count: 'Number of Items',
+  payment: 'Payment Method', payment_method: 'Payment Method', item_count: 'Number of Items', differences: 'Differences', adjusted: 'Stock Adjusted',
   opening_amount: 'Opening Amount', expected_cash: 'Expected Cash', actual_cash: 'Actual Cash', variance: 'Variance', variance_type: 'Result',
 
   // Purchases

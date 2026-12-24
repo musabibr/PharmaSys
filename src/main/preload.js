@@ -633,6 +633,9 @@ contextBridge.exposeInMainWorld('api', {
         getAll: () =>
             invoke('cycleCounts:getAll'),
 
+        getProducts: () =>
+            invoke('cycleCounts:getProducts'),
+
         getById: (id) =>
             invoke('cycleCounts:getById', id),
 
@@ -642,11 +645,20 @@ contextBridge.exposeInMainWorld('api', {
         start: (id, productIds) =>
             invoke('cycleCounts:start', id, productIds),
 
-        recordCount: (itemId, counted_quantity) =>
-            invoke('cycleCounts:recordCount', { itemId, counted_quantity }),
+        addProducts: (id, productIds) =>
+            invoke('cycleCounts:addProducts', id, productIds),
 
-        complete: (id, applyAdjustments) =>
-            invoke('cycleCounts:complete', { id, applyAdjustments }),
+        recordCount: (itemId, counted_quantity, add) =>
+            invoke('cycleCounts:recordCount', { itemId, counted_quantity, add }),
+
+        clearCount: (itemId) =>
+            invoke('cycleCounts:clearCount', itemId),
+
+        complete: (id, applyAdjustments, skipUncounted) =>
+            invoke('cycleCounts:complete', { id, applyAdjustments, skipUncounted }),
+
+        cancel: (id) =>
+            invoke('cycleCounts:cancel', id),
     },
 
     // ════════════════════════════════════════

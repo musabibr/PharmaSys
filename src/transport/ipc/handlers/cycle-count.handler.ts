@@ -1,29 +1,49 @@
 import type { IpcRouter } from '../ipc-router';
 import type { ServiceContainer } from '../../../core/services/index';
+import type { CreateCycleCountInput } from '../../../core/types/models';
+import { STOCK_COUNT_PERMISSIONS } from '../../../core/common/permissions';
 
 export function registerCycleCountHandlers(router: IpcRouter, services: ServiceContainer): void {
+  const view = { permission: 'inventory.batches.view' } as const;
+  const count = { anyPermission: STOCK_COUNT_PERMISSIONS };
+
   router.handle('cycleCounts:getAll', async () => {
     return await services.cycleCount.getAll();
-  }, { permission: 'inventory.batches.view' });
+  }, view);
+
+  router.handle('cycleCounts:getProducts', async () => {
+    return await services.cycleCount.getProducts();
+  }, view);
 
   router.handle('cycleCounts:getById', async (_user, id: number) => {
     return await services.cycleCount.getById(id);
-  }, { permission: 'inventory.batches.view' });
+  }, view);
 
-  router.handle('cycleCounts:create', async (user, payload: { name: string; assigned_to?: number; notes?: string }) => {
+  router.handle('cycleCounts:create', async (user, payload: CreateCycleCountInput) => {
     return await services.cycleCount.create(payload, user!.id);
-  }, { permission: 'inventory.batches.manage' });
+  }, count);
 
   router.handle('cycleCounts:start', async (user, id: number, productIds?: number[]) => {
     return await services.cycleCount.start(id, user!.id, productIds);
-  }, { permission: 'inventory.batches.manage' });
+  }, count);
 
-  router.handle('cycleCounts:recordCount', async (user, payload: { itemId: number; counted_quantity: number }) => {
-    await services.cycleCount.recordCount(payload.itemId, payload.counted_quantity, user!.id);
-    return { success: true };
-  }, { permission: 'inventory.batches.manage' });
+  router.handle('cycleCounts:addProducts', async (user, id: number, productIds: number[]) => {
+    return await services.cycleCount.addProducts(id, productIds, user!.id);
+  }, count);
 
-  router.handle('cycleCounts:complete', async (user, payload: { id: number; applyAdjustments: boolean }) => {
-    return await services.cycleCount.complete(payload.id, payload.applyAdjustments, user!.id);
-  }, { permission: 'inventory.batches.manage' });
+  router.handle('cycleCounts:recordCount', async (user, payload: { itemId: number; counted_quantity: number; add?: boolean }) => {
+    return await services.cycleCount.recordCount(payload.itemId, payload.counted_quantity, user!.id, payload.add === true);
+  }, count);
+
+  router.handle('cycleCounts:clearCount', async (user, itemId: number) => {
+    return await services.cycleCount.clearCount(itemId, user!.id);
+  }, count);
+
+  router.handle('cycleCounts:complete', async (user, payload: { id: number; applyAdjustments: boolean; skipUncounted?: boolean }) => {
+    return await services.cycleCount.complete(payload.id, payload.applyAdjustments, user!.id, payload.skipUncounted === true);
+  }, count);
+
+  router.handle('cycleCounts:cancel', async (user, id: number) => {
+    return await services.cycleCount.cancel(id, user!.id);
+  }, count);
 }
