@@ -34,8 +34,6 @@
     "dist",
     "dist-ts",
     "tests",
-    "src/main/**/*.js",
-    "src/renderer/**/*",
-    "src/common/**/*.js"
+    "src/main/**/*.js"
   ]
 }

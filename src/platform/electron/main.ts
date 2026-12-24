@@ -53,8 +53,7 @@ interface DeviceConfig {
 
 // Never in an installed app, whatever it is started with: it would open the
 // developer tools and load the screens from a local port.
-const isDev      = !app.isPackaged;
-const useLegacy  = isDev && process.argv.includes('--legacy');
+const isDev = !app.isPackaged;
 if (!isDev) process.env.NODE_ENV = 'production'; // unexpected errors are logged, not shown with their internals
 
 // Resolves to project root whether running via tsx (src/platform/electron)
@@ -184,14 +183,8 @@ function createWindow(): void {
   const win = new BrowserWindow(opts);
   mainWindow = win;
 
-  // Choose renderer: React (default) or legacy vanilla JS (--legacy flag)
-  const reactDist = path.join(projectRoot, 'dist-renderer/index.html');
-  const legacyHtml = path.join(projectRoot, 'src/renderer/index.html');
-  const builtPage = fs.existsSync(reactDist) ? reactDist : legacyHtml;
-
-  if (useLegacy) {
-    win.loadFile(legacyHtml);
-  } else if (isDev) {
+  const builtPage = path.join(projectRoot, 'dist-renderer/index.html');
+  if (isDev) {
     // In dev mode, wait for Vite dev server then load it
     const viteUrl = 'http://localhost:5173';
     const tryLoadVite = (retries: number): void => {
