@@ -1,54 +1,63 @@
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Input } from '@/components/ui/input';
-import { cn, formatExpiryMMYY, normalizeExpiry } from '@/lib/utils';
+import { cn, formatExpiryMMYY, normalizeExpiry, typedExpiry } from '@/lib/utils';
 
 interface ExpiryInputProps {
   /** Stored ISO value (YYYY-MM-DD) or '' for no expiry. */
   value: string | null | undefined;
-  /** Called with the normalized end-of-month ISO date, or '' when cleared. */
+  /** Called with the end-of-month ISO date, or '' while the text is blank or can't be read. */
   onChange: (iso: string) => void;
   id?: string;
   disabled?: boolean;
   className?: string;
   placeholder?: string;
+  'aria-label'?: string;
 }
 
 /**
- * Expiry entered as MM/YY (e.g. 06/28 = June 2028). Displays the stored ISO
- * date as MM/YY, auto-inserts the slash, and emits the end-of-month ISO date
- * to the parent (or '' when blank). Only emits when the value is complete/blank
- * so partial typing doesn't clobber the stored value.
+ * Expiry entered as MM/YY (e.g. 06/28 = June 2028) and kept as an end-of-month
+ * ISO date. A form can't be saved while the text isn't a month and year: the
+ * stock would never expire, or keep the date it had before.
  */
-export function ExpiryInput({ value, onChange, id, disabled, className, placeholder }: ExpiryInputProps) {
+export function ExpiryInput({ value, onChange, id, disabled, className, placeholder, 'aria-label': label }: ExpiryInputProps) {
   const { t } = useTranslation();
+  const inputRef = React.useRef<HTMLInputElement>(null);
   const [text, setText] = React.useState(() => formatExpiryMMYY(value));
+  const [focused, setFocused] = React.useState(false);
 
-  // Re-sync when the external value changes (e.g. editing a different row).
-  React.useEffect(() => { setText(formatExpiryMMYY(value)); }, [value]);
+  // Follow a value that changes from outside, but not the one typed here.
+  const [known, setKnown] = React.useState(value);
+  if (value !== known) {
+    setKnown(value);
+    setText(formatExpiryMMYY(value));
+  }
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    let raw = e.target.value.replace(/[^\d/]/g, '');
-    // Auto-insert the slash after the two-digit month.
-    if (/^\d{3,}$/.test(raw)) raw = `${raw.slice(0, 2)}/${raw.slice(2, 6)}`;
-    if (raw.length > 7) raw = raw.slice(0, 7);
-    setText(raw);
-
-    if (!raw.trim()) { onChange(''); return; }
-    const iso = normalizeExpiry(raw);
-    if (iso) onChange(iso);   // only propagate a complete, valid value
-  };
+  const readable = !text || !!normalizeExpiry(text);
+  React.useEffect(() => {
+    inputRef.current?.setCustomValidity(readable ? '' : t('Enter the expiry date as month/year, for example 06/28'));
+  }, [readable, t]);
 
   return (
     <Input
+      ref={inputRef}
       id={id}
       value={text}
-      onChange={handleChange}
+      onChange={(e) => {
+        const typed = typedExpiry(e.target.value);
+        const iso = normalizeExpiry(typed);
+        setText(typed);
+        setKnown(iso);
+        onChange(iso);
+      }}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       disabled={disabled}
       placeholder={placeholder ?? t('MM/YY')}
       inputMode="numeric"
-      maxLength={7}
-      className={cn(className)}
+      aria-label={label}
+      aria-invalid={!readable}
+      className={cn(className, !readable && !focused && 'border-destructive focus-visible:ring-destructive')}
     />
   );
 }

@@ -35,7 +35,7 @@ export function formatCost(amount: number | null | undefined, symbol = 'SDG'): s
 }
 
 // Expiry is entered and shown as MM/YY and stored as an end-of-month ISO date.
-export { formatExpiryMMYY, isNoExpiry, normalizeExpiry, NO_EXPIRY_SENTINEL } from '../../core/common/expiry';
+export { formatExpiryMMYY, isNoExpiry, normalizeExpiry, typedExpiry, NO_EXPIRY_SENTINEL } from '../../core/common/expiry';
 
 /** Format ISO date string (YYYY-MM-DD) as DD-MM-YYYY for display */
 export function formatDate(isoString: string | null | undefined): string {

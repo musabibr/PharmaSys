@@ -116,6 +116,12 @@ export function endOfMonthISO(year: number, month: number): string {
   return `${year}-${pad2(month)}-${pad2(daysInMonth(year, month))}`;
 }
 
+/** An expiry while it is typed: digits only, with the slash put in ("0628" becomes "06/28"). */
+export function typedExpiry(text: string): string {
+  const typed = toAsciiDigits(text).replace(/[^\d/]/g, '');
+  return (/^\d{3,}$/.test(typed) ? `${typed.slice(0, 2)}/${typed.slice(2)}` : typed).slice(0, 7);
+}
+
 /** Format a stored ISO date as MM/YY for display. Returns '' for no-expiry. */
 export function formatExpiryMMYY(iso: string | null | undefined): string {
   if (isNoExpiry(iso)) return '';

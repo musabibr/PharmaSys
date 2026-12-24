@@ -1,4 +1,4 @@
-import { batchExpiry, NO_EXPIRY_SENTINEL, normalizeExpiry, TODAY_SQL, todayLocalISO } from '@core/common/expiry';
+import { batchExpiry, NO_EXPIRY_SENTINEL, normalizeExpiry, TODAY_SQL, todayLocalISO, typedExpiry } from '@core/common/expiry';
 
 describe('expiry clock helpers (audit F4)', () => {
   describe('TODAY_SQL', () => {
@@ -43,6 +43,15 @@ describe('normalizeExpiry', () => {
   it.each(['13/27', 'Jun 2027', '2027', '31/31/2027', 'n/a', ''])('does not guess at "%s"', (input) => {
     expect(normalizeExpiry(input)).toBe('');
   });
+});
+
+describe('typedExpiry', () => {
+  it.each([
+    ['0', '0'], ['06', '06'], ['062', '06/2'], ['0628', '06/28'], ['06/28', '06/28'], ['062028', '06/2028'], ['06/20289', '06/2028'],
+    ['6/28', '6/28'], ['06 - 28', '06/28'], ['٠٦٢٨', '06/28'], ['٠٦/٢٨', '06/28'], ['', ''], ['abc', ''],
+  ])('%s becomes %s', (typed, shown) => expect(typedExpiry(typed)).toBe(shown));
+
+  it.each(['0', '06', '06/2', '13/28', '00/28', '06/202'])('%s is not an expiry yet', (typed) => expect(normalizeExpiry(typed)).toBe(''));
 });
 
 describe('batchExpiry', () => {

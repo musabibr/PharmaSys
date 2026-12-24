@@ -2534,5 +2534,6 @@
   "Rows of existing products without stock to add": "صفوف لمنتجات موجودة بلا مخزون لإضافته",
   "Rows not imported": "صفوف لم تُستورد",
   "Other rows have another price for this product. The last one counts.": "صفوف أخرى بها سعر مختلف لهذا المنتج. يُعتمد السعر الأخير.",
-  "Show all rows": "عرض كل الصفوف"
+  "Show all rows": "عرض كل الصفوف",
+  "Enter the expiry date as month/year, for example 06/28": "أدخل تاريخ الصلاحية بصيغة شهر/سنة، مثل 06/28"
 }
