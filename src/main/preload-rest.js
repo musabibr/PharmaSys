@@ -29,6 +29,11 @@ let _token = null;
 /** Told when the server no longer accepts the login on this device. */
 const sessionListeners = new Set();
 
+function setToken(token) {
+  _token = token;
+  stream.abort(); // it belonged to the login before
+}
+
 function authHeaders() {
   const h = { 'Content-Type': 'application/json' };
   if (_token) h['x-session-token'] = _token;
@@ -170,7 +175,7 @@ async function send(method, path, body, number) {
   if (!res.ok) {
     // Not if this is a late answer from before a logout.
     if (json.code === 'SESSION_EXPIRED' && token && token === _token) {
-      _token = null;
+      setToken(null);
       sessionListeners.forEach((listener) => listener());
     }
     throw apiError(json.error || 'Request failed', json.code || 'UNKNOWN', res.status);
@@ -219,6 +224,49 @@ function put(path, body)   { return change('PUT',    path, body); }
 function patch(path, body) { return change('PATCH',  path, body); }
 function del(path, body)   { return change('DELETE', path, body); }
 
+// ─── What others change ──────────────────────────────────────────────────────
+
+const changeListeners = new Set();
+let listening = null;                // while somebody wants to know
+let stream = new AbortController();  // aborted when it is for another login, or for nobody
+
+/** One request that stays open. The server writes a line into it for each change. */
+async function listen() {
+  let missed = false;
+  while (changeListeners.size > 0) {
+    const token = _token;
+    if (token && !comingBack) {
+      try {
+        const signal = AbortSignal.any([line.signal, stream.signal]);
+        const name = encodeURIComponent(argument('device-name') || '');
+        const res = await fetch(`${serverUrl}/api/v1/live?device=${name}`, { headers: authHeaders(), signal });
+        if (res.ok) {
+          const again = missed;
+          missed = true;
+          await readChanges(res.body.getReader(), again);
+        }
+      } catch { /* it is opened again */ }
+    }
+    if (stream.signal.aborted) stream = new AbortController();
+    await pause(1_000);
+    if (comingBack) await comingBack;
+  }
+  listening = null;
+}
+
+async function readChanges(reader, again) {
+  const tell = (topics) => changeListeners.forEach((listener) => listener(topics));
+  const decoder = new TextDecoder();
+  if (again) tell(null);
+  for (let text = ''; ;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    const lines = (text + decoder.decode(value, { stream: true })).split('\n');
+    text = lines.pop();
+    for (const row of lines) if (row.startsWith('data: ')) tell(JSON.parse(row.slice(6)));
+  }
+}
+
 /** For what needs the disk or a program of the server itself. */
 function onServerOnly(message) {
   return async () => { throw apiError(message, 'NOT_AVAILABLE'); };
@@ -258,7 +306,7 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     // caught by LoginPage, same as in Electron/IPC mode.
     login: async (username, password) => {
       const result = await send('POST', '/api/v1/auth/login', { username, password });
-      _token = result.token;
+      setToken(result.token);
       return { success: true, user: result.user };
     },
 
@@ -266,7 +314,7 @@ contextBridge.exposeInMainWorld('api', answersFailures({
 
     logout: async () => {
       const answer = send('POST', '/api/v1/auth/logout', {});
-      _token = null; // logged out here even if the server can't be reached
+      setToken(null); // logged out here even if the server can't be reached
       return answer;
     },
 
@@ -756,6 +804,13 @@ contextBridge.exposeInMainWorld('api', answersFailures({
       lookingAround ??= setInterval(() => { void serverAnswers(); }, LOOK_EVERY_MS);
       return () => connectionListeners.delete(callback);
     },
+    /** Called with what was changed, or with null after the connection was lost. Returns how to stop. */
+    onChanges: (callback) => {
+      changeListeners.add(callback);
+      listening ??= listen();
+      return () => { changeListeners.delete(callback); if (changeListeners.size === 0) stream.abort(); };
+    },
+    getDevices: async () => get('/api/v1/live/devices'),
     /** How far the clock of the main device is ahead of this one, in milliseconds. */
     getClockOffset: async () => clockOffset,
   },

@@ -1376,6 +1376,10 @@ export interface PharmaSysApi {
   connection: {
     /** Called at once, and whenever the server stops answering or is back. Returns how to stop. */
     onChange(callback: (connected: boolean, reason: LostReason | null) => void): () => void;
+    /** What was changed, here or on another computer; null after the connection was lost. Returns how to stop. */
+    onChanges(callback: (topics: LiveTopic[] | null) => void): () => void;
+    /** The other computers that are logged in. Administrators only. */
+    getDevices(): Promise<ConnectedDevice[]>;
     /** How far the clock of the main device is ahead of this one, in milliseconds. */
     getClockOffset(): Promise<number>;
   };
@@ -1391,6 +1395,16 @@ export interface PharmaSysApi {
 
 /** `silent`: no answer. `another`: a different main device has its address. `…-old`: its version or this one has to be updated. */
 export type LostReason = 'silent' | 'another' | 'server-old' | 'client-old';
+
+/** As in core/events/live-updates.ts */
+export type LiveTopic = 'products' | 'stock' | 'counts' | 'shifts' | 'users' | 'settings';
+
+export interface ConnectedDevice {
+  name: string;
+  address: string;
+  user: string;
+  since: string;
+}
 
 export interface DiscoveredServer {
   app: string;

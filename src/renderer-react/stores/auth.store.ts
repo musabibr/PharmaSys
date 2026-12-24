@@ -25,6 +25,8 @@ interface AuthState {
   /** Carry on after endSession(), as the same user. */
   unlock: (password: string) => Promise<void>;
   checkSession: () => Promise<void>;
+  /** Somebody changed users: take over new rights, or stop here if this one may no longer log in. */
+  refreshUser: () => Promise<void>;
   loadAppInfo: () => Promise<void>;
 
   // Permission helpers
@@ -108,6 +110,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch {
       set({ currentUser: null, isAuthenticated: false, isLoading: false });
     }
+  },
+
+  refreshUser: async () => {
+    const before = get().currentUser;
+    if (!before) return;
+    const result = await api.auth.getCurrentUser().catch(() => undefined);
+    if (result === undefined || get().currentUser?.id !== before.id || get().locked) return;
+    const user = (result && 'user' in result ? result.user : result) as User | null;
+    if (user) set({ currentUser: user });
+    else get().endSession('expired');
   },
 
   loadAppInfo: async () => {

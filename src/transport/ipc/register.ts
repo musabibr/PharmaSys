@@ -58,5 +58,6 @@ export function registerAllHandlers(
   registerRecurringExpenseHandlers(router, services);
   registerCycleCountHandlers(router, services);
   registerPurchaseOrderHandlers(router, services);
+  router.handle('live:getDevices', async () => services.live.devices, { adminOnly: true });
   return router;
 }

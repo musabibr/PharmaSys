@@ -80,6 +80,7 @@ function ProductGridImpl({ onProductSelect, refreshKey }: ProductGridProps) {
   );
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const shownRef = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Request counter for stale-request cancellation
@@ -126,7 +127,10 @@ function ProductGridImpl({ onProductSelect, refreshKey }: ProductGridProps) {
   // followed by a full re-render of the grid (audit G1).
   const fetchProducts = useCallback(async () => {
     const currentRequest = ++requestCounterRef.current;
-    setLoading(true);
+    // After a sale on another till the products stay on the screen until the new ones are there
+    const shown = `${categoryId} ${debouncedQuery}`;
+    if (shownRef.current !== shown) setLoading(true);
+    shownRef.current = shown;
     setError(null);
 
     try {

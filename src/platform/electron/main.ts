@@ -12,6 +12,7 @@
 import { app, BrowserWindow, ipcMain, dialog, screen, shell } from 'electron';
 import * as path   from 'path';
 import * as fs     from 'fs';
+import * as os     from 'os';
 import { execFile } from 'child_process';
 
 import type { BaseRepository }   from '../../core/repositories/sql/base.repository';
@@ -159,7 +160,7 @@ function createWindow(): void {
     : path.join(projectRoot, 'src/main/preload.js');
 
   const additionalArguments = isClient
-    ? [`--server-url=http://${deviceConfig.serverHost}:${deviceConfig.serverPort}`, `--server-id=${deviceConfig.serverId}`]
+    ? [`--server-url=http://${deviceConfig.serverHost}:${deviceConfig.serverPort}`, `--server-id=${deviceConfig.serverId}`, `--device-name=${os.hostname()}`]
     : [];
 
   // Fit the screen's usable area: on a 1366×768 laptop a fixed 800px minimum
@@ -471,6 +472,9 @@ async function startServices(): Promise<void> {
     if (action !== 'UPDATE_SETTING') return;
     if (newValues?.key === 'auto_backup_hours') void scheduleAutoBackup();
     if (String(newValues?.key).startsWith('recurring_generation_')) void startRecurringExpenseTimer();
+  });
+  svc.live.subscribe((topics) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('live:changed', topics);
   });
   services = svc;
 }

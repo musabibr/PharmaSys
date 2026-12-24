@@ -7,6 +7,7 @@ import type { Repositories } from '../repositories/sql/index';
 import { MigrationRepository } from '../repositories/sql/migration.repository';
 import type { EventBus }     from '../events/event-bus';
 import { AuditListener }     from '../events/audit.listener';
+import { LiveUpdates } from '../events/live-updates';
 
 import { AuthService }        from './auth.service';
 import { UserService }        from './user.service';
@@ -59,6 +60,9 @@ export class ServiceContainer {
   private _savedRequest?:      SavedRequestService;
   private _doubledSale?:       DoubledSaleService;
 
+  /** What was changed, for the screens of all computers. */
+  readonly live: LiveUpdates;
+
   constructor(
     private readonly repos: Repositories,
     private readonly bus:   EventBus,
@@ -69,6 +73,7 @@ export class ServiceContainer {
     // deferred until COMMIT instead of racing the transaction's own
     // remaining writes for it (audit finding F3).
     new AuditListener(bus, repos.audit, repos.base);
+    this.live = new LiveUpdates(bus, () => repos.base.inTransaction(async () => {}));
   }
 
   get auth(): AuthService {

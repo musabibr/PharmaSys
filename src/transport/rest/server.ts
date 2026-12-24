@@ -31,6 +31,7 @@ import { purchaseRoutes }           from './routes/purchase.routes';
 import { recurringExpenseRoutes }  from './routes/recurring-expense.routes';
 import { createCycleCountRoutes }   from './routes/cycle-count.routes';
 import { createCountRoundRoutes }   from './routes/count-round.routes';
+import { liveRoutes }               from './routes/live.routes';
 import { purchaseOrderRoutes }      from './routes/purchase-order.routes';
 
 /** `dataPath`: where the computer keeps who it is and who is logged in. Without it, both last until it stops. */
@@ -116,6 +117,7 @@ export function createApp(services: ServiceContainer, dataPath?: string): Applic
   api.use('/purchase-orders',      purchaseOrderRoutes(services));
   api.use('/app',          appInfoRoutes(services));
   api.use('/requests',     savedRequestRoutes(services));
+  api.use('/live',         liveRoutes(services));
 
   app.use('/api/v1', identify(sessions), strangerLimiter, onlyOnce(services), api);
 

@@ -103,6 +103,13 @@ export function invalidateProducts(): void {
   window.dispatchEvent(new Event(PRODUCTS_CHANGED));
 }
 
+/** The same after somebody else has sold, bought or priced something. The products themselves are as they were. */
+export const STOCK_CHANGED = 'pharmasys:stock-changed';
+export function invalidateStock(): void {
+  useProductsStore.getState().invalidate();
+  window.dispatchEvent(new Event(STOCK_CHANGED));
+}
+
 /** Imperative read for handlers that shouldn't subscribe to the store. */
 export function loadProducts(opts?: { force?: boolean }): Promise<Product[]> {
   return useProductsStore.getState().ensureLoaded(opts);

@@ -53,7 +53,7 @@ export function loadBridge(file: 'preload.js' | 'preload-rest.js', options: Opti
     require: (name: string) => (name === 'electron' ? electron : {}),
     process: { argv: options.serverUrl ? [`--server-url=${options.serverUrl}`, `--server-id=${options.serverId ?? ''}`] : [] },
     console: { log() {}, warn() {}, error() {} },
-    URL, URLSearchParams, encodeURIComponent, clearTimeout, clearInterval, AbortController, AbortSignal, crypto,
+    TextDecoder, URL, URLSearchParams, encodeURIComponent, clearTimeout, clearInterval, AbortController, AbortSignal, crypto,
     // A till looks for a server that is away for ever; that doesn't keep the tests from ending.
     setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms / (options.hurry ?? 1)).unref(),
     setInterval: (fn: () => void, ms: number) => setInterval(fn, ms).unref(),
@@ -90,7 +90,7 @@ export async function openLanClient(services: ServiceContainer, options: Pick<Op
 
 /** Not a question to the server, or needs a person at its screen. */
 export const OUTSIDE = [
-  'app.restart', 'auth.onSessionExpired', 'backup.restoreFromFile', 'backup.saveAs', 'connection.getClockOffset', 'connection.onChange', 'device.getConfig',
+  'app.restart', 'auth.onSessionExpired', 'backup.restoreFromFile', 'backup.saveAs', 'connection.getClockOffset', 'connection.onChange', 'connection.onChanges', 'device.getConfig',
   'device.saveConfig', 'discovery.scan', 'notifyReady', 'onStartupRecurringGenerated', 'pdf.parsePython',
 ];
 

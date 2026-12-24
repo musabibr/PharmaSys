@@ -815,6 +815,13 @@ contextBridge.exposeInMainWorld('api', answersFailures({
             callback(true, null);
             return () => {};
         },
+        onChanges: (callback) => {
+            const pass = (_event, topics) => callback(topics);
+            ipcRenderer.on('live:changed', pass);
+            return () => { ipcRenderer.removeListener('live:changed', pass); };
+        },
+        getDevices: () =>
+            invoke('live:getDevices'),
         getClockOffset: async () => 0,
     },
 

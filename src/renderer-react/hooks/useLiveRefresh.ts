@@ -1,10 +1,7 @@
 import { useEffect } from 'react';
-import { useAuthStore } from '@/stores/auth.store';
-import { watchInput } from './useIdleLock';
+import { UNATTENDED_MS, isUserHere, watchInput } from './useIdleLock';
+import { OTHERS_CHANGED } from './useLiveUpdates';
 import { useStable } from './useStable';
-
-/** Without input for this long, nobody is looking at the screen. */
-const UNATTENDED_MS = 5 * 60_000;
 
 /**
  * Calls `reload` every few seconds while the user is there. Every request counts
@@ -19,13 +16,13 @@ export function refreshWhileUsed(reload: () => void, seconds: number, source: Ev
   return () => { clearInterval(timer); input.stop(); };
 }
 
-/** Keeps a screen up to date with what others enter. */
+/** Keeps a screen up to date with what others enter: when they do, and every few seconds in case that got lost. */
 export function useLiveRefresh(reload: () => void, seconds: number, on: boolean): void {
   const refresh = useStable(reload);
   useEffect(() => {
     if (!on) return;
-    return refreshWhileUsed(() => {
-      if (!document.hidden && useAuthStore.getState().locked === null) refresh();
-    }, seconds, window);
+    window.addEventListener(OTHERS_CHANGED, refresh);
+    const stop = refreshWhileUsed(() => { if (isUserHere()) refresh(); }, seconds, window);
+    return () => { window.removeEventListener(OTHERS_CHANGED, refresh); stop(); };
   }, [refresh, seconds, on]);
 }
