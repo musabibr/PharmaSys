@@ -149,12 +149,25 @@ describe('an entry', () => {
     const { product } = await till.stock({ price: 100, batches: [10] });
     const { started } = await startCount(product.id);
     const itemId = started.items![0].id;
-    const add = (quantity: number) => ctx.services.cycleCount.recordCount(itemId, quantity, ADMIN, true);
+    const add = (quantity: number) => ctx.services.cycleCount.recordCount(itemId, quantity, ADMIN, { add: true });
     expect(await add(4)).toMatchObject({ counted_quantity: 4, variance: -6 });
     // Two people at the same time: neither entry gets lost.
     await Promise.all([add(5), add(1)]);
     expect(await add(0)).toMatchObject({ counted_quantity: 10, variance: 0 });
     expect(await ctx.services.cycleCount.recordCount(itemId, 3, ADMIN)).toMatchObject({ counted_quantity: 3, variance: -7 });
+  });
+
+  it('does not replace one the user has not seen', async () => {
+    const { product } = await till.stock({ price: 100, batches: [10] });
+    const { started } = await startCount(product.id);
+    const itemId = started.items![0].id;
+    const count = (quantity: number, known: string | null) => ctx.services.cycleCount.recordCount(itemId, quantity, ADMIN, { known });
+    const first = await count(6, null);
+    await expect(count(4, null)).rejects.toMatchObject({ statusCode: 409 });
+    await expect(count(4, '2020-01-01 08:00:00')).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(await count(4, first.counted_at)).toMatchObject({ counted_quantity: 4 });
+    await ctx.services.cycleCount.clearCount(itemId, ADMIN);
+    expect(await count(5, first.counted_at)).toMatchObject({ counted_quantity: 5 });
   });
 
   it('can be taken back', async () => {

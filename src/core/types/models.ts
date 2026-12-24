@@ -318,6 +318,7 @@ export interface CycleCountItem {
   /** What a base unit cost when it was counted; null for counts of earlier versions. */
   unit_cost: number | null;
   product_name?: string;
+  generic_name?: string | null;
   barcode?: string | null;
   batch_number?: string;
   parent_unit?: string;
@@ -327,6 +328,14 @@ export interface CycleCountItem {
   /** Stock on hand now, and how much of it is expired or in quarantine. */
   stock_now?: number;
   unsellable_now?: number;
+}
+
+/** What an entry of a stock count does with the one that is there already. */
+export interface CountEntry {
+  /** Comes on top of it: the product was found in another place too. */
+  add?: boolean;
+  /** Replaces the one the user knows of (its `counted_at`, null for none), but not a later one by someone else. */
+  known?: string | null;
 }
 
 /** A product as the start of a stock count needs it. */

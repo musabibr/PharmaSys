@@ -941,6 +941,7 @@ export interface CycleCountItem {
   /** What a base unit cost when it was counted; null for counts of earlier versions. */
   unit_cost: number | null;
   product_name?: string;
+  generic_name?: string | null;
   barcode?: string | null;
   batch_number?: string;
   parent_unit?: string;
@@ -950,6 +951,14 @@ export interface CycleCountItem {
   /** Stock on hand now, and how much of it is expired or in quarantine. */
   stock_now?: number;
   unsellable_now?: number;
+}
+
+/** What an entry of a stock count does with the one that is there already. */
+export interface CountEntry {
+  /** Comes on top of it: the product was found in another place too. */
+  add?: boolean;
+  /** Replaces the one the user knows of (its `counted_at`, null for none), but not a later one by someone else. */
+  known?: string | null;
 }
 
 export interface CycleCount {
@@ -1320,8 +1329,7 @@ export interface PharmaSysApi {
     start(id: number, productIds?: number[]): Promise<CycleCount>;
     /** Returns the rows of these products, also of those the count already had. */
     addProducts(id: number, productIds: number[]): Promise<CycleCountItem[]>;
-    /** `add`: on top of what was counted before, in another place. */
-    recordCount(itemId: number, counted_quantity: number, add?: boolean): Promise<CycleCountItem>;
+    recordCount(itemId: number, counted_quantity: number, entry?: CountEntry): Promise<CycleCountItem>;
     clearCount(itemId: number): Promise<CycleCountItem>;
     complete(id: number, applyAdjustments: boolean, skipUncounted?: boolean): Promise<CycleCount>;
     cancel(id: number): Promise<CycleCount>;

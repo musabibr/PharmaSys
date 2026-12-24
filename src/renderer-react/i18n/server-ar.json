@@ -105,6 +105,7 @@
   "At most 500 products at a time": "500 منتج كحد أقصى في المرة الواحدة",
   "Limit must be a positive whole number": "يجب أن يكون الحد عدداً صحيحاً أكبر من الصفر",
   "This stock count has already been started.": "بدأ هذا الجرد من قبل.",
+  "Someone else has counted this product meanwhile.": "عدّ شخص آخر هذا المنتج في هذه الأثناء.",
   "Start this stock count first.": "ابدأ هذا الجرد أولاً.",
   "Counted quantity must be a non-negative integer": "يجب أن تكون الكمية المعدودة عدداً صحيحاً لا يقل عن 0",
   "This stock count is closed, so it can no longer be changed.": "هذا الجرد مغلق، لذلك لم يعد بالإمكان تغييره.",

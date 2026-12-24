@@ -2,10 +2,10 @@ import type { CountItemRow, CycleCountRepository } from '../repositories/sql/cyc
 import type { BatchRepository } from '../repositories/sql/batch.repository';
 import type { EventBus } from '../events/event-bus';
 import type {
-  Batch, BatchStatus, CountableProduct, CreateCycleCountInput, CycleCount, CycleCountItem, CycleCountSummary,
+  Batch, BatchStatus, CountableProduct, CountEntry, CreateCycleCountInput, CycleCount, CycleCountItem, CycleCountSummary,
 } from '../types/models';
 import type { MutationAction } from '../types/events';
-import { BusinessRuleError, NotFoundError, ValidationError } from '../types/errors';
+import { BusinessRuleError, ConflictError, NotFoundError, ValidationError } from '../types/errors';
 import { baseUnitCost, stockCost } from '../common/batch-prices';
 import { isExpired } from '../common/expiry';
 import { Money } from '../common/money';
@@ -89,12 +89,15 @@ export class CycleCountService {
    * start, earlier sales look like a loss; at the end, later sales look like
    * stock that was found, and completing the count would add it.
    */
-  async recordCount(itemId: number, quantity: number, userId: number, add = false): Promise<CycleCountItem> {
+  async recordCount(itemId: number, quantity: number, userId: number, { add = false, known }: CountEntry = {}): Promise<CycleCountItem> {
     if (!Number.isInteger(quantity) || quantity < 0) {
       throw new BusinessRuleError('Counted quantity must be a non-negative integer');
     }
     return await this.repo.inTransaction(async () => {
       const item = await this._openItem(itemId);
+      if (!add && known !== undefined && item.counted_at && item.counted_at > (known ?? '')) {
+        throw new ConflictError('Someone else has counted this product meanwhile.');
+      }
       const counted_quantity = quantity + (add ? item.counted_quantity ?? 0 : 0);
       const { quantity: system_quantity, unit_cost } = await this._onHand(item);
       await this.repo.saveCount(itemId, { counted_quantity, system_quantity, unit_cost, counted_by: userId });

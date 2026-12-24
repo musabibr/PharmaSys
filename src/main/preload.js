@@ -648,8 +648,8 @@ contextBridge.exposeInMainWorld('api', {
         addProducts: (id, productIds) =>
             invoke('cycleCounts:addProducts', id, productIds),
 
-        recordCount: (itemId, counted_quantity, add) =>
-            invoke('cycleCounts:recordCount', { itemId, counted_quantity, add }),
+        recordCount: (itemId, counted_quantity, entry) =>
+            invoke('cycleCounts:recordCount', { ...entry, itemId, counted_quantity }),
 
         clearCount: (itemId) =>
             invoke('cycleCounts:clearCount', itemId),

@@ -34,8 +34,8 @@ export function createCycleCountRoutes(services: ServiceContainer): Router {
   }));
 
   router.post('/items/:itemId', count, handle(async (req, res) => {
-    const { counted_quantity, add } = req.body;
-    res.json({ data: await services.cycleCount.recordCount(Number(req.params.itemId), counted_quantity, req.user!.id, add === true) });
+    const { counted_quantity, add, known } = req.body;
+    res.json({ data: await services.cycleCount.recordCount(Number(req.params.itemId), counted_quantity, req.user!.id, { add: add === true, known }) });
   }));
 
   router.post('/items/:itemId/clear', count, handle(async (req, res) => {

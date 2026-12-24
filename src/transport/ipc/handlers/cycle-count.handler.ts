@@ -1,6 +1,6 @@
 import type { IpcRouter } from '../ipc-router';
 import type { ServiceContainer } from '../../../core/services/index';
-import type { CreateCycleCountInput } from '../../../core/types/models';
+import type { CountEntry, CreateCycleCountInput } from '../../../core/types/models';
 import { STOCK_COUNT_PERMISSIONS } from '../../../core/common/permissions';
 
 export function registerCycleCountHandlers(router: IpcRouter, services: ServiceContainer): void {
@@ -31,8 +31,8 @@ export function registerCycleCountHandlers(router: IpcRouter, services: ServiceC
     return await services.cycleCount.addProducts(id, productIds, user!.id);
   }, count);
 
-  router.handle('cycleCounts:recordCount', async (user, payload: { itemId: number; counted_quantity: number; add?: boolean }) => {
-    return await services.cycleCount.recordCount(payload.itemId, payload.counted_quantity, user!.id, payload.add === true);
+  router.handle('cycleCounts:recordCount', async (user, payload: { itemId: number; counted_quantity: number } & CountEntry) => {
+    return await services.cycleCount.recordCount(payload.itemId, payload.counted_quantity, user!.id, { add: payload.add === true, known: payload.known });
   }, count);
 
   router.handle('cycleCounts:clearCount', async (user, itemId: number) => {

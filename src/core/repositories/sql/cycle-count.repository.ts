@@ -14,7 +14,7 @@ const COUNT_WITH_NAMES = `
 
 const ITEM_SQL = `
   SELECT i.*, c.status AS count_status, u.username AS counted_by_username, b.batch_number,
-         p.name AS product_name, p.barcode, p.parent_unit, p.child_unit, p.conversion_factor,
+         p.name AS product_name, p.generic_name, p.barcode, p.parent_unit, p.child_unit, p.conversion_factor,
          ${onHandSql('i.product_id')} AS stock_now,
          ${onHandSql('i.product_id', ` AND (status = 'quarantine' OR expiry_date < ${TODAY_SQL})`)} AS unsellable_now
   FROM cycle_count_items i
