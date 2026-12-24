@@ -41,9 +41,26 @@ export function registerBatchHandlers(router: IpcRouter, services: ServiceContai
     reason?: string;
     type: AdjustmentType;
   }) => {
-    await services.batch.reportDamage(payload.batchId, payload.quantity, payload.reason ?? null, payload.type, user!.id);
-    return { success: true };
+    return await services.batch.reportDamage(payload.batchId, payload.quantity, payload.reason ?? null, payload.type, user!.id);
   }, { anyPermission: ['inventory.batches.damage', 'inventory.batches.adjust'] });
+
+  router.handle('inventory:takeOut', async (user, payload: {
+    items: Array<{ batch_id: number; quantity_base: number }>;
+    reason?: string;
+    type: AdjustmentType;
+  }) => {
+    return await services.batch.takeOut(payload.items, payload.reason ?? null, payload.type, user!.id);
+  }, { anyPermission: ['inventory.batches.damage', 'inventory.batches.adjust'] });
+
+  router.handle('batches:getOverview', async () => {
+    return await services.batch.getOverview();
+  }, { permission: 'inventory.batches.view' });
+
+  // Only what the same user has just done.
+  router.handle('batches:undo', async (user, undoId: string) => {
+    await services.batch.undo(undoId, user!.id);
+    return { success: true };
+  }, { anyPermission: ['inventory.batches.manage', 'inventory.batches.damage', 'inventory.batches.adjust'] });
 
   // Frontend uses inventory:getAdjustments (not batches:getAdjustments)
   router.handle('inventory:getAdjustments', async (_user, filters?: AdjustmentFilters) => {

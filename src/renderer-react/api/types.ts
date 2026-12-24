@@ -178,6 +178,21 @@ export interface Product {
   other_names?: string | null;
 }
 
+/** A product with what lies on its shelf. */
+export interface StockOverviewRow extends Product {
+  /** Base units of all batches, also expired ones and those set aside. */
+  on_shelf: number;
+  /** Expiry of the batch that expires first, or has expired already. */
+  next_expiry: string | null;
+  /** Numbers of all batches, one a line. */
+  batch_numbers: string | null;
+}
+
+/** What a saved change answers, for "Undo". */
+export interface Undoable {
+  undo_id: string;
+}
+
 export interface Transaction {
   id: number;
   transaction_number: string;
@@ -1089,11 +1104,14 @@ export interface PharmaSysApi {
     getByProduct(productId: number): Promise<Batch[]>;
     getAvailable(productId: number): Promise<Batch[]>;
     getAllAvailable(filters?: unknown): Promise<Batch[]>;
-    create(batchData: CreateBatchInput): Promise<Batch>;
-    update(id: number, data: Partial<UpdateBatchInput>): Promise<Batch>;
+    create(batchData: CreateBatchInput): Promise<Batch & Undoable>;
+    update(id: number, data: Partial<UpdateBatchInput>): Promise<Batch & Undoable>;
+    getOverview(): Promise<StockOverviewRow[]>;
+    /** Take back what the same user has just saved. */
+    undo(undoId: string): Promise<{ success: boolean }>;
     getExpiring(days: number): Promise<(Batch & { product_name: string; parent_unit: string; child_unit: string; conversion_factor: number })[]>;
     getExpired(): Promise<Batch[]>;
-    updatePricesByProduct(data: { productId: number; sellingPriceParent: number; sellingPriceChild?: number }): Promise<number>;
+    updatePricesByProduct(data: { productId: number; sellingPriceParent: number; sellingPriceChild?: number }): Promise<{ updated: number } & Undoable>;
     previewBulkPriceUpdate(opts: BulkPriceUpdateOptions): Promise<BulkPriceUpdatePreviewRow[]>;
     applyBulkPriceUpdate(opts: BulkPriceUpdateOptions): Promise<BulkPriceUpdateResult>;
     applyManualPriceUpdate(items: ManualPriceUpdateItem[]): Promise<BulkPriceUpdateResult>;
@@ -1102,7 +1120,8 @@ export interface PharmaSysApi {
   };
 
   inventory: {
-    reportDamage(batchId: number, quantity: number, reason: string, type: AdjustmentType): Promise<{ success: boolean }>;
+    reportDamage(batchId: number, quantity: number, reason: string, type: AdjustmentType): Promise<Undoable>;
+    takeOut(items: Array<{ batch_id: number; quantity_base: number }>, reason: string | undefined, type: AdjustmentType): Promise<Undoable>;
     /** G7: paginated server-side — no longer loads the entire adjustment history at once. */
     getAdjustments(filters?: unknown): Promise<PaginatedResult<InventoryAdjustment>>;
     reverseAdjustment(id: number): Promise<{ success: boolean }>;

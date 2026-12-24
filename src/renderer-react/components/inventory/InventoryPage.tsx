@@ -4,7 +4,6 @@ import { useLocation } from 'react-router-dom';
 import {
   Package,
   Layers,
-  AlertTriangle,
   TrendingUp,
   Skull,
   History,
@@ -13,8 +12,7 @@ import {
 } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { ProductsTab } from './ProductsTab';
-import { BatchesTab } from './BatchesTab';
-import { ExpiryTab } from './ExpiryTab';
+import { BatchesTab } from './batches/BatchesTab';
 import { ReorderTab } from './ReorderTab';
 import { DeadCapitalTab } from './DeadCapitalTab';
 import { SalesHistoryTab } from './SalesHistoryTab';
@@ -45,19 +43,20 @@ export function InventoryPage() {
   // Determine default tab: route state or first visible tab
   const defaultTab =
     canViewProducts  ? 'products' :
-    canViewBatches   ? 'batches' :
-    canViewExpiry    ? 'expiry' :
+    canViewExpiry    ? 'batches' :
     canViewReorder   ? 'reorder' :
     canViewDeadCap      ? 'dead-capital' :
     canViewSalesHistory ? 'sales-history' :
     canViewBySupplier   ? 'by-supplier' :
     'products';
 
-  const [tab, setTab] = useState(stateTab || defaultTab);
+  // What has expired is part of the batches tab.
+  const tabOf = (name: string) => (name === 'expiry' ? 'batches' : name);
+  const [tab, setTab] = useState(tabOf(stateTab || defaultTab));
 
   // When navigating back with a different state.tab, update the active tab
   useEffect(() => {
-    if (stateTab) setTab(stateTab);
+    if (stateTab) setTab(tabOf(stateTab));
   }, [stateTab]);
 
   return (
@@ -70,16 +69,10 @@ export function InventoryPage() {
               {t('Products')}
             </TabsTrigger>
           )}
-          {canViewBatches && (
+          {canViewExpiry && (
             <TabsTrigger value="batches" className="gap-1.5">
               <Layers className="h-4 w-4" />
-              {t('Batches')}
-            </TabsTrigger>
-          )}
-          {canViewExpiry && (
-            <TabsTrigger value="expiry" className="gap-1.5">
-              <AlertTriangle className="h-4 w-4" />
-              {t('Expiry')}
+              {canViewBatches ? t('Batches & expiry') : t('Expiry')}
             </TabsTrigger>
           )}
           {canViewReorder && (
@@ -125,14 +118,9 @@ export function InventoryPage() {
             <ProductsTab />
           </TabsContent>
         )}
-        {canViewBatches && (
-          <TabsContent value="batches" className="flex-1 overflow-hidden">
-            <BatchesTab />
-          </TabsContent>
-        )}
         {canViewExpiry && (
-          <TabsContent value="expiry" className="flex-1 overflow-hidden">
-            <ExpiryTab />
+          <TabsContent value="batches" className="flex-1 min-h-0 overflow-hidden">
+            <BatchesTab startWith={stateTab === 'expiry' ? 'expiry' : 'all'} />
           </TabsContent>
         )}
         {canViewReorder && (

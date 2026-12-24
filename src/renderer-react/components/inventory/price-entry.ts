@@ -55,18 +55,15 @@ export function typedPricesOf(b: BatchPrices, packSize: number): TypedPrices {
 }
 
 /**
- * How many of the product's other batches on sale get the price of a new batch,
- * or of `editedId` when it is the latest delivery, and how many keep one that
- * was set by hand (BatchService.receive and update).
+ * How many of the product's batches on sale get the price of a new one, and how
+ * many keep one that was set by hand (BatchService.receive).
  */
 export function priceReach(
-  batches: Array<{ id: number; status: string; quantity_base: number; price_manually_set_at?: string | null }>,
-  editedId?: number,
+  batches: Array<{ status: string; quantity_base: number; price_manually_set_at?: string | null }>,
 ): { following: number; own: number } {
-  const others = batches.filter((b) => b.id !== editedId && b.status === 'active' && b.quantity_base > 0);
+  const others = batches.filter((b) => b.status === 'active' && b.quantity_base > 0);
   const own = others.filter((b) => b.price_manually_set_at).length;
-  const passedOn = editedId === undefined || batches.every((b) => b.id <= editedId);
-  return { following: passedOn ? others.length - own : 0, own };
+  return { following: others.length - own, own };
 }
 
 /** The prices as the server takes them. */

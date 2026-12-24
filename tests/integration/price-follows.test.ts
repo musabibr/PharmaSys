@@ -133,7 +133,7 @@ describe('correcting the newest batch', () => {
 });
 
 describe('one price for the whole product', () => {
-  const setPrice = (id: number, pack: number, unit: number | null = null) => ctx.services.batch.updateSellingPricesByProduct(id, pack, unit, ADMIN);
+  const setPrice = async (id: number, pack: number, unit: number | null = null) => (await ctx.services.batch.updateSellingPricesByProduct(id, pack, unit, ADMIN)).updated;
   const logged = async () => (await ctx.services.audit.getAll({ action: 'BULK_UPDATE_BATCH_PRICES' })).data
     .map((e) => [JSON.parse(e.old_values!), JSON.parse(e.new_values!)]);
 

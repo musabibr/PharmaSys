@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -145,6 +145,63 @@ export function PriceFields({ typed, onChange, rules, parentUnit, childUnit, dis
             <MarginNote className="block text-xs font-semibold" cost={prices.unitCost} price={prices.unitPrice} usual={rules.markup} unit={small} />
           )}
         </div>
+      )}
+    </>
+  );
+}
+
+interface BriefPricesProps extends Omit<PriceFieldsProps, 'canLink'> {
+  /** What a pack of the product normally sells for. */
+  usual?: number;
+  /** Costs are only for those who may see them. */
+  withCost: boolean;
+}
+
+/** What a pack costs and sells for. The amounts of a small unit follow, unless somebody wants to set them. */
+export function BriefPrices({ typed, onChange, rules, parentUnit, childUnit, disabled, usual, withCost }: BriefPricesProps) {
+  const { t } = useTranslation();
+  const id = useId();
+  const [small, setSmall] = useState(!!typed.unitPrice || !!typed.unitCost);
+  const prices = workOutPrices(typed, rules);
+  const units = { pack: unitLabel(parentUnit, 'unit'), small: unitLabel(childUnit, 'unit') };
+  const sold = rules.packSize > 1;
+
+  const box = (field: PriceField, label: string, note?: ReactNode) => (
+    <div>
+      <Label htmlFor={`${id}-${field}`} className="mb-1.5 block">{label}</Label>
+      <Input
+        id={`${id}-${field}`}
+        type="number"
+        min={0}
+        step={field === 'cost' || field === 'unitCost' ? 0.001 : 1}
+        value={prices[field] || ''}
+        onChange={(e) => onChange(typePrice(typed, field, (field === 'cost' || field === 'unitCost' ? cost : wholePrice)(e.target.value), rules.packSize))}
+        disabled={disabled}
+      />
+      {note && <p className="mt-1.5 text-xs text-muted-foreground">{note}</p>}
+    </div>
+  );
+
+  return (
+    <>
+      {withCost && box('cost', t('Cost per {{unit}}', { unit: units.pack }))}
+      {box('price', t('Price per {{unit}}', { unit: units.pack }), (
+        <>
+          {usual ? <span className="block">{prices.price === usual ? t('This is the usual price') : t('The usual price is {{price}}', { price: formatCurrency(usual) })}</span> : null}
+          {withCost && prices.cost > 0 && prices.price > 0 && <MarginNote cost={prices.cost} price={prices.price} usual={rules.markup} unit={units.pack} />}
+        </>
+      ))}
+      {sold && small && (
+        <>
+          {withCost && box('unitCost', t('Cost per {{unit}}', { unit: units.small }))}
+          {box('unitPrice', t('Price per {{unit}}', { unit: units.small }))}
+        </>
+      )}
+      {sold && !small && prices.unitPrice > 0 && (
+        <p className="col-span-full text-xs text-muted-foreground">
+          {t('One {{unit}} then sells for {{price}}.', { unit: units.small, price: formatCurrency(prices.unitPrice) })}{' '}
+          <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => setSmall(true)}>{t('Set it yourself')}</button>
+        </p>
       )}
     </>
   );

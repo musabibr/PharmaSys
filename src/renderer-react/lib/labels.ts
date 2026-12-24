@@ -15,5 +15,10 @@ export const LIKENESS_LABELS: Record<Likeness | 'barcode' | 'same', string> = {
   space: 'Only spaces or capital letters are different.', short: 'The same words, one is shortened.', letter: 'Only one letter is different.',
   barcode: 'They have the same barcode.', same: 'It is already in the system.',
 };
+/** How long goods last, and what is said below an expiry while it is typed (lib/expiry-words.ts). */
+export const EXPIRY_NOTES = {
+  until: 'End of {{month}}, {{when}}', passed: 'End of {{month}}: this date has passed',
+  expired: 'expired {{when}}', lasts: '{{when}}', noMonth: 'There is no month {{month}}. Example: 09/28', example: 'Month and year, for example 09/28',
+};
 /** When a product was last sold. */
 export const SOLD_LABELS = { never: 'never sold', today: 'sold today', yesterday: 'sold yesterday', before: 'last sold in {{month}}' };

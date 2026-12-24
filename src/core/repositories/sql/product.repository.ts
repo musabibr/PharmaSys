@@ -2,7 +2,7 @@ import type { BaseRepository } from './base.repository';
 import { containsText } from './search';
 import { packPriceSql, unitPriceSql } from './price-sql';
 import type { IProductRepository } from '../../types/repositories';
-import type { Product, ProductFilters, PaginatedResult, CreateProductInput, UpdateProductInput } from '../../types/models';
+import type { Product, StockOverviewRow, ProductFilters, PaginatedResult, CreateProductInput, UpdateProductInput } from '../../types/models';
 import { PAGINATION } from '../../common/constants';
 import { TODAY_SQL } from '../../common/expiry';
 
@@ -42,6 +42,26 @@ export class ProductRepository implements IProductRepository {
        LEFT JOIN categories c ON p.category_id = c.id
        WHERE p.is_active = 1
        ORDER BY p.name`
+    );
+  }
+
+  /** Every active product with what lies on its shelf, also what can't be sold any more, and the numbers of all its batches. */
+  async getStockOverview(): Promise<StockOverviewRow[]> {
+    return await this.base.getAll<StockOverviewRow>(
+      `SELECT p.*, c.name as category_name, ${ProductRepository.STOCK_SUBQUERY},
+              ${ProductRepository.SELL_PRICE_SUBQUERY},
+              COALESCE(s.on_shelf, 0) AS on_shelf, s.next_expiry, s.batch_numbers
+       FROM products p
+       LEFT JOIN categories c ON p.category_id = c.id
+       LEFT JOIN (
+         SELECT product_id,
+                SUM(CASE WHEN quantity_base > 0 AND status != 'sold_out' THEN quantity_base ELSE 0 END) AS on_shelf,
+                MIN(CASE WHEN quantity_base > 0 AND status != 'sold_out' THEN expiry_date END) AS next_expiry,
+                GROUP_CONCAT(batch_number, char(10)) AS batch_numbers
+         FROM batches GROUP BY product_id
+       ) s ON s.product_id = p.id
+       WHERE p.is_active = 1
+       ORDER BY p.name, p.id`
     );
   }
 

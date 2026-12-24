@@ -174,6 +174,12 @@ contextBridge.exposeInMainWorld('api', {
         update: (id, data) =>
             invoke('batches:update', { id, data }),
 
+        getOverview: () =>
+            invoke('batches:getOverview'),
+
+        undo: (undoId) =>
+            invoke('batches:undo', undoId),
+
         getExpiring: (days) =>
             invoke('batches:getExpiring', days),
 
@@ -207,6 +213,9 @@ contextBridge.exposeInMainWorld('api', {
     inventory: {
         reportDamage: (batchId, quantity, reason, type) =>
             invoke('inventory:reportDamage', { batchId, quantity, reason, type }),
+
+        takeOut: (items, reason, type) =>
+            invoke('inventory:takeOut', { items, reason, type }),
 
         getAdjustments: (filters) =>
             invoke('inventory:getAdjustments', filters),

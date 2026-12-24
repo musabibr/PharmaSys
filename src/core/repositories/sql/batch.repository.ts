@@ -259,6 +259,17 @@ export class BatchRepository implements IBatchRepository {
     );
   }
 
+  async getLastAdjustmentId(): Promise<number> {
+    return (await this.base.getOne<{ id: number | null }>('SELECT MAX(id) AS id FROM inventory_adjustments'))?.id ?? 0;
+  }
+
+  async getAdjustmentIdsAfter(lastId: number, batchIds: number[]): Promise<number[]> {
+    return (await this.base.getAll<{ id: number }>(
+      `SELECT id FROM inventory_adjustments
+       WHERE id > ? AND batch_id IN (SELECT value FROM json_each(?)) ORDER BY id`, [lastId, JSON.stringify(batchIds)]
+    )).map((a) => a.id);
+  }
+
   /** What a stock count has booked and nobody has taken back. */
   async getAdjustmentsOfCount(countId: number): Promise<InventoryAdjustment[]> {
     return await this.base.getAll<InventoryAdjustment>(
@@ -613,6 +624,24 @@ export class BatchRepository implements IBatchRepository {
       txn_count: txnRow?.cnt ?? 0,
       adj_count: adjRow?.cnt ?? 0,
     };
+  }
+
+  /** Whether a stock count or an invoice refers to a batch. */
+  async isCountedOrInvoiced(id: number): Promise<boolean> {
+    const row = await this.base.getOne<{ used: number }>(
+      `SELECT EXISTS (SELECT 1 FROM cycle_count_items WHERE batch_id = ?)
+           OR EXISTS (SELECT 1 FROM purchase_items WHERE batch_id = ?) AS used`, [id, id]
+    );
+    return !!row?.used;
+  }
+
+  /** Set columns to earlier values, also to none, which `update` can't. The quantity needs an adjustment instead. */
+  async putBack(id: number, columns: Partial<Omit<Batch, 'id' | 'version' | 'quantity_base'>>): Promise<void> {
+    const names = Object.keys(columns);
+    await this.base.run(
+      `UPDATE batches SET ${names.map((column) => `${column} = ?`).join(', ')}, version = version + 1, updated_at = datetime('now', 'localtime')
+       WHERE id = ?`, [...Object.values(columns), id]
+    );
   }
 
   async deleteBatch(id: number): Promise<void> {

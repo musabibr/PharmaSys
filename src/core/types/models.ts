@@ -148,6 +148,16 @@ export interface MergeOptions {
 
 // ─── Batch ───
 
+/** A product with what lies on its shelf. */
+export interface StockOverviewRow extends Product {
+  /** Base units of all batches, also expired ones and those set aside. */
+  on_shelf: number;
+  /** Expiry of the batch that expires first, or has expired already. */
+  next_expiry: string | null;
+  /** Numbers of all batches, one a line. */
+  batch_numbers: string | null;
+}
+
 export interface Batch {
   id: number;
   product_id: number;
@@ -905,6 +915,8 @@ export interface UpdateBatchInput {
   /** Set by BatchService.update when a caller manually edits a selling
    *  price — opts the batch out of future automatic price cascades (D2). */
   price_manually_set_at?: string | null;
+  /** The other batches keep their price, also when this is the latest delivery. */
+  only_this_batch?: boolean;
 }
 
 export interface CreateTransactionInput {

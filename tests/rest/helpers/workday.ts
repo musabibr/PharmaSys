@@ -91,6 +91,11 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('inventory.reportDamage', batch.id, 5, 'broken', 'damage');
   await ask('inventory.reportDamage', batch.id, 5, 'recount', 'correction');
   await ask('inventory.reportDamage', batch.id, 100000, 'too many', 'damage');
+  await ask('batches.getOverview');
+  const out = await ask('inventory.takeOut', [{ batch_id: batch.id, quantity_base: 5 }], 'broken', 'damage');
+  await ask('batches.undo', out.undo_id);
+  await ask('batches.undo', out.undo_id);
+  await ask('inventory.takeOut', [], 'nothing', 'damage');
   const adjustments = await ask('inventory.getAdjustments', { product_id: product.id, type: 'damage', page: 1, limit: 1 });
   await ask('inventory.reverseAdjustment', adjustments.data[0].id);
   await ask('inventory.getAdjustments');
@@ -366,6 +371,7 @@ function comparable(value: unknown): unknown {
   const answer = Array.isArray(value) && value[0]?.seconds !== undefined ? byNumber(value) : value;
   return JSON.parse((JSON.stringify(answer) ?? 'null')
     .replace(/\d{4}-\d\d-\d\d[T ]\d\d[:-]\d\d[:-]\d\d([.-]\d+Z?)?/g, 'TIME')
+    .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, 'NUMBER')
     .replace(/\/tmp\/same-\w+/g, 'FOLDER')
     .replace(/"(size|seconds)":\d+/g, '"$1":"VARIES"'));
 }

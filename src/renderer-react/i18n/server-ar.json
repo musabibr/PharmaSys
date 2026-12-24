@@ -389,5 +389,10 @@
   "The units of \"{{1}}\" have changed. Remove it from the cart and add it again.": "تغيّرت وحدات «{{1}}». احذفه من السلة وأضفه من جديد.",
   "Products separated again": "فصل منتجين بعد الدمج",
   "ProductMerge": "الدمج",
-  "Merge": "الدمج"
+  "Merge": "الدمج",
+  "This change can no longer be undone. Edit the batch instead.": "لم يعد التراجع عن هذا التغيير ممكنًا. عدّل الدفعة بدلًا من ذلك.",
+  "Batch \"{{1}}\" was changed again since, so this can no longer be undone. Edit the batch instead.": "عُدّلت الدفعة «{{1}}» مرة أخرى بعد ذلك، فلم يعد التراجع ممكنًا. عدّل الدفعة بدلًا من ذلك.",
+  "Batch \"{{1}}\" was already sold from, counted or changed, so it can no longer be undone. Edit the batch or take it out of stock instead.": "بيع من الدفعة «{{1}}» أو جُردت أو عُدّلت، فلم يعد التراجع ممكنًا. عدّلها أو أخرجها من المخزون بدلًا من ذلك.",
+  "Choose what to take out of stock": "اختر ما تريد إخراجه من المخزون",
+  "The same batch is in the list twice": "الدفعة نفسها مكررة في القائمة"
 }

@@ -11,6 +11,20 @@ export function batchRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.batch.getAll(filtersFrom<BatchFilters>(req)) });
   }));
 
+  router.get('/overview', requireMicroPerm('inventory.batches.view'), handle(async (_req, res) => {
+    res.json({ data: await services.batch.getOverview() });
+  }));
+
+  router.post('/undo', requireAnyMicroPerm(['inventory.batches.manage', 'inventory.batches.damage', 'inventory.batches.adjust']), handle(async (req, res) => {
+    await services.batch.undo(req.body.undoId, req.user!.id);
+    res.json({ data: { success: true } });
+  }));
+
+  router.post('/take-out', requireAnyMicroPerm(['inventory.batches.damage', 'inventory.batches.adjust']), handle(async (req, res) => {
+    const { items, reason, type } = req.body;
+    res.json({ data: await services.batch.takeOut(items, reason ?? null, type, req.user!.id) });
+  }));
+
   router.get('/available', requireMicroPerm('inventory.batches.view'), handle(async (req, res) => {
     res.json({ data: await services.batch.getAllAvailable(filtersFrom<BatchFilters>(req)) });
   }));
@@ -81,8 +95,7 @@ export function batchRoutes(services: ServiceContainer): Router {
 
   router.post('/:id/damage', requireAnyMicroPerm(['inventory.batches.damage', 'inventory.batches.adjust']), handle(async (req, res) => {
     const { quantityBase, reason, type } = req.body;
-    await services.batch.reportDamage(Number(req.params.id), quantityBase, reason ?? null, type, req.user!.id);
-    res.json({ data: { success: true } });
+    res.json({ data: await services.batch.reportDamage(Number(req.params.id), quantityBase, reason ?? null, type, req.user!.id) });
   }));
 
   router.post('/adjustments/:id/reverse', requireAdmin, handle(async (req, res) => {

@@ -285,6 +285,8 @@ contextBridge.exposeInMainWorld('api', {
     getAllAvailable:                async (filters)   => get(`/api/v1/batches/available${qs(filters)}`),
     create:                        async (batchData) => post('/api/v1/batches', batchData),
     update:                        async (id, data)  => put(`/api/v1/batches/${id}`, data),
+    getOverview:                   async ()          => get('/api/v1/batches/overview'),
+    undo:                          async (undoId)    => post('/api/v1/batches/undo', { undoId }),
     getExpiring:                   async (days)      => get(`/api/v1/batches/expiring?days=${days}`),
     getExpired:                    async ()          => get('/api/v1/batches/expired'),
     updatePricesByProduct:         async (data)      => post('/api/v1/batches/update-prices', data),
@@ -302,6 +304,9 @@ contextBridge.exposeInMainWorld('api', {
   inventory: {
     reportDamage: async (batchId, quantity, reason, type) =>
       post(`/api/v1/batches/${batchId}/damage`, { quantityBase: quantity, reason, type }),
+
+    takeOut: async (items, reason, type) =>
+      post('/api/v1/batches/take-out', { items, reason, type }),
 
     getAdjustments: async (filters) =>
       get(`/api/v1/batches/adjustments${qs(filters)}`),

@@ -329,7 +329,7 @@ describe('POST /api/v1/batches/:id/damage', () => {
       .send({ quantityBase: 5, reason: 'Broken packaging', type: 'damage' })
       .expect(200);
 
-    expect(res.body.data).toEqual({ success: true });
+    expect(res.body.data).toEqual({ undo_id: expect.any(String) });
   });
 
   it('rejects cashier (no perm_inventory)', async () => {

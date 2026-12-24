@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Input } from '@/components/ui/input';
+import { expiryNote } from '@/lib/expiry-words';
 import { cn, formatExpiryMMYY, normalizeExpiry, typedExpiry } from '@/lib/utils';
 
 interface ExpiryInputProps {
@@ -12,6 +13,8 @@ interface ExpiryInputProps {
   disabled?: boolean;
   className?: string;
   placeholder?: string;
+  /** Repeats below the box in words what was typed. */
+  explain?: boolean;
   'aria-label'?: string;
 }
 
@@ -20,8 +23,9 @@ interface ExpiryInputProps {
  * ISO date. A form can't be saved while the text isn't a month and year: the
  * stock would never expire, or keep the date it had before.
  */
-export function ExpiryInput({ value, onChange, id, disabled, className, placeholder, 'aria-label': label }: ExpiryInputProps) {
-  const { t } = useTranslation();
+export function ExpiryInput({ value, onChange, id, disabled, className, placeholder, explain, 'aria-label': label }: ExpiryInputProps) {
+  const { t, i18n } = useTranslation();
+  const noteId = React.useId();
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [text, setText] = React.useState(() => formatExpiryMMYY(value));
   const [focused, setFocused] = React.useState(false);
@@ -38,7 +42,8 @@ export function ExpiryInput({ value, onChange, id, disabled, className, placehol
     inputRef.current?.setCustomValidity(readable ? '' : t('Enter the expiry date as month/year, for example 06/28'));
   }, [readable, t]);
 
-  return (
+  const note = explain ? expiryNote(text, i18n.language, focused) : null;
+  const box = (
     <Input
       ref={inputRef}
       id={id}
@@ -57,7 +62,15 @@ export function ExpiryInput({ value, onChange, id, disabled, className, placehol
       inputMode="numeric"
       aria-label={label}
       aria-invalid={!readable}
+      aria-describedby={note ? noteId : undefined}
       className={cn(className, !readable && !focused && 'border-destructive')}
     />
+  );
+  if (!note) return box;
+  return (
+    <>
+      {box}
+      <p id={noteId} className={cn('mt-1.5 text-xs text-muted-foreground', note.wrong && 'text-destructive')}>{t(note.text, note.values)}</p>
+    </>
   );
 }
