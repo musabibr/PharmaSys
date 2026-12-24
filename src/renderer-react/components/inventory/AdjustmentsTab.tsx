@@ -427,7 +427,7 @@ export function AdjustmentsTab() {
               <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t('Optional note')} />
             </div>
           </div>
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)} disabled={submitting}>{t('Cancel')}</Button>
             <Button onClick={submitAdjustment} disabled={submitting || !batchId || !quantity}>
               {editingId !== null ? t('Save changes') : t('Create')}

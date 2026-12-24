@@ -333,7 +333,7 @@ export function CreatePurchaseFlow({
               })}
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter>
             <Button variant="outline" onClick={() => { forget(); setFound(null); }}>{t('Discard')}</Button>
             <Button onClick={resume}>{t('Resume')}</Button>
           </DialogFooter>
@@ -368,7 +368,7 @@ export function CreatePurchaseFlow({
                 : t('Hold it to finish later, or discard to lose your progress.')}
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter>
             <Button variant="outline" onClick={() => setLeaving(false)}>{t('Keep editing')}</Button>
             <Button variant="destructive" onClick={() => { forget(); onComplete(); }}>{t('Discard')}</Button>
             {!purchaseOrder && (
