@@ -3,6 +3,7 @@
  * Mounts all route groups under /api/v1 and wires shared middleware.
  */
 
+import * as path                     from 'path';
 import express, { type Application } from 'express';
 import cors                          from 'cors';
 import rateLimit                     from 'express-rate-limit';
@@ -10,6 +11,7 @@ import type { ServiceContainer }     from '../../core/services/index';
 import { expressErrorHandler }       from '../middleware/error-handler';
 import { identify }                  from '../middleware/auth.middleware';
 import { onlyOnce }                  from '../middleware/only-once';
+import { PROTOCOL, identityOf }      from '../identity';
 import { Sessions }                  from './sessions';
 
 import { authRoutes }                from './routes/auth.routes';
@@ -31,9 +33,12 @@ import { createCycleCountRoutes }   from './routes/cycle-count.routes';
 import { createCountRoundRoutes }   from './routes/count-round.routes';
 import { purchaseOrderRoutes }      from './routes/purchase-order.routes';
 
-export function createApp(services: ServiceContainer): Application {
+/** `dataPath`: where the computer keeps who it is and who is logged in. Without it, both last until it stops. */
+export function createApp(services: ServiceContainer, dataPath?: string): Application {
   const app = express();
-  const sessions = new Sessions(services.auth);
+  const sessions = new Sessions(services.auth, dataPath && path.join(dataPath, 'sessions.json'));
+  const identity = dataPath ? identityOf(dataPath) : {};
+  const { version } = require('../../../package.json') as { version: string };
 
   // ─── Global Middleware ───────────────────────────────────────────────────────
 
@@ -83,7 +88,7 @@ export function createApp(services: ServiceContainer): Application {
 
   // ─── Health Check ────────────────────────────────────────────────────────────
   app.get('/health', (_req, res) => {
-    res.json({ status: 'ok', ts: new Date().toISOString() });
+    res.json({ status: 'ok', ts: new Date().toISOString(), now: Date.now(), protocol: PROTOCOL, version, ...identity });
   });
 
   // ─── API Routes ──────────────────────────────────────────────────────────────

@@ -47,6 +47,8 @@ interface DeviceConfig {
   mode: DeviceMode;
   serverHost: string;
   serverPort: number;
+  /** The main device this one belongs to, wherever it is. Empty until it has answered once. */
+  serverId: string;
 }
 
 // ─── App State ────────────────────────────────────────────────────────────────
@@ -77,6 +79,7 @@ function deviceConfigFrom(raw: Partial<DeviceConfig> | null): DeviceConfig {
     mode: raw?.mode === 'server' || raw?.mode === 'client' ? raw.mode : 'standalone',
     serverHost: String(raw?.serverHost ?? '').trim(),
     serverPort: Number.isInteger(port) && port > 0 && port < 65536 ? port : 3001,
+    serverId: String(raw?.serverId ?? ''),
   };
 }
 
@@ -113,7 +116,7 @@ let bus: EventBus | null = null;
 let pendingRecovery: Recovery | null = null;
 let correctionError: string | null = null;
 
-const lanServer = new LanServer();
+const lanServer = new LanServer(dataPath);
 let lanError: unknown = null;
 
 // ─── Database Initialisation ─────────────────────────────────────────────────
@@ -156,7 +159,7 @@ function createWindow(): void {
     : path.join(projectRoot, 'src/main/preload.js');
 
   const additionalArguments = isClient
-    ? [`--server-url=http://${deviceConfig.serverHost}:${deviceConfig.serverPort}`]
+    ? [`--server-url=http://${deviceConfig.serverHost}:${deviceConfig.serverPort}`, `--server-id=${deviceConfig.serverId}`]
     : [];
 
   // Fit the screen's usable area: on a 1366×768 laptop a fixed 800px minimum
@@ -594,16 +597,17 @@ app.whenReady().then(async () => {
       chosen: fs.existsSync(configPath), // or this is the first start
       serverHost: deviceConfig.serverHost,
       serverPort: deviceConfig.serverPort,
+      serverId: deviceConfig.serverId,
       lanIp: getLanIp(),
       allLanIps: getAllLanIps(),
     }));
 
     ipcMain.handle('device:saveConfig', async (_event, wanted: DeviceConfig) => {
-      const next = deviceConfigFrom(wanted);
+      const next = { ...deviceConfigFrom(wanted), serverId: '' }; // whichever answers there
       if (next.mode === 'client' && !next.serverHost) {
         return { success: false, error: 'Server IP address is required for client mode' };
       }
-      if (next.mode === deviceMode && next.serverHost === deviceConfig.serverHost && next.serverPort === deviceConfig.serverPort) {
+      if (next.mode !== 'client' && next.mode === deviceMode && next.serverPort === deviceConfig.serverPort) {
         return { success: true };
       }
       try {
@@ -632,6 +636,20 @@ app.whenReady().then(async () => {
     // ── Discovery + restart IPC (available in all modes, no auth) ─────────
     ipcMain.handle('discovery:scan', async () => {
       return discoverServers(3000);
+    });
+
+    ipcMain.handle('discovery:find', async (_event, id: string) => {
+      return (await discoverServers(3000, id)).find((server) => server.id === id) ?? null;
+    });
+
+    // A client met its main device, for the first time or at a new address.
+    ipcMain.handle('device:serverFound', (_event, found: { host: string; port: number; id: string }) => {
+      if (deviceMode !== 'client') return;
+      const next = deviceConfigFrom({ mode: 'client', serverHost: found.host, serverPort: found.port, serverId: found.id });
+      if (!next.serverHost) return;
+      Object.assign(deviceConfig, next);
+      saveDeviceConfig(next);
+      console.log(`[Device] Main device ${next.serverId} is at ${next.serverHost}:${next.serverPort}`);
     });
 
     ipcMain.handle('app:restart', () => {

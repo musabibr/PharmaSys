@@ -4,18 +4,23 @@
  * Exposes the same window.api shape as preload.js, but routes through
  * fetch() to the remote PharmaSys server instead of Electron IPC.
  *
- * Server URL is passed via webPreferences.additionalArguments:
+ * Passed via webPreferences.additionalArguments:
  *   --server-url=http://192.168.1.100:3001
+ *   --server-id=…   whose address that was, once it is known
  */
 
-const { contextBridge } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 
-// ─── Server URL from CLI args ────────────────────────────────────────────────
+// ─── The main device ────────────────────────────────────────────────────────
 
-const serverUrlArg = process.argv.find(a => a.startsWith('--server-url='));
-const SERVER_URL = serverUrlArg
-  ? serverUrlArg.split('=').slice(1).join('=')   // handle '=' in URL
-  : 'http://localhost:3001';
+const argument = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+
+/** Changes when the main device gets another address. */
+let serverUrl = argument('server-url') || 'http://localhost:3001';
+/** Which main device it is. Another one may have its old address. */
+let serverId = argument('server-id') || '';
+/** The same as PROTOCOL in src/transport/identity.ts. */
+const PROTOCOL = 2;
 
 // ─── Token Management ───────────────────────────────────────────────────────
 
@@ -35,33 +40,88 @@ function authHeaders() {
 /** A busy server answers late, one that is gone not at all. */
 const SILENCE_MS = 5_000;
 const LOOK_EVERY_MS = 3_000;
+/** So many attempts, and it is searched for on the network. */
+const LOOK_ELSEWHERE_AFTER = 3;
 
 const connectionListeners = new Set();
 let lookingAround;                  // the timer that notices a server that went away
 let line = new AbortController();   // aborted when the server is lost, with everything that waits for it
 let comingBack = null;              // while it is lost: resolves when it answers again
+let reason = null;                  // why it is lost
+let firstLook = null;               // resolves when the main device has answered for the first time
+let clockOffset = 0;                // how far the clock of the main device is ahead, in ms
 
 const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-async function isServerThere() {
+async function whoIsAt(url) {
   try {
-    return (await fetch(`${SERVER_URL}/health`, { signal: AbortSignal.timeout(SILENCE_MS) })).ok;
+    const asked = Date.now();
+    const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(SILENCE_MS) });
+    const server = await res.json();
+    if (!res.ok || server.status !== 'ok') return null;
+    return { ...server, offset: typeof server.now === 'number' ? server.now - (asked + Date.now()) / 2 : 0 };
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** Is it our main device that answers, and one we can work with? If not, `reason` says why. */
+async function isServerThere() {
+  const server = await whoIsAt(serverUrl);
+  if (!server) reason = 'silent';
+  else if (serverId && server.id && server.id !== serverId) reason = 'another';
+  else if ((server.protocol ?? 1) < PROTOCOL) reason = 'server-old';
+  else if (server.protocol > PROTOCOL) reason = 'client-old';
+  else reason = null;
+  if (reason) return false;
+
+  clockOffset = server.offset;
+  if (server.id && !serverId) {
+    serverId = server.id;
+    await rememberServer();
+  }
+  return true;
+}
+
+async function rememberServer() {
+  const { hostname, port } = new URL(serverUrl);
+  await ipcRenderer.invoke('device:serverFound', { host: hostname, port: Number(port), id: serverId }).catch(() => {});
+}
+
+/** The router may have given it another address. */
+async function lookElsewhere() {
+  if (!serverId) return;
+  const found = await ipcRenderer.invoke('discovery:find', serverId).catch(() => null);
+  if (!found?.ip) return;
+  const url = `http://${found.ip}:${found.port}`;
+  if (url === serverUrl || (await whoIsAt(url))?.id !== serverId) return;
+  serverUrl = url;
+  await rememberServer();
+}
+
+function tellAboutConnection() {
+  connectionListeners.forEach((listener) => listener(!comingBack, comingBack ? reason : null));
 }
 
 /** Resolves once the server answers: at once, or when it is back. */
 async function serverAnswers() {
   if (comingBack) return comingBack;
   if (await isServerThere()) return undefined;
-  comingBack ??= (async () => {
-    connectionListeners.forEach((listener) => listener(false));
+  if (comingBack) return comingBack; // another request was faster to notice
+  comingBack = (async () => {
+    await null; // so that comingBack is set
+    tellAboutConnection();
     line.abort();
-    do await pause(1_000); while (!(await isServerThere()));
+    for (let attempt = 1, told = reason; ; attempt++) {
+      await pause(1_000);
+      if (await isServerThere()) break;
+      if (told !== reason) tellAboutConnection();
+      told = reason;
+      if (attempt % LOOK_ELSEWHERE_AFTER === 0) await lookElsewhere();
+    }
     line = new AbortController();
     comingBack = null;
-    connectionListeners.forEach((listener) => listener(true));
+    tellAboutConnection();
   })();
   return comingBack;
 }
@@ -88,6 +148,7 @@ function apiError(message, code, statusCode) {
  * as a success here. NO_ANSWER means that nobody knows what the server has done.
  */
 async function send(method, path, body, number) {
+  await (firstLook ??= serverAnswers()); // nothing goes to a computer we don't know
   const opts = { method, headers: authHeaders(), signal: AbortSignal.any([line.signal, AbortSignal.timeout(ANSWER_MS)]) };
   const token = _token;
   if (number) opts.headers['Idempotency-Key'] = number;
@@ -96,10 +157,10 @@ async function send(method, path, body, number) {
   let res;
   let json;
   try {
-    res = await fetch(`${SERVER_URL}${path}`, opts);
+    res = await fetch(`${serverUrl}${path}`, opts);
     json = await res.json();
   } catch {
-    const host = SERVER_URL.replace('http://', '');
+    const host = serverUrl.replace('http://', '');
     throw apiError(
       `Cannot reach server at ${host}. Make sure the server is running and both devices are on the same network.`,
       'NO_ANSWER'
@@ -661,7 +722,6 @@ contextBridge.exposeInMainWorld('api', answersFailures({
       get('/api/v1/app'),
 
     restart: () => {
-      const { ipcRenderer } = require('electron');
       return ipcRenderer.invoke('app:restart');
     },
   },
@@ -673,12 +733,10 @@ contextBridge.exposeInMainWorld('api', answersFailures({
   device: {
     getConfig: async () => {
       // In client mode, device config is managed via Electron IPC (not REST)
-      const { ipcRenderer } = require('electron');
       return ipcRenderer.invoke('device:getConfig');
     },
 
     saveConfig: async (config) => {
-      const { ipcRenderer } = require('electron');
       const result = await ipcRenderer.invoke('device:saveConfig', config);
       if (!result.success) throw new Error(result.error);
       return result;
@@ -690,13 +748,16 @@ contextBridge.exposeInMainWorld('api', answersFailures({
   // ════════════════════════════════════════
 
   connection: {
-    /** Called with false when the server stops answering, with true when it is back. Returns how to stop. */
+    /** Called with false and the reason when the server is lost, with true when it is back. Returns how to stop. */
     onChange: (callback) => {
       connectionListeners.add(callback);
-      callback(!comingBack);
+      callback(!comingBack, comingBack ? reason : null);
+      firstLook ??= serverAnswers();
       lookingAround ??= setInterval(() => { void serverAnswers(); }, LOOK_EVERY_MS);
       return () => connectionListeners.delete(callback);
     },
+    /** How far the clock of the main device is ahead of this one, in milliseconds. */
+    getClockOffset: async () => clockOffset,
   },
 
   // ════════════════════════════════════════
@@ -705,7 +766,6 @@ contextBridge.exposeInMainWorld('api', answersFailures({
 
   discovery: {
     scan: () => {
-      const { ipcRenderer } = require('electron');
       return ipcRenderer.invoke('discovery:scan');
     },
   },

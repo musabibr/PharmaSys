@@ -1,4 +1,7 @@
 /** Starting and stopping the server that the other computers connect to. */
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { createServer, type Server } from 'http';
 import type { AddressInfo } from 'net';
 import { LanServer } from '@platform/electron/lan-server';
@@ -41,7 +44,9 @@ describe('startRestServer', () => {
 });
 
 describe('LanServer', () => {
-  const lan = new LanServer();
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'lan-server-'));
+  const lan = new LanServer(folder);
+  afterAll(() => fs.rmSync(folder, { recursive: true, force: true }));
   afterEach(() => lan.stop());
 
   it('stops serving when the device is no longer the server', async () => {

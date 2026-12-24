@@ -15,7 +15,9 @@ import { registerAllHandlers, type WindowSession } from '@transport/ipc/register
 import { createApp } from '@transport/rest/server';
 
 interface Options {
-  invoke?: (channel: string, ...args: unknown[]) => Promise<unknown>;
+  /** Electron's main process. */
+  invoke?: (channel: string, ...args: any[]) => Promise<unknown>;
+  serverId?: string;
   fetch?: typeof fetch;
   serverUrl?: string;
   /** Pauses between two attempts are this many times shorter. */
@@ -49,9 +51,9 @@ export function loadBridge(file: 'preload.js' | 'preload-rest.js', options: Opti
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../../src/main', file), 'utf8'), {
     require: (name: string) => (name === 'electron' ? electron : {}),
-    process: { argv: options.serverUrl ? [`--server-url=${options.serverUrl}`] : [] },
+    process: { argv: options.serverUrl ? [`--server-url=${options.serverUrl}`, `--server-id=${options.serverId ?? ''}`] : [] },
     console: { log() {}, warn() {}, error() {} },
-    URLSearchParams, encodeURIComponent, clearTimeout, clearInterval, AbortController, AbortSignal, crypto,
+    URL, URLSearchParams, encodeURIComponent, clearTimeout, clearInterval, AbortController, AbortSignal, crypto,
     // A till looks for a server that is away for ever; that doesn't keep the tests from ending.
     setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms / (options.hurry ?? 1)).unref(),
     setInterval: (fn: () => void, ms: number) => setInterval(fn, ms).unref(),
@@ -75,8 +77,8 @@ export function openDesktop(services: ServiceContainer) {
 }
 
 /** A till on the network. */
-export async function openLanClient(services: ServiceContainer, options: Pick<Options, 'fetch' | 'hurry' | 'clock'> = {}) {
-  const server = createApp(services).listen(0, '127.0.0.1');
+export async function openLanClient(services: ServiceContainer, options: Pick<Options, 'fetch' | 'hurry' | 'clock' | 'invoke'> = {}, dataPath?: string) {
+  const server = createApp(services, dataPath).listen(0, '127.0.0.1');
   await new Promise((resolve) => { server.once('listening', resolve); });
   const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
@@ -88,7 +90,7 @@ export async function openLanClient(services: ServiceContainer, options: Pick<Op
 
 /** Not a question to the server, or needs a person at its screen. */
 export const OUTSIDE = [
-  'app.restart', 'auth.onSessionExpired', 'backup.restoreFromFile', 'backup.saveAs', 'connection.onChange', 'device.getConfig',
+  'app.restart', 'auth.onSessionExpired', 'backup.restoreFromFile', 'backup.saveAs', 'connection.getClockOffset', 'connection.onChange', 'device.getConfig',
   'device.saveConfig', 'discovery.scan', 'notifyReady', 'onStartupRecurringGenerated', 'pdf.parsePython',
 ];
 

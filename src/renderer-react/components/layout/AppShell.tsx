@@ -5,6 +5,7 @@ import { Header } from './Header';
 import { PageBoundary } from './PageBoundary';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { ConnectionOverlay } from './ConnectionOverlay';
+import { useClockCheck } from '@/hooks/useClockCheck';
 import { useIdleLock } from '@/hooks/useIdleLock';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 
@@ -21,6 +22,7 @@ function PageLoading() {
 export function AppShell() {
   useKeyboardShortcuts();
   useIdleLock();
+  useClockCheck();
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
   return (

@@ -4,10 +4,13 @@ import type { Socket } from 'dgram';
 import type { Server } from 'http';
 import type { ServiceContainer } from '../../core/services/index';
 import { DISCOVERY_PORT, startDiscoveryResponder } from '../../transport/discovery';
+import { identityOf } from '../../transport/identity';
 import { getLanIp, startRestServer } from '../../transport/rest/index';
 
 export class LanServer {
   private running: { port: number; host: string; server: Server; discovery: Socket | null } | null = null;
+
+  constructor(private readonly dataPath: string) {}
 
   /** Rejects if the port can't be used. With 127.0.0.1 only this computer can connect. */
   async start(services: ServiceContainer, port: number, host = '0.0.0.0'): Promise<void> {
@@ -18,8 +21,8 @@ export class LanServer {
       openFirewall('PharmaSys Server', 'TCP', port);
       openFirewall('PharmaSys Discovery', 'UDP', DISCOVERY_PORT);
     }
-    const server = await startRestServer(services, port, host);
-    this.running = { port, host, server, discovery: forOthers ? startDiscoveryResponder(port, 'PharmaSys Server') : null };
+    const server = await startRestServer(services, port, host, this.dataPath);
+    this.running = { port, host, server, discovery: forOthers ? startDiscoveryResponder(port, identityOf(this.dataPath)) : null };
     if (forOthers) console.log(`[LAN] Other devices can connect to ${getLanIp()}:${port}`);
   }
 

@@ -812,9 +812,10 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     connection: {
         /** This is the server. */
         onChange: (callback) => {
-            callback(true);
+            callback(true, null);
             return () => {};
         },
+        getClockOffset: async () => 0,
     },
 
     // ════════════════════════════════════════

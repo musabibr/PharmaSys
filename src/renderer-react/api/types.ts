@@ -1375,7 +1375,9 @@ export interface PharmaSysApi {
 
   connection: {
     /** Called at once, and whenever the server stops answering or is back. Returns how to stop. */
-    onChange(callback: (connected: boolean) => void): () => void;
+    onChange(callback: (connected: boolean, reason: LostReason | null) => void): () => void;
+    /** How far the clock of the main device is ahead of this one, in milliseconds. */
+    getClockOffset(): Promise<number>;
   };
 
   discovery: {
@@ -1387,8 +1389,13 @@ export interface PharmaSysApi {
 
 }
 
+/** `silent`: no answer. `another`: a different main device has its address. `…-old`: its version or this one has to be updated. */
+export type LostReason = 'silent' | 'another' | 'server-old' | 'client-old';
+
 export interface DiscoveredServer {
   app: string;
+  /** Missing from versions before December 2026. */
+  id?: string;
   ip: string;
   port: number;
   name: string;
@@ -1403,6 +1410,8 @@ export interface DeviceConfig {
   chosen: boolean;
   serverHost: string;
   serverPort: number;
+  /** Which main device this client belongs to. */
+  serverId?: string;
   lanIp: string;
   allLanIps?: Array<{ name: string; address: string }>;
 }

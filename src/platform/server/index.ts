@@ -16,6 +16,8 @@ import { recoverDatabase }     from '../../core/repositories/sql/database-file';
 import { ServiceContainer }    from '../../core/services/index';
 import { EventBus }            from '../../core/events/event-bus';
 import { startRestServer }     from '../../transport/rest/index';
+import { startDiscoveryResponder } from '../../transport/discovery';
+import { identityOf }          from '../../transport/identity';
 
 const PORT    = Number(process.env.PORT ?? 3001);
 const HOST    = process.env.HOST ?? '0.0.0.0';
@@ -65,7 +67,8 @@ async function main(): Promise<void> {
     console.warn('[Server] Failed to auto-generate recurring expenses:', (err as Error).message);
   }
 
-  await startRestServer(svc, PORT, HOST);
+  await startRestServer(svc, PORT, HOST, DB_DIR);
+  if (HOST !== '127.0.0.1') startDiscoveryResponder(PORT, identityOf(DB_DIR));
 
   // Graceful shutdown
   const handleShutdown = (): void => {

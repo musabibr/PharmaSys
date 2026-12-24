@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Moon, Search, Settings, Sun, WifiOff } from 'lucide-react';
+import { Moon, Settings, Sun } from 'lucide-react';
 import { DeviceSetupForm } from '@/components/setup/DeviceSetupForm';
+import { LostConnection } from '@/components/layout/LostConnection';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useConnectionStatus } from '@/hooks/useConnectionStatus';
@@ -48,7 +49,7 @@ export function LoginPage() {
   const loadAppInfo = useAuthStore((s) => s.loadAppInfo);
   const logout = useAuthStore((s) => s.logout);
   const { theme, toggleTheme } = useUiStore();
-  const { mode, lanIp, serverUrl, connected } = useConnectionStatus();
+  const { mode, lanIp, serverUrl, connected, reason } = useConnectionStatus();
 
   const [toReplace, setToReplace] = useState<string | null>(null);
   const [forgotOf, setForgotOf] = useState<string | null>(null);
@@ -69,17 +70,7 @@ export function LoginPage() {
 
   let content: JSX.Element;
   if (lost) {
-    content = (
-      <div className="space-y-4" role="alert">
-        <h1 className="flex items-center gap-2 text-2xl font-bold"><WifiOff className="h-6 w-6 shrink-0 text-destructive" />{t('The main computer does not answer')}</h1>
-        <ol className="list-decimal space-y-2 ps-5">
-          <li>{t('Is the main computer switched on, and is PharmaSys open on it?')}</li>
-          <li>{t('Are both computers on the same network? Check the cable or the Wi-Fi.')}</li>
-        </ol>
-        <p className="text-sm text-muted-foreground">{t('You do not have to do anything here: this page goes on by itself as soon as it answers.')}</p>
-        <Button type="button" className="h-11 w-full text-base" onClick={() => setDeviceSetup(true)}><Search className="me-2 h-4 w-4" />{t('Search for the main computer')}</Button>
-      </div>
-    );
+    content = <div role="alert"><LostConnection reason={reason} /></div>;
   } else if (toReplace !== null) {
     content = <NewPassword current={toReplace} onCancel={() => { setToReplace(null); void logout(); }} />;
   } else if (forgotOf !== null) {

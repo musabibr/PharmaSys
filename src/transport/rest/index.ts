@@ -39,11 +39,12 @@ export function getLanIp(): string {
 export function startRestServer(
   services: ServiceContainer,
   port: number = 3001,
-  host: string = '127.0.0.1'
+  host: string = '127.0.0.1',
+  dataPath?: string,
 ): Promise<Server> {
   return new Promise((resolve, reject) => {
     // Not app.listen(): Express calls its callback on errors too.
-    const server = createServer(createApp(services));
+    const server = createServer(createApp(services, dataPath));
     server.on('error', (err) => {
       reject(err);
       console.error('[REST] Server error:', err.message);
