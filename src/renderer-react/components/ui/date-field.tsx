@@ -94,7 +94,7 @@ export function DateField({
         aria-label={ariaLabel}
         aria-invalid={!valid}
         title={readBack ?? undefined}
-        className={cn('w-full pe-8', !valid && 'border-destructive focus-visible:ring-destructive')}
+        className={cn('w-full pe-8', !valid && 'border-destructive focus-visible:border-destructive focus-visible:ring-destructive/30')}
         onFocus={() => setFocused(true)}
         onBlur={() => { setFocused(false); commit(); }}
         onChange={(e) => setText(e.target.value)}

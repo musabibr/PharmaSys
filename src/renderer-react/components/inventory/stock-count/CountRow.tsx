@@ -206,7 +206,6 @@ function Entry({ item, onSave, onClear, onScan, onMove }: Pick<CountRowProps, 'i
         className={cn('w-16 text-end', (problem || !isQuantity(shown[name])) && 'border-destructive')}
         aria-label={`${item.product_name}: ${label}`}
         value={shown[name]}
-        onFocus={(e) => e.target.select()}
         // Not onChange: it says nothing when the same number is typed again, which is a new count all the same.
         onInput={(e) => {
           const other = draft ?? (item.entered_at === seen.current ? start : BLANK);

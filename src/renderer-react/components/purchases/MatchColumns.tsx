@@ -244,7 +244,7 @@ export function PriceCells({ pick, result, isExisting, todayIsLast, defaultMarku
       <TableCell className="align-top">
         <div className="flex items-center gap-0.5">
           <Input
-            type="number" step={1} value={markupValue ?? ''} aria-label={t('Markup')}
+            type="number" step={0.1} value={markupValue ?? ''} aria-label={t('Markup')}
             className={cn('h-7 w-16 text-xs tabular-nums', markupTone)}
             onChange={e => {
               const v = e.target.value.trim();

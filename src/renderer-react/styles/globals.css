@@ -680,7 +680,7 @@ html[dir="rtl"] [dir="ltr"]:not(input):not(textarea):not(pre):not(code) {
 }
 
 /* ── Number / date / code inputs keep LTR direction ──────────────────────── */
-[dir="rtl"] input[type="number"],
+[dir="rtl"] input[data-number],
 [dir="rtl"] input[type="date"],
 [dir="rtl"] input[type="time"],
 [dir="rtl"] input[type="datetime-local"],

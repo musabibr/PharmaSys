@@ -571,10 +571,10 @@ export function CashExchangesPage() {
                 <span className="absolute start-3 top-2.5 text-sm text-muted-foreground">$</span>
                 <Input
                   type="number"
-                  min="0.01"
-                  step="0.01"
+                  min="1"
+                  step="1"
                   className="pl-7"
-                  placeholder="0.00"
+                  placeholder="0"
                   value={formAmount}
                   onChange={(e) => setFormAmount(e.target.value)}
                 />

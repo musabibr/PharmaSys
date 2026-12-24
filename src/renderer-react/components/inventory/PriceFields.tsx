@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -16,20 +16,15 @@ export function MarkupInput({ cost, price, onPrice, disabled, className }: {
   cost: number; price: number; onPrice: (price: number) => void; disabled?: boolean; className?: string;
 }) {
   const { t } = useTranslation();
-  // Kept as typed until the field is left: 25 % of a cost of 3 makes a price of 4, which is 33 %.
-  const [typed, setTyped] = useState<string | null>(null);
   const markup = price > 0 ? markupPct(price, cost) : null;
   return (
     <Input
       type="number"
       step={1}
-      value={typed ?? (markup === null ? '' : Math.round(markup))}
+      value={markup === null ? '' : Math.round(markup)}
       onChange={(e) => {
-        setTyped(e.target.value);
-        const percent = Number(e.target.value);
-        if (e.target.value && Number.isFinite(percent)) onPrice(Math.max(0, priceFromMarkup(cost, percent)));
+        if (e.target.value) onPrice(Math.max(0, priceFromMarkup(cost, Number(e.target.value))));
       }}
-      onBlur={() => setTyped(null)}
       placeholder="%"
       disabled={disabled || cost <= 0}
       title={t('Markup %')}

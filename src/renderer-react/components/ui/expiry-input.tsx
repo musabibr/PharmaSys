@@ -57,7 +57,7 @@ export function ExpiryInput({ value, onChange, id, disabled, className, placehol
       inputMode="numeric"
       aria-label={label}
       aria-invalid={!readable}
-      className={cn(className, !readable && !focused && 'border-destructive focus-visible:ring-destructive')}
+      className={cn(className, !readable && !focused && 'border-destructive')}
     />
   );
 }

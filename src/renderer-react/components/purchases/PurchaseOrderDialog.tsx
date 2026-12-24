@@ -180,7 +180,7 @@ export function PurchaseOrderDialog({ open, onOpenChange, order, initialSupplier
                         onChange={e => update(l.key, { quantity: Math.floor(Number(e.target.value) || 0) })} />
                     </TableCell>
                     <TableCell>
-                      <Input inputMode="decimal" className="h-8 text-end" value={l.cost} placeholder={t('Last cost')}
+                      <Input type="number" min={0} step={0.001} className="h-8 text-end" value={l.cost} placeholder={t('Last cost')}
                         aria-invalid={cost !== null && !(cost >= 0)}
                         onChange={e => update(l.key, { cost: e.target.value })} />
                     </TableCell>

@@ -267,7 +267,7 @@ export function BulkPriceUpdatePage() {
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs text-muted-foreground">{t('Percent')} %</Label>
-              <Input type="number" value={percent}
+              <Input type="number" step={0.1} value={percent}
                 onChange={(e) => setPercent(Number(e.target.value) || 0)}
                 className="w-24" />
             </div>
@@ -424,7 +424,7 @@ export function BulkPriceUpdatePage() {
                             {r.cost > 0 ? (
                               <div className="flex items-center justify-end gap-1">
                                 {/* Editable margin: typing a % sets the base price (whole SDG, no step rounding). */}
-                                <Input type="number"
+                                <Input type="number" step={0.1}
                                   className={`h-8 w-20 text-end tabular-nums ${marginColor(newMargin)}`}
                                   value={newMargin ?? ''}
                                   disabled={!r.included}

@@ -2356,5 +2356,8 @@
   "The pack size was changed after this was counted. Count it again, please.": "تغيّر حجم العبوة بعد عدّ هذا المنتج. يرجى عدّه مرة أخرى.",
   "Counted on": "تاريخ العد",
   "The stock stays as it is, because it was counted since then: {{names}}": "يبقى المخزون كما هو لأنه جُرد بعد ذلك: {{names}}",
-  "Left out": "مستبعدة"
+  "Left out": "مستبعدة",
+  "Enter {{min}} or more": "أدخل {{min}} أو أكثر",
+  "Enter {{max}} or less": "أدخل {{max}} أو أقل",
+  "Enter a whole number": "أدخل رقمًا صحيحًا"
 }
