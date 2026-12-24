@@ -19,13 +19,16 @@ export function countSheet(count: CycleCount, items: CycleCountItem[], { open, b
     if (!isCounted(item) || !item.variance) return isCounted(item) ? '0' : '';
     return `${item.variance < 0 ? t('Shortage') : t('Overage')}: ${quantityText(Math.abs(item.variance), item, t)}`;
   };
+  // Before anything was counted there are no differences to show.
+  const started = items.some(isCounted);
+  const nowrap = html`style="white-space: nowrap"`;
   const rows = items.map((item, i) => html`<tr>
     <td>${i + 1}</td>
-    <td>${item.product_name}</td>
-    ${!blind && html`<td>${quantityText(systemQuantity(item, open), item, t)}</td>`}
-    <td>${isCounted(item) ? quantityText(item.counted_quantity!, item, t) : blank(item)}</td>
-    ${!blind && html`<td>${difference(item)}</td>`}
-    ${showValue && html`<td class="num">${isCounted(item) && item.variance ? formatCurrency(differenceValue(item)) : ''}</td>`}
+    <td>${item.product_name}${item.batch_number && ` (${item.batch_number})`}</td>
+    ${!blind && html`<td ${nowrap}>${quantityText(systemQuantity(item, open), item, t)}</td>`}
+    <td ${nowrap}>${isCounted(item) ? quantityText(item.counted_quantity!, item, t) : blank(item)}</td>
+    ${!blind && started && html`<td>${difference(item)}</td>`}
+    ${showValue && started && html`<td class="num" ${nowrap}>${isCounted(item) && item.variance ? formatCurrency(differenceValue(item)) : ''}</td>`}
   </tr>`);
   return html`
     <div class="header"><h2>${count.name}</h2><p>${formatDate(todayLocalISO())}</p></div>
@@ -35,8 +38,8 @@ export function countSheet(count: CycleCount, items: CycleCountItem[], { open, b
         <th>#</th><th>${t('Product')}</th>
         ${!blind && html`<th>${t('System Qty')}</th>`}
         <th>${t('Counted Qty')}</th>
-        ${!blind && html`<th>${t('Difference')}</th>`}
-        ${showValue && html`<th class="num">${t('Value')}</th>`}
+        ${!blind && started && html`<th>${t('Difference')}</th>`}
+        ${showValue && started && html`<th class="num">${t('Value')}</th>`}
       </tr></thead>
       <tbody>${rows}</tbody>
     </table>`;

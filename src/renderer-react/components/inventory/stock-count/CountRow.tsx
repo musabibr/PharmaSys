@@ -59,6 +59,7 @@ export const CountRow = memo(function CountRow({ item, open, editable, blind, sh
     <TableRow data-row={item.id}>
       <TableCell className="font-medium">
         {item.product_name}
+        {item.batch_number && <span className="font-normal text-muted-foreground"> · {item.batch_number}</span>}
         {item.counted_by_username && item.counted_at && (
           <div className="text-xs font-normal text-muted-foreground">{item.counted_by_username} · {item.counted_at.slice(11, 16)}</div>
         )}
