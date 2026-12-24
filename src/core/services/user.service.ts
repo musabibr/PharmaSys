@@ -133,7 +133,8 @@ export class UserService {
   async resetPassword(userId: number, newPassword: string, resetBy: number): Promise<void> {
     Validate.id(userId);
     Validate.passwordString(newPassword);
-    if (!await this.repo.getById(userId)) throw new NotFoundError('User', userId);
+    const user = await this.repo.getById(userId);
+    if (!user) throw new NotFoundError('User', userId);
 
     const hash = hashPassword(newPassword);
     await this.repo.resetPassword(userId, hash);
@@ -141,6 +142,7 @@ export class UserService {
     this.bus.emit('entity:mutated', {
       action: 'RESET_PASSWORD', table: 'users',
       recordId: userId, userId: resetBy,
+      newValues: { username: user.username },
     });
   }
 

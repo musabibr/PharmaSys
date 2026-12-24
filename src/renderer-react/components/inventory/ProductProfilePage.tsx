@@ -555,7 +555,7 @@ export function ProductProfilePage() {
                         {h.batch_number && <span className="ms-1 text-xs text-muted-foreground">({h.batch_number})</span>}
                       </TableCell>
                       <TableCell className="max-w-[360px] truncate text-xs text-muted-foreground" title={t('Click to see full before/after values')}>
-                        {summarizeFieldNames(h.old_values, h.new_values) || '—'}
+                        {summarizeFieldNames(h, t) || '—'}
                       </TableCell>
                       <TableCell className="text-sm">{h.username || '—'}</TableCell>
                     </TableRow>

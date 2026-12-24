@@ -118,7 +118,7 @@ export function BatchHistoryTab() {
                       {e.batch_number && <span className="ms-1 font-normal text-xs text-muted-foreground">({e.batch_number})</span>}
                     </TableCell>
                     <TableCell className="max-w-[320px] truncate text-xs text-muted-foreground" title={t('Click to see full before/after values')}>
-                      {summarizeFieldNames(e.old_values, e.new_values) || '—'}
+                      {summarizeFieldNames(e, t) || '—'}
                     </TableCell>
                     <TableCell className="text-sm">{e.username || '—'}</TableCell>
                   </TableRow>

@@ -634,7 +634,7 @@ export class BatchService {
         newValues: {
           scope: 'bulk', updatedProducts: items.length, updatedBatches,
           product_ids: items.map((i) => i.product_id),
-          items: items.map((i) => ({ product_id: i.product_id, selling_price_parent: i.selling_price_parent, selling_price_child: i.selling_price_child ?? null })),
+          products: items.map((i) => ({ product_id: i.product_id, selling_price_parent: i.selling_price_parent, selling_price_child: i.selling_price_child ?? null })),
         },
       });
       return { updatedProducts: items.length, updatedBatches };

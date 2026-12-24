@@ -157,6 +157,11 @@ export class AuthService {
     });
   }
 
+  /** The session itself belongs to the transport; this only leaves a record. */
+  logout(user: { id: number; username: string }): void {
+    this.bus.emit('auth:event', { action: 'logout', userId: user.id, username: user.username });
+  }
+
   async adminResetPassword(
     targetUserId: number,
     newPassword: string,
@@ -165,16 +170,15 @@ export class AuthService {
   ): Promise<void> {
     Validate.id(targetUserId);
     Validate.passwordString(newPassword, 'password');
-    if (!await this.userRepo.getById(targetUserId)) throw new NotFoundError('User', targetUserId);
+    const target = await this.userRepo.getById(targetUserId);
+    if (!target) throw new NotFoundError('User', targetUserId);
 
     const hash = hashPassword(newPassword);
     await this.repo.updatePassword(targetUserId, hash, mustChange);
     await this.repo.unlockAccount(targetUserId);
 
     this.bus.emit('auth:event', {
-      action: 'password_reset', userId: requestedBy,
-      username: '',
-      extra: { targetUserId },
+      action: 'password_reset', userId: requestedBy, username: target.username, targetUserId,
     });
   }
 
@@ -244,26 +248,27 @@ export class AuthService {
     const q = Validate.requiredString(question, 'Question', 200);
     const a = Validate.requiredString(answer, 'Answer', 200);
 
-    if (!await this.userRepo.getById(userId)) throw new NotFoundError('User', userId);
+    const user = await this.userRepo.getById(userId);
+    if (!user) throw new NotFoundError('User', userId);
 
     const normalised = a.trim().toLowerCase();
     const hash = hashPassword(normalised);
     await this.repo.setSecurityQuestion(userId, q, hash);
 
     this.bus.emit('auth:event', {
-      action: 'security_question_set', userId, username: '',
+      action: 'security_question_set', userId, username: user.username,
     });
   }
 
   async unlockAccount(userId: number, unlockedBy: number): Promise<void> {
     Validate.id(userId);
-    if (!await this.userRepo.getById(userId)) throw new NotFoundError('User', userId);
+    const user = await this.userRepo.getById(userId);
+    if (!user) throw new NotFoundError('User', userId);
 
     await this.repo.unlockAccount(userId);
 
     this.bus.emit('auth:event', {
-      action: 'account_unlocked', userId: unlockedBy,
-      username: '', extra: { targetUserId: userId },
+      action: 'account_unlocked', userId: unlockedBy, username: user.username, targetUserId: userId,
     });
   }
 

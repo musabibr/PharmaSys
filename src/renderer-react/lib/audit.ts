@@ -1,89 +1,41 @@
 /**
- * Shared display helpers for audit_logs entries — used by AuditPage,
- * BatchHistoryTab, and ProductMovementsDialog's History tab so all three
- * show the same human-readable labels, colors, and formatting instead of
- * each inventing its own (previously AuditPage showed "Stock Batch Added"
- * while BatchHistoryTab showed the raw "CREATE_BATCH" for the same event).
+ * How entries of the audit log are shown — the same on the audit page, in the
+ * batch history and on a product's page. The names are in audit-labels.ts.
  */
 
 import type { AuditEntry } from '@/api/types';
+import { formatExpiryMMYY } from '@/lib/utils';
+import { ACTION_LABELS, FIELD_LABELS, TABLE_LABELS, VALUE_LABELS } from './audit-labels';
 
-/**
- * The row's display name — a product name, ideally, never the raw
- * record_id. A pharmacist/cashier has no idea what "batch #412" means; they
- * know products by name. Falls back to old_values.product_name for a
- * hard-deleted batch (the live join in the repo returns null once the row
- * is gone, but DELETE_BATCH captures the name at delete time).
- */
-export function resolveEntryName(entry: AuditEntry): string | null {
-  if (entry.product_name) return entry.product_name;
-  try {
-    const old = entry.old_values ? JSON.parse(entry.old_values) : null;
-    if (old && typeof old === 'object' && typeof old.product_name === 'string') return old.product_name;
-  } catch { /* not JSON or no old_values — fall through */ }
-  return null;
-}
+type Translate = (text: string, values?: Record<string, unknown>) => string;
+type Values = Record<string, unknown>;
 
 export type AuditBadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline' | 'success' | 'warning';
 
-/** Human label for every action currently emitted by the services. */
-export const ACTION_LABELS: Record<string, string> = {
-  'LOGIN':                       'User Login',
-  'LOGOUT':                      'User Logout',
-  'CREATE_PRODUCT':              'Product Created',
-  'UPDATE_PRODUCT':              'Product Updated',
-  'DELETE_PRODUCT':              'Product Deleted',
-  'BULK_CREATE_PRODUCTS':        'Products Bulk Import',
-  'CASCADE_CF_CHANGE':           'Conversion Factor Changed',
-  'CREATE_BATCH':                'Stock Batch Added',
-  'UPDATE_BATCH':                'Stock Batch Updated',
-  'DELETE_BATCH':                'Stock Batch Deleted',
-  'RESTORE_BATCH':               'Batch Restored (Return)',
-  'CORRECT_PAST_RECORD':         'Past Record Corrected',
-  'REPORT_DAMAGE':               'Damage Reported',
-  'REVERSE_ADJUSTMENT':          'Adjustment Reversed',
-  'VOID_STOCK_SKIP':             'Stock Not Adjusted (Void)',
-  'BULK_UPDATE_BATCH_PRICES':    'Prices Updated by Product',
-  'BULK_MARGIN_PRICE_UPDATE':    'Bulk Margin Price Update',
-  'BULK_MANUAL_PRICE_UPDATE':    'Bulk Manual Price Update',
-  'PROPAGATE_SELLING_PRICE':     'Price Propagated to Older Batches',
-  'CREATE_SALE':                 'Sale Completed',
-  'CREATE_RETURN':               'Return Processed',
-  'VOID_TRANSACTION':            'Transaction Voided',
-  'CREATE_EXPENSE':              'Expense Created',
-  'DELETE_EXPENSE':              'Expense Deleted',
-  'CREATE_CASH_DROP':            'Cash Withdrawal',
-  'OPEN_SHIFT':                  'Shift Opened',
-  'CLOSE_SHIFT':                 'Shift Closed',
-  'FORCE_CLOSE_SHIFT':           'Shift Force-Closed',
-  'CREATE_USER':                 'User Created',
-  'UPDATE_USER':                 'User Updated',
-  'RESET_PASSWORD':              'Password Reset',
-  'UNLOCK_ACCOUNT':              'Account Unlocked',
-  'CHANGE_PASSWORD':             'Password Changed',
-  'CREATE_CATEGORY':             'Category Created',
-  'UPDATE_CATEGORY':             'Category Updated',
-  'UPDATE_SETTING':               'Setting Updated',
-  'MANUAL_BACKUP':               'Backup Created',
-  'AUTO_BACKUP':                 'Automatic Backup Created',
-  'RESTORE_BACKUP':              'Backup Restored',
-  'HOLD_SALE':                   'Sale Held',
-  'DELETE_HELD_SALE':            'Held Sale Deleted',
-  'CREATE_PURCHASE':             'Purchase Created',
-  'UPDATE_PURCHASE':             'Purchase Updated',
-  'MERGE_PURCHASES':             'Purchases Merged',
-  'MARK_PAYMENT_PAID':           'Payment Recorded',
-  'COMPLETE_PENDING_ITEM':       'Parked Item Completed',
-  'DELETE_PENDING_ITEM':         'Parked Item Deleted',
-  'UPDATE_PENDING_ITEM':         'Parked Item Updated',
-  'DELETE_PAYMENT':              'Payment Deleted',
-  'DELETE_PURCHASE_ITEM':        'Purchase Item Deleted',
-  'ADD_PURCHASE_ITEMS':          'Items Added to Purchase',
-};
+function parseValues(json: string | null): Values {
+  if (!json) return {};
+  try {
+    const obj: unknown = JSON.parse(json);
+    return obj && typeof obj === 'object' ? obj as Values : {};
+  } catch { return {}; }
+}
 
-/** SCREAMING_SNAKE_CASE → "Screaming Snake Case", for actions not yet in ACTION_LABELS. */
-function humanize(action: string): string {
-  return action
+/** What an entry is about, by the name people know: "batch #412" tells nobody anything. */
+export function resolveEntryName(entry: AuditEntry): string | null {
+  if (entry.product_name) return entry.product_name;
+  // A deleted batch can't be looked up any more, but its entry kept the name.
+  const values = { ...parseValues(entry.old_values), ...parseValues(entry.new_values) };
+  for (const key of ['product_name', 'transaction_number', 'purchase_number', 'po_number', 'username', 'name', 'key', 'filename', 'label']) {
+    const value = values[key];
+    if (typeof value === 'string' && value.trim()) return value;
+  }
+  return null;
+}
+
+/** some_name, someName or SOME_NAME → "Some Name", for what has no label. */
+function humanize(code: string): string {
+  return code
+    .replace(/([a-z])([A-Z])/g, '$1_$2')
     .toLowerCase()
     .split('_')
     .filter(Boolean)
@@ -91,10 +43,13 @@ function humanize(action: string): string {
     .join(' ');
 }
 
-/** Human-readable label for an audit action — never the raw enum constant. */
-export function actionLabel(action: string): string {
-  return ACTION_LABELS[action] ?? humanize(action);
-}
+export const actionLabel = (action: string): string => (ACTION_LABELS as Record<string, string>)[action] ?? humanize(action);
+export const tableLabel = (table: string): string => TABLE_LABELS[table] ?? humanize(table);
+
+/** The actions to filter by: every name once, with all the codes it stands for. */
+export const ACTION_FILTERS: Array<{ label: string; codes: string[] }> = [
+  ...Object.entries(ACTION_LABELS).reduce((byLabel, [code, label]) => byLabel.set(label, [...(byLabel.get(label) ?? []), code]), new Map<string, string[]>()),
+].map(([label, codes]) => ({ label, codes }));
 
 export function actionBadgeVariant(action: string): AuditBadgeVariant {
   if (action.startsWith('CREATE_') || action === 'RESTORE_BATCH') return 'success';
@@ -105,38 +60,35 @@ export function actionBadgeVariant(action: string): AuditBadgeVariant {
   return 'default';
 }
 
-/** Pretty-print a JSON values blob, falling back to the raw string if it doesn't parse. */
-export function safeJsonFormat(value: string | null): string {
-  if (!value) return '';
-  try {
-    return JSON.stringify(JSON.parse(value), null, 2);
-  } catch {
-    return value;
+/** Flags are recorded as true/false or 1/0. */
+const isFlag = (key: string) => /^(is_|perm_|requires_)|Override$|_changed$|^(backdated|name_merged)$/.test(key);
+
+/** Reads a value the way the rest of the app writes it. A list takes one line per entry. */
+function valueText(key: string, value: unknown, t: Translate, products: ReadonlyMap<number, string>): string {
+  if (value === null || value === undefined || value === '') return '—';
+  if (typeof value === 'boolean' || (isFlag(key) && (value === 0 || value === 1))) return value ? t('Yes') : t('No');
+  if (key === 'permissions_json' && typeof value === 'string') {
+    try { return valueText('permissions', JSON.parse(value), t, products); } catch { return value; }
   }
+  if (key === 'expiry' || key === 'expiry_date') return formatExpiryMMYY(String(value)) || t('No expiry');
+  if (key === 'product_id') return products.get(Number(value)) ?? String(value);
+  if (Array.isArray(value)) {
+    const list = value.map((v) => valueText(key === 'product_ids' ? 'product_id' : key, v, t, products));
+    return list.join(value.some((v) => v && typeof v === 'object') ? '\n' : ', ') || '—';
+  }
+  if (typeof value === 'object') {
+    return Object.entries(value as Values)
+      .filter(([, v]) => v !== null && v !== undefined)
+      .map(([k, v]) => (k === 'product_id' && products.has(Number(v)) ? products.get(Number(v))! : `${t(fieldLabel(k))}: ${valueText(k, v, t, products)}`))
+      .join(' · ');
+  }
+  return typeof value === 'string' && VALUE_LABELS[value] ? t(VALUE_LABELS[value]) : String(value);
 }
 
-function parseValues(json: string | null): Record<string, unknown> {
-  if (!json) return {};
-  try {
-    const obj = JSON.parse(json);
-    return obj && typeof obj === 'object' ? obj : {};
-  } catch { return {}; }
-}
+const fieldLabel = (key: string): string => FIELD_LABELS[key] ?? humanize(key);
 
-/** field_name → "Field Name", for keys that aren't already human labels. */
-function fieldLabel(key: string): string {
-  return key
-    .split('_')
-    .filter(Boolean)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' ');
-}
-
-function formatFieldValue(v: unknown): string {
-  if (v === null || v === undefined || v === '') return '—';
-  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
-  return String(v);
-}
+/** True when an entry holds product numbers that need their names to be readable. */
+export const listsProducts = (entry: AuditEntry): boolean => /"product_ids?":/.test(`${entry.old_values}${entry.new_values}`);
 
 export interface DiffField {
   key: string;
@@ -146,45 +98,23 @@ export interface DiffField {
   changed: boolean;
 }
 
-/**
- * Structured field-by-field diff — the basis for both the inline row
- * preview and the detail dialog's table. Never a raw JSON dump: an event
- * that touches several fields (a batch edit with a new expiry, quantity,
- * *and* cost in one save) is unreadable as one comma-joined line or one
- * undifferentiated blob, so both surfaces render this as real rows instead.
- */
-export function diffFields(oldJson: string | null, newJson: string | null): DiffField[] {
-  const oldV = parseValues(oldJson);
-  const newV = parseValues(newJson);
-  const keys = Object.keys(newV).filter((k) => k !== 'version');
-  return keys.map((k) => {
-    const hasOld = Object.prototype.hasOwnProperty.call(oldV, k);
-    const oldValue = hasOld ? formatFieldValue(oldV[k]) : '—';
-    const newValue = formatFieldValue(newV[k]);
-    return { key: k, label: fieldLabel(k), oldValue, newValue, changed: hasOld && oldValue !== newValue };
+/** Everything an entry recorded, field by field, before and after. */
+export function diffFields(entry: AuditEntry, t: Translate, products: ReadonlyMap<number, string> = new Map()): DiffField[] {
+  const before = parseValues(entry.old_values);
+  const after = parseValues(entry.new_values);
+  // A deletion only has a before
+  const keys = [...new Set([...Object.keys(after), ...Object.keys(before)])].filter((k) => k !== 'version');
+  return keys.map((key) => {
+    const oldValue = valueText(key, before[key], t, products);
+    const newValue = valueText(key, after[key], t, products);
+    return { key, label: t(fieldLabel(key)), oldValue, newValue, changed: key in before && oldValue !== newValue };
   });
 }
 
-/**
- * One-line "field: old → new" preview for a table cell. Full detail belongs
- * in a dialog (see AuditDetailDialog) — this is a scannable summary, not the
- * only way to see the change, so truncating it is safe.
- */
-export function summarizeDiff(oldJson: string | null, newJson: string | null): string {
-  return diffFields(oldJson, newJson)
-    .map((f) => (f.changed ? `${f.label}: ${f.oldValue} → ${f.newValue}` : `${f.label}: ${f.newValue}`))
-    .join(', ');
-}
-
-/** Compact preview for a table cell — field NAMES only, not full values, so a
- *  multi-field change stays scannable on one line instead of wrapping into a
- *  wall of text. Click the row for the full before/after table. */
-export function summarizeFieldNames(oldJson: string | null, newJson: string | null): string {
-  const fields = diffFields(oldJson, newJson);
-  if (fields.length === 0) return '';
-  const names = fields.map((f) => f.label);
-  if (names.length <= 3) return names.join(', ');
-  return `${names.slice(0, 3).join(', ')} +${names.length - 3} more`;
+/** The fields an entry touched, for a table cell; the values are in the details. */
+export function summarizeFieldNames(entry: AuditEntry, t: Translate): string {
+  const names = [...new Set(diffFields(entry, t).map((f) => f.label))];
+  return names.length > 3 ? `${names.slice(0, 3).join(', ')} +${names.length - 3}` : names.join(', ');
 }
 
 export function formatDateTime(dateStr: string): string {

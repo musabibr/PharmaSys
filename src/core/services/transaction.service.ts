@@ -910,6 +910,8 @@ export class TransactionService {
         transaction_number: txnNumber,
         total_amount:       total,
         payment_method:     data.payment_method,
+        item_count:         lines.length,
+        shift_id:           shiftId,
       },
     });
 

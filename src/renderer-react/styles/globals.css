@@ -940,8 +940,9 @@ table.sticky-col td:first-child::after {
 }
 
 /* ── Dialog max-height safety in compact ──────────────────────────────── */
-/* !important needed to override Tailwind's max-h-[90vh]/max-h-[85vh]     */
-[data-density="compact"] [role="dialog"] {
+/* !important needed to override Tailwind's max-h-[90vh]/max-h-[85vh].    */
+/* Popovers (data-side) have the same role, but set their own height.     */
+[data-density="compact"] [role="dialog"]:not([data-side]) {
   max-height: calc(100vh - var(--density-header-h) - 1.5rem) !important;
 }
 

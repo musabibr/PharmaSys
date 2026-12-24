@@ -1,7 +1,8 @@
 /**
- * Audit listener — subscribes to entity:mutated and auth:event events
- * and auto-writes audit log entries. This replaces the 40+ manual
- * logAudit() calls scattered throughout the original database.js.
+ * Audit listener — writes the audit log from two events: `entity:mutated` and
+ * `auth:event`. The others (`transaction:created`, `shift:changed`,
+ * `stock:changed`) tell listeners that something happened; the change itself
+ * is always in an `entity:mutated` as well, and is not logged a second time.
  *
  * Services usually emit inside a transaction. With `base` the entry is then
  * written as the last step of that transaction (atCommit): what happened and
@@ -62,46 +63,11 @@ export class AuditListener {
           event.userId,
           event.action.toUpperCase(),
           'users',
-          event.userId,
+          event.targetUserId ?? event.userId,
           null,
-          { username: event.username, ...(event.metadata ?? {}) }
+          { username: event.username }
         );
       }, `auth:${event.action}`);
-    });
-
-    this.eventBus.on('transaction:created', (event) => {
-      this._logSafe(() => {
-        return this.auditRepo.log(
-          event.userId,
-          `${event.transactionType.toUpperCase()}_CREATED`,
-          'transactions',
-          event.transactionId,
-          null,
-          {
-            total_amount: event.totalAmount,
-            shift_id: event.shiftId,
-            item_count: event.itemCount,
-          }
-        );
-      }, `transaction:${event.transactionType}`);
-    });
-
-    this.eventBus.on('shift:changed', (event) => {
-      this._logSafe(() => {
-        return this.auditRepo.log(
-          event.userId,
-          `SHIFT_${event.action.toUpperCase()}`,
-          'shifts',
-          event.shiftId,
-          null,
-          {
-            opening_amount: event.openingAmount,
-            expected_cash: event.expectedCash,
-            actual_cash: event.actualCash,
-            variance: event.variance,
-          }
-        );
-      }, `shift:${event.action}`);
     });
   }
 }

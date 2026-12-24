@@ -17,6 +17,7 @@ export function authRoutes(services: ServiceContainer, sessions: Sessions): Rout
 
   // POST /api/v1/auth/logout
   router.post('/logout', (req, res) => {
+    if (req.user) services.auth.logout(req.user);
     if (req.sessionToken) sessions.end(req.sessionToken);
     res.json({ data: { success: true } });
   });

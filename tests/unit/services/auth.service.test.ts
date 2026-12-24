@@ -396,8 +396,8 @@ describe('AuthService', () => {
       expect(bus.emit).toHaveBeenCalledWith('auth:event', {
         action: 'password_reset',
         userId: 99,
-        username: '',
-        extra: { targetUserId: 1 },
+        username: 'admin',
+        targetUserId: 1,
       });
     });
 
@@ -773,7 +773,7 @@ describe('AuthService', () => {
       expect(bus.emit).toHaveBeenCalledWith('auth:event', {
         action: 'security_question_set',
         userId: 1,
-        username: '',
+        username: 'admin',
       });
     });
 
@@ -852,8 +852,8 @@ describe('AuthService', () => {
       expect(bus.emit).toHaveBeenCalledWith('auth:event', {
         action: 'account_unlocked',
         userId: 1,
-        username: '',
-        extra: { targetUserId: 2 },
+        username: 'admin',
+        targetUserId: 2,
       });
     });
 
@@ -884,7 +884,7 @@ describe('AuthService', () => {
         expect.objectContaining({
           action: 'account_unlocked',
           userId: 42,
-          extra: { targetUserId: 5 },
+          targetUserId: 5,
         }),
       );
     });

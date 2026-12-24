@@ -16,7 +16,8 @@ export function registerAuthHandlers(
   }, { requireAuth: false });
 
   // Logout
-  router.handle('auth:logout', async (_user) => {
+  router.handle('auth:logout', async (user) => {
+    if (user) services.auth.logout(user);
     session.login = null;
     return { success: true };
   }, { requireAuth: false });
