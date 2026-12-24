@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bookmark, CheckCircle2, Clock, Plus, Trash2 } from 'lucide-react';
+import { Bookmark, CheckCircle2, Clock, Plus, SplitSquareHorizontal, Trash2 } from 'lucide-react';
 import type { ExpensePaymentMethod } from '@/api/types';
 import { cn, formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
-import { newInstallment, scheduled, type PurchaseDetails } from './purchase-details';
+import { filledIn, newInstallment, stillOpen, withLastCorrected, type PurchaseDetails } from './purchase-details';
 import { SupplierSelect } from './SupplierSelect';
 
 interface FormPart {
@@ -242,7 +242,11 @@ function AlreadyPaid({ details, onChange, total }: FormPart & { total: number })
 function Schedule({ details, onChange, total }: FormPart & { total: number }) {
   const { t } = useTranslation();
   const { initialPayment: paid, deferInstallments, installments } = details;
-  const open = total - paid - scheduled(details);
+  // While somebody types in an amount, the box shows what was typed and not what the app would fill in.
+  const [typingIn, setTypingIn] = useState<string | null>(null);
+  const amounts = filledIn(details, total);
+  const open = stillOpen(details, total);
+  const corrected = open !== 0 ? withLastCorrected(details, total) : null;
   const change = (key: string, values: { dueDate?: string; amount?: number }) =>
     onChange({ installments: installments.map(i => (i._key === key ? { ...i, ...values } : i)) });
   return (
@@ -292,7 +296,12 @@ function Schedule({ details, onChange, total }: FormPart & { total: number }) {
                       <Input type="date" value={inst.dueDate} onChange={e => change(inst._key, { dueDate: e.target.value })} className="h-8" />
                     </TableCell>
                     <TableCell>
-                      <Input type="number" step="1" min="0" placeholder="0" value={inst.amount || ''} onChange={e => change(inst._key, { amount: whole(e.target.value) })} className="h-8" />
+                      <Input
+                        type="number" step="1" min="0" placeholder={String(amounts[i].amount)} className="h-8"
+                        value={(typingIn === inst._key ? inst.amount : amounts[i].amount) || ''}
+                        onFocus={() => setTypingIn(inst._key)} onBlur={() => setTypingIn(null)}
+                        onChange={e => change(inst._key, { amount: whole(e.target.value) })}
+                      />
                     </TableCell>
                     <TableCell>
                       <Button
@@ -308,11 +317,23 @@ function Schedule({ details, onChange, total }: FormPart & { total: number }) {
             </Table>
           </div>
 
-          <div className="flex items-center justify-between">
-            <Button variant="outline" size="sm" onClick={() => onChange({ installments: [...installments, newInstallment()] })} className="gap-1">
-              <Plus className="h-3.5 w-3.5" />
-              {t('Add Installment')}
-            </Button>
+          {installments.length > 0 && total > paid && (
+            <p className="text-xs text-muted-foreground">{t('Leave an amount empty and the app fills in what is left.')}</p>
+          )}
+
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={() => onChange({ installments: [...installments, newInstallment()] })} className="gap-1">
+                <Plus className="h-3.5 w-3.5" />
+                {t('Add Installment')}
+              </Button>
+              {installments.length > 1 && (
+                <Button variant="outline" size="sm" onClick={() => onChange({ installments: installments.map(i => ({ ...i, amount: 0 })) })} className="gap-1">
+                  <SplitSquareHorizontal className="h-3.5 w-3.5" />
+                  {t('Split Evenly')}
+                </Button>
+              )}
+            </div>
             <div className="text-sm text-end space-y-0.5">
               {paid > 0 && (
                 <div>
@@ -322,12 +343,19 @@ function Schedule({ details, onChange, total }: FormPart & { total: number }) {
               )}
               <div>
                 <span className="text-muted-foreground">{t('Installments')}: </span>
-                <span className="font-medium">{formatCurrency(scheduled(details))}</span>
+                <span className="font-medium">{formatCurrency(total - paid - open)}</span>
               </div>
               {total > 0 && open !== 0 && (
                 <div className={cn('font-medium', open < 0 ? 'text-amber-600 dark:text-amber-400' : 'text-destructive')}>
-                  {open < 0 ? t('Overpaying by {{amount}}', { amount: formatCurrency(-open) }) : `(-${formatCurrency(open)} ${t('remaining')})`}
+                  {open < 0 ? t('Overpaying by {{amount}}', { amount: formatCurrency(-open) }) : t('{{amount}} remaining to allocate', { amount: formatCurrency(open) })}
                 </div>
+              )}
+              {corrected && (
+                <Button size="sm" className="mt-1" onClick={() => onChange({ installments: corrected })}>
+                  {open > 0
+                    ? t('Add {{amount}} to the last installment', { amount: formatCurrency(open) })
+                    : t('Take {{amount}} off the last installment', { amount: formatCurrency(-open) })}
+                </Button>
               )}
             </div>
           </div>

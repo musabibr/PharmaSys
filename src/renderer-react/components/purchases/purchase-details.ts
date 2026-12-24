@@ -10,6 +10,7 @@ import { todayLocalISO } from '../../../core/common/dates';
 export interface Installment {
   _key: string;
   dueDate: string;
+  /** As typed; 0 while it is left to the app, see `filledIn`. */
   amount: number;
 }
 
@@ -49,9 +50,35 @@ export function newDetails(values: Partial<PurchaseDetails> = {}): PurchaseDetai
   };
 }
 
-/** What the instalments still to come add up to. */
-export function scheduled(d: PurchaseDetails): number {
-  return d.installments.reduce((sum, i) => sum + (i.amount || 0), 0);
+const sum = (installments: Installment[]) => installments.reduce((total, i) => total + (i.amount || 0), 0);
+
+/**
+ * The instalments with their amounts: those nobody typed an amount for share
+ * what is left of the total, so that it never has to be worked out by hand.
+ */
+export function filledIn(d: PurchaseDetails, total: number): Installment[] {
+  const empty = d.installments.filter(i => !i.amount).length;
+  const left = Math.max(0, total - (d.initialPayment || 0) - sum(d.installments));
+  let n = 0;
+  return d.installments.map(i => (i.amount ? i : { ...i, amount: Math.floor(left / empty) + (++n === empty ? left % empty : 0) }));
+}
+
+/** What the instalments leave open of the total; below 0 when they are too much. */
+export function stillOpen(d: PurchaseDetails, total: number): number {
+  return total - (d.initialPayment || 0) - sum(filledIn(d, total));
+}
+
+/** The schedule with the last instalment changed so that it all adds up, if that leaves something of it. */
+export function withLastCorrected(d: PurchaseDetails, total: number): Installment[] | null {
+  const last = d.installments[d.installments.length - 1];
+  const amount = (last?.amount ?? 0) + stillOpen(d, total);
+  return last?.amount && amount > 0 ? [...d.installments.slice(0, -1), { ...last, amount }] : null;
+}
+
+/** The instalments that are saved: without empty ones when nothing is left for them. */
+function toSave(d: PurchaseDetails, total: number): Installment[] {
+  const nothingLeft = total > 0 && total - (d.initialPayment || 0) - sum(d.installments) <= 0;
+  return nothingLeft ? d.installments.filter(i => i.amount) : filledIn(d, total);
 }
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
@@ -64,14 +91,15 @@ export function paymentProblem(d: PurchaseDetails, total: number, t: Translate):
   const paid = d.initialPayment || 0;
   if (paid > 0 && d.initialPayMethod === 'bank_transfer' && !d.initialPayRef.trim()) return noReference;
   if (!d.deferInstallments) {
-    if (d.installments.length === 0 && !paid) return t('At least one installment is required');
-    for (const [i, { dueDate, amount }] of d.installments.entries()) {
+    const installments = toSave(d, total);
+    if (installments.length === 0 && !paid) return t('At least one installment is required');
+    for (const [i, { dueDate, amount }] of installments.entries()) {
       if (!dueDate) return t('Installment {{n}} is missing a due date', { n: i + 1 });
       if (!(amount > 0)) return t('Installment {{n}} amount must be greater than 0', { n: i + 1 });
     }
-    if (paid + scheduled(d) < total) return t('Installment amounts do not cover the invoice total');
+    if (stillOpen(d, total) > 0) return t('Installment amounts do not cover the invoice total');
   }
-  const over = paid + (d.deferInstallments ? 0 : scheduled(d)) - total;
+  const over = d.deferInstallments ? paid - total : -stillOpen(d, total);
   return over > 0 ? t('Installment amounts exceed invoice total by {{amount}}', { amount: formatCurrency(over) }) : null;
 }
 
@@ -85,7 +113,7 @@ export function paymentInput(d: PurchaseDetails, total: number): Pick<CreatePurc
   // One instalment for all the rest stands in for a schedule that is made later.
   const rest = d.deferInstallments
     ? [{ due_date: d.purchaseDate, amount: total - paid }]
-    : d.installments.map(i => ({ due_date: i.dueDate, amount: i.amount }));
+    : toSave(d, total).map(i => ({ due_date: i.dueDate, amount: i.amount }));
   return {
     payment_plan: { type: 'installments', installments: [{ due_date: d.purchaseDate, amount: paid }, ...rest].filter(i => i.amount > 0) },
     initial_payment: paid > 0

@@ -557,8 +557,10 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                     </Button>
                   )}
                   {remainingToAllocate !== 0 && (unpaidPayments.length > 0 || newInstallments.length > 0) && (
-                    <Button variant="ghost" size="sm" onClick={autoAdjustLast} className="text-xs">
-                      {t('Auto-adjust last')}
+                    <Button size="sm" onClick={autoAdjustLast}>
+                      {remainingToAllocate > 0
+                        ? t('Add {{amount}} to the last installment', { amount: formatCurrency(remainingToAllocate) })
+                        : t('Take {{amount}} off the last installment', { amount: formatCurrency(-remainingToAllocate) })}
                     </Button>
                   )}
                 </div>
@@ -579,7 +581,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                           : t('Over-allocated by {{amount}}', { amount: formatCurrency(Math.abs(remainingToAllocate)) })
                         }
                         <span className="text-muted-foreground ms-2">
-                          ({formatCurrency(scheduleTotal)} / {formatCurrency(purchase.total_amount)})
+                          ({formatCurrency(scheduleTotal)} / {formatCurrency(totalAmount)})
                         </span>
                       </>
                     )}

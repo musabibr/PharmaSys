@@ -1,4 +1,4 @@
-import { newDetails, newInstallment, paymentInput, paymentProblem, type PurchaseDetails } from '@/components/purchases/purchase-details';
+import { filledIn, newDetails, newInstallment, paymentInput, paymentProblem, stillOpen, withLastCorrected, type PurchaseDetails } from '@/components/purchases/purchase-details';
 import { clearDraft, readDraft, writeDraft, type PurchaseDraft } from '@/components/purchases/purchase-draft';
 import { readPurchaseFile } from '@/components/purchases/purchase-file';
 import { matchLine, newLine } from '@/components/purchases/lines';
@@ -19,8 +19,30 @@ describe('the payment of a purchase', () => {
   it('needs a date and an amount for every instalment', () => {
     expect(problem({ installments: [] })).toBe('At least one installment is required');
     expect(problem({ installments: [newInstallment({ amount: 1000 })] })).toBe('Installment 1 is missing a due date');
-    expect(problem({ installments: [newInstallment({ dueDate: '2027-01-31' })] })).toBe('Installment 1 amount must be greater than 0');
+    expect(problem({ installments: [newInstallment({ dueDate: '2027-01-31' }), newInstallment({ dueDate: '2027-02-28' })] }, 1)).toBe('Installment 1 amount must be greater than 0');
     expect(problem({ initialPayment: 1000, installments: [] })).toBeNull(); // all paid already
+  });
+
+  it('fills in what is left where no amount was typed', () => {
+    const open = (n: number, ...typed: number[]) => details({
+      initialPayment: 5_000_000, installments: [...typed, ...Array(n).fill(0)].map(amount => newInstallment({ dueDate: '2027-01-31', amount })),
+    });
+    const amounts = (d: PurchaseDetails, total: number) => filledIn(d, total).map(i => i.amount);
+    expect(amounts(open(1, 513_131), 100_000_000)).toEqual([513_131, 94_486_869]);
+    expect(amounts(open(3), 5_001_000)).toEqual([333, 333, 334]);
+    expect(stillOpen(open(3), 5_001_000)).toBe(0);
+    expect(paymentProblem(open(1, 513_131), 100_000_000, t)).toBeNull();
+    expect(paymentInput(open(1, 513_131), 100_000_000).payment_plan!.installments!.map(i => i.amount)).toEqual([5_000_000, 513_131, 94_486_869]);
+    // Nothing is left for the empty one: it is not needed, whatever is missing in it.
+    expect(paymentProblem(details({ initialPayment: 1000, installments: [newInstallment()] }), 1000, t)).toBeNull();
+  });
+
+  it('corrects the last instalment by what is missing or too much', () => {
+    const two = details({ installments: [300, 500].map(amount => newInstallment({ dueDate: '2027-01-31', amount })) });
+    const last = (total: number) => withLastCorrected(two, total)?.map(i => i.amount);
+    expect(last(1000)).toEqual([300, 700]);
+    expect(last(700)).toEqual([300, 400]);
+    expect(last(300)).toBeUndefined();
   });
 
   it('can leave the schedule for later, but not pay more than the total', () => {
