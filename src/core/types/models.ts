@@ -28,22 +28,6 @@ export type AdjustmentType = 'damage' | 'expiry' | 'correction';
 
 export type RecurringAmountType = 'monthly' | 'daily';
 
-// ─── Auth Context ───
-
-export interface UserPermissions {
-  perm_finance: boolean;
-  perm_inventory: boolean;
-  perm_reports: boolean;
-}
-
-export interface AuthContext {
-  userId: number;
-  username: string;
-  role: UserRole;
-  permissions: UserPermissions;
-  tenantId?: string; // Multi-tenancy prep
-}
-
 // ─── User ───
 
 export interface User {
@@ -1282,11 +1266,6 @@ export interface EnrichedPendingItem extends PurchasePendingItem {
   invoice_reference: string | null;
   supplier_name: string | null;
   supplier_id: number | null;
-}
-
-export interface MergePurchasesInput {
-  targetId: number;
-  sourceIds: number[];
 }
 
 export interface CreatePurchaseInput {

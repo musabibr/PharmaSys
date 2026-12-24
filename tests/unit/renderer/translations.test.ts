@@ -6,8 +6,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as ts from 'typescript';
 import ar from '../../../src/renderer-react/i18n/ar.json';
-import { ACTION_LABELS, FIELD_LABELS, TABLE_LABELS, VALUE_LABELS } from '@/lib/audit-labels';
-import { ADJUSTMENT_LABELS, BATCH_STATUS_LABELS, ROLE_LABELS } from '@/lib/labels';
+import * as auditLabels from '@/lib/audit-labels';
+import * as labels from '@/lib/labels';
 import { PERMISSION_REGISTRY } from '@core/common/permissions';
 
 const RENDERER = path.resolve(__dirname, '../../../src/renderer-react');
@@ -65,7 +65,9 @@ it('and there is none for a text that is gone', () => {
 });
 
 it('of coded values and the audit log', () => {
-  expect(missing([ACTION_LABELS, TABLE_LABELS, FIELD_LABELS, VALUE_LABELS, ROLE_LABELS, BATCH_STATUS_LABELS, ADJUSTMENT_LABELS].flatMap((labels) => Object.values<string>(labels)))).toEqual([]);
+  const names = [...Object.values(auditLabels), ...Object.values(labels)].flatMap((group) => Object.values<string>(group));
+  expect(names.length).toBeGreaterThan(150);
+  expect(missing(names)).toEqual([]);
 });
 
 it('of the permissions', () => {

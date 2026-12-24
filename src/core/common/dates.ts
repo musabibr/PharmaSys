@@ -75,28 +75,6 @@ export function parseCalendarDate(input: unknown, order: DateOrder = 'dmy'): Dat
   return { ok: false, reason: 'format' };
 }
 
-/**
- * Decide the day/month order for a whole column of imported dates at once.
- * If any value can only be read day-first (first part > 12) the column is
- * day-first; if any can only be read month-first, month-first. Otherwise the
- * `fallback` (a supplier's remembered format, or the regional default) wins.
- * Reading each cell independently can mix both orders within one invoice.
- */
-export function inferDateOrder(values: readonly unknown[], fallback: DateOrder = 'dmy'): DateOrder {
-  let dayFirst = false;
-  let monthFirst = false;
-  for (const v of values) {
-    if (v == null) continue;
-    const m = toAsciiDigits(String(v)).replace(/\s+/g, '').match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/);
-    if (!m) continue;
-    if (Number(m[1]) > 12) dayFirst = true;
-    if (Number(m[2]) > 12) monthFirst = true;
-  }
-  if (dayFirst && !monthFirst) return 'dmy';
-  if (monthFirst && !dayFirst) return 'mdy';
-  return fallback;
-}
-
 /** Local-time calendar date for a JS Date as canonical ISO (never UTC). */
 export function toLocalISODate(d: Date): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;

@@ -76,16 +76,6 @@ export class ConflictError extends AppError {
   }
 }
 
-/** 423 — Account locked */
-export class AccountLockedError extends AppError {
-  public readonly lockedUntil?: string;
-
-  constructor(message: string, lockedUntil?: string) {
-    super(message, 423, 'ACCOUNT_LOCKED');
-    this.lockedUntil = lockedUntil;
-  }
-}
-
 /** 422 — Business rule violation */
 export class BusinessRuleError extends AppError {
   constructor(message: string) {

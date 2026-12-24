@@ -24,8 +24,6 @@ export interface IpcSuccessResponse<T = unknown> {
   data: T;
 }
 
-export type IpcResponse<T = unknown> = IpcSuccessResponse<T> | IpcErrorResponse;
-
 /** Converts any thrown value into a typed IPC error response. */
 export function toIpcError(err: unknown): IpcErrorResponse {
   // Last-chance translation: a UNIQUE-constraint violation that no service

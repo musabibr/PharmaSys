@@ -1,7 +1,6 @@
 import { useAuthStore } from '@/stores/auth.store';
 import { resolvePermissions, hasPermission, hasAnyPermission } from '@/lib/permissions';
 import type { PermissionKey } from '@/lib/permissions';
-import type { UserRole } from '@/api/types';
 
 /** Check if the current user has a specific micro-permission (admin bypasses) */
 export function usePermission(permission: PermissionKey): boolean {
@@ -21,11 +20,6 @@ export function useAnyPermission(permissions: PermissionKey[]): boolean {
     const perms = resolvePermissions(user);
     return hasAnyPermission(user.role, perms, permissions);
   });
-}
-
-/** Check if the current user has a specific role */
-export function useHasRole(role: UserRole): boolean {
-  return useAuthStore((s) => s.currentUser?.role === role);
 }
 
 /** Check if the current user is an admin */

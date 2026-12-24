@@ -58,14 +58,6 @@ export interface IBaseRepository {
 
 // ─── Auth ───
 
-export interface AuthenticateResult {
-  success: boolean;
-  user?: UserPublic & { must_change_password: number };
-  error?: string;
-  locked?: boolean;
-  lockedUntil?: string;
-}
-
 export interface IAuthRepository {
   findByUsername(username: string): Promise<User | undefined>;
   getPasswordSalt(userId: number): Promise<string | undefined>;

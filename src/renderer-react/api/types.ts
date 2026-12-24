@@ -1063,13 +1063,6 @@ export interface ProductSupplierRecord {
   avg_cost: number;
 }
 
-export interface ProductMatchResult {
-  importedName: string;
-  status: 'matched' | 'candidates' | 'new';
-  product?: Product;
-  candidates?: Product[];
-}
-
 // ─── Python PDF parser result ────────────────────────────────────────────────
 
 export interface PythonPdfParsedRow {
