@@ -2,7 +2,9 @@ import * as XLSX from 'xlsx';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { expiryFromCell, readSheet, saveSheet } from '@/lib/spreadsheet';
+import { expiryFromCell, numberFromCell, readSheet, rowNumber, saveSheet } from '@/lib/spreadsheet';
+
+const upload = (name: string, content: Buffer) => ({ name, arrayBuffer: async () => content }) as unknown as File;
 
 describe('expiryFromCell', () => {
   it('reads an Excel date as the day it shows', () => {
@@ -45,12 +47,43 @@ it('reads back what it wrote', async () => {
       file, sheet: 'Products', headings: ['Name', 'Barcode', 'Price', 'Notes'],
       rows: [['باراسيتامول 500', '0012345', 1500, null], ['Vitamin C', '', 700.5, '"new"']],
     });
-    const uploaded = { arrayBuffer: async () => fs.readFileSync(file) } as unknown as File;
-    expect(await readSheet(uploaded)).toEqual([
+    expect(await readSheet(upload('products.xlsx', fs.readFileSync(file)))).toEqual([
       { Name: 'باراسيتامول 500', Barcode: '0012345', Price: 1500, Notes: '' },
       { Name: 'Vitamin C', Barcode: '', Price: 700.5, Notes: '"new"' },
     ]);
   } finally {
     fs.rmSync(dir, { recursive: true });
   }
+});
+
+describe('a CSV file', () => {
+  const text = 'Name,Barcode,Price,Expiry\nبنادول,0622001,"1,500",06/27\n';
+  const row = { Name: 'بنادول', Barcode: '0622001', Price: '1,500', Expiry: '06/27' };
+  // What Excel writes for "CSV" on Arabic Windows: one byte per letter.
+  const arabicWindows = Buffer.concat([Buffer.from('Name,Barcode,Price,Expiry\n'), Buffer.from([0xc8, 0xe4, 0xc7, 0xcf, 0xe6, 0xe1]), Buffer.from(',0622001,"1,500",06/27\n')]);
+
+  it.each([
+    ['UTF-8', Buffer.from(text)],
+    ['UTF-8 with the mark Excel puts first', Buffer.from(`\ufeff${text}`)],
+    ['UTF-16', Buffer.from(`\ufeff${text}`, 'utf16le')],
+    ['the Arabic encoding of Windows', arabicWindows],
+    ['UTF-8 with semicolons', Buffer.from(text.replace('"1,500"', '1500').replace(/,/g, ';'))],
+  ])('keeps Arabic names and the zeros of barcodes (%s)', async (name, content) => {
+    expect(await readSheet(upload('products.CSV', content))).toEqual([name.includes('semicolons') ? { ...row, Price: '1500' } : row]);
+  });
+});
+
+it('knows the row numbers Excel shows, whatever is blank', async () => {
+  const sheet = XLSX.utils.aoa_to_sheet([['Name'], ['A'], [], [], ['B']]);
+  const file = XLSX.write({ SheetNames: ['S'], Sheets: { S: sheet } }, { type: 'buffer', bookType: 'xlsx' });
+  const rows = (await readSheet(upload('x.xlsx', file)))!;
+  expect(rows.map((row, i) => [row.Name, rowNumber(row, i)])).toEqual([['A', 2], ['B', 5]]);
+});
+
+it.each([
+  [12, 12], ['12', 12], [' 1,500 ', 1500], ['1,234,567.5', 1234567.5], ['1 500', 1500], ['١٬٥٠٠٫٥', 1500.5], ['٣', 3], ['-4', -4],
+  ['', null], ['  ', null], [null, null], [undefined, null],
+  ['ten', NaN], ['12 pcs', NaN], ['1,50', NaN], ['1.500.000', NaN], ['12/2027', NaN],
+])('reads the number in %p as %p', (cell, number) => {
+  expect(numberFromCell(cell)).toBe(number);
 });
