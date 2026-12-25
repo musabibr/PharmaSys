@@ -48,7 +48,7 @@ export function NewCountDialog({ onStarted, onClose }: { onStarted: (id: number)
   }, [products, category, days, chosen, today]);
 
   // With slashes: Arabic text before a date with hyphens turns it around.
-  const name = typedName ?? `${scope === 'category' && category ? category : t('Stock Count')} ${formatDate(today).replace(/-/g, '/')}`;
+  const name = typedName ?? `${scope === 'category' && category ? category : t('Stock Count')} ${formatDate(today)}`;
   const ready = !!products && !!name.trim() && (scope === 'empty' || sizes[scope] > 0);
 
   const handleStart = async () => {

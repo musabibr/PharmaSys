@@ -23,6 +23,7 @@ import { invalidateProducts } from '@/stores/products.store';
 import { BatchForm } from './BatchForm';
 import { LookAlikesDialog, LookAlikesNotice } from './LookAlikes';
 import { formatQuantity, unitLabel } from '@/lib/utils';
+import { dayText } from '@/lib/when';
 import { usePermission } from '@/hooks/usePermission';
 import { useNavigate } from 'react-router-dom';
 import { ProductExportDialog } from './ProductExportDialog';
@@ -778,9 +779,7 @@ export function ProductsTab() {
                     />
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground whitespace-nowrap">
-                    {product.created_at
-                      ? new Date(product.created_at).toLocaleDateString()
-                      : '\u2014'}
+                    {dayText(product.created_at) || '\u2014'}
                   </TableCell>
                   {(canManage || canDelete) && (
                     <TableCell className="text-end">

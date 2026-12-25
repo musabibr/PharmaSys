@@ -5,6 +5,7 @@
 
 import type { AuditEntry } from '@/api/types';
 import { formatExpiryMMYY } from '@/lib/utils';
+import { momentText } from '@/lib/when';
 import { ACTION_LABELS, FIELD_LABELS, TABLE_LABELS, VALUE_LABELS } from './audit-labels';
 
 type Translate = (text: string, values?: Record<string, unknown>) => string;
@@ -129,11 +130,5 @@ export function summarizeFieldNames(entry: AuditEntry, t: Translate): string {
   return names.length > 3 ? `${names.slice(0, 3).join(', ')} +${names.length - 3}` : names.join(', ');
 }
 
-export function formatDateTime(dateStr: string): string {
-  try {
-    const d = new Date(dateStr);
-    return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  } catch {
-    return dateStr;
-  }
-}
+/** With the seconds, because the order matters here. */
+export const formatDateTime = (at: string): string => `${momentText(at)}${at.slice(16, 19)}`;

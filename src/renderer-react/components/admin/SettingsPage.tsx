@@ -29,6 +29,8 @@ import {
 } from 'lucide-react';
 import { api } from '@/api';
 import { followShop } from '@/lib/language';
+import { formatAmount } from '@/lib/utils';
+import { momentText } from '@/lib/when';
 import { SECURITY_QUESTIONS } from '@/lib/security-questions';
 import { useSettingsStore } from '@/stores/settings.store';
 import { AuditPage } from './AuditPage';
@@ -100,18 +102,6 @@ function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-/** Format an ISO date string in a human-friendly form */
-function formatDate(dateStr: string): string {
-  const d = new Date(dateStr);
-  return d.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
 }
 
 /**
@@ -326,7 +316,7 @@ export function SettingsPage() {
       const limits = brokenLimits(key, value);
       if (!limits) continue;
       toast.error(t('{{field}}: enter a whole number from {{min}} to {{max}}', {
-        field: t(label), min: limits.min.toLocaleString(), max: limits.max.toLocaleString(),
+        field: t(label), min: formatAmount(limits.min), max: formatAmount(limits.max),
       }));
       return true;
     }
@@ -1190,7 +1180,7 @@ export function SettingsPage() {
                           {formatFileSize(backup.size)}
                         </TableCell>
                         <TableCell className="text-muted-foreground whitespace-nowrap">
-                          {formatDate(backup.created_at)}
+                          {momentText(backup.created_at)}
                         </TableCell>
                         <TableCell>
                           <Button

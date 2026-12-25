@@ -76,7 +76,7 @@ export function PartView({ id, onBack, onOpenCount }: Props) {
   const differ = rows.filter((item) => item.variance).length;
   const who = [...new Set(part.items.flatMap((item) => (item.counted_by_username && item.counted_at ? item.counted_by_username : [])))].join(', ');
   const days = part.items.flatMap((item) => item.counted_at?.slice(0, 10) ?? []).sort();
-  const lastDay = days.length > 0 ? formatDate(days[days.length - 1]).replace(/-/g, '/') : '';
+  const lastDay = days.length > 0 ? formatDate(days[days.length - 1]) : '';
 
   const takeOver = () => attempt(async () => { onOpenCount((await api.countRounds.openPart(part.round_id, part.id)).id); });
   const letGo = () => attempt(async () => {

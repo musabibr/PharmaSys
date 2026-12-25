@@ -71,7 +71,7 @@ describe('expiry in words', () => {
   });
   it('comments on what is typed', () => {
     expect(expiryNote('', 'en', false)).toMatchObject({ text: 'Month and year, for example 09/28', wrong: false });
-    expect(expiryNote('09/38', 'en', true).values?.month).toBe('September 2038');
+    expect(expiryNote('09/38', 'en', true).values?.month).toBe('09/2038');
     expect(expiryNote('13/27', 'en', true)).toMatchObject({ wrong: true, values: { month: '13' } });
     expect(expiryNote('09/20', 'en', true).wrong).toBe(false); // on the way to 09/2028
     expect(expiryNote('09/20', 'en', false).wrong).toBe(true);

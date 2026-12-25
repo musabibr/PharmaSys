@@ -120,7 +120,7 @@ function askAgain(received: number, inAll: number, item: CycleCountItem, t: (tex
   const { quantity, username, counted_at } = item.before!;
   const counted = item.counted_quantity ?? 0;
   const values = {
-    name: username, day: formatDate(counted_at.slice(0, 10)).replace(/-/g, '/'),
+    name: username, day: formatDate(counted_at.slice(0, 10)),
     before: quantityText(quantity, item), received: quantityText(received, item), now: quantityText(counted, item),
   };
   const mistake: Answer = { label: t('Entered by mistake'), does: 'remove' };

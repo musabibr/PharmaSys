@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { DateField } from '@/components/ui/date-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -25,6 +26,7 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useDebounce } from '@/hooks/useDebounce';
 import { DataPagination } from '@/components/ui/data-pagination';
 import { BatchHistoryTab } from './BatchHistoryTab';
+import { momentText } from '@/lib/when';
 
 const TYPES: AdjustmentType[] = ['damage', 'expiry', 'correction'];
 const PAGE_SIZE = 25;
@@ -250,11 +252,11 @@ export function AdjustmentsTab() {
         </Select>
         <div className="flex flex-col gap-1">
           <Label className="text-xs text-muted-foreground">{t('From')}</Label>
-          <Input type="date" className="w-[150px]" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+          <DateField className="w-36" aria-label={t('From')} value={startDate} onChange={setStartDate} />
         </div>
         <div className="flex flex-col gap-1">
           <Label className="text-xs text-muted-foreground">{t('To')}</Label>
-          <Input type="date" className="w-[150px]" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+          <DateField className="w-36" aria-label={t('To')} value={endDate} onChange={setEndDate} />
         </div>
         <Button variant="outline" onClick={resetFilters} className="gap-2">
           <RotateCcw className="h-4 w-4" />
@@ -294,7 +296,7 @@ export function AdjustmentsTab() {
                   const isReversal = adj.quantity_base < 0 || adj.reason?.startsWith('Reversal of');
                   return (
                     <TableRow key={adj.id}>
-                      <TableCell className="whitespace-nowrap">{new Date(adj.created_at).toLocaleString()}</TableCell>
+                      <TableCell className="whitespace-nowrap">{momentText(adj.created_at)}</TableCell>
                       <TableCell className="font-medium">{adj.product_name}</TableCell>
                       <TableCell>{adj.batch_number || '-'}</TableCell>
                       <TableCell>

@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { api } from '@/api';
 import { formatCurrency } from '@/lib/utils';
+import { momentText } from '@/lib/when';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -34,15 +35,6 @@ interface HeldSalesSheetProps {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function formatTime(dateStr: string): string {
-  try {
-    const d = new Date(dateStr);
-    return d.toLocaleString();
-  } catch {
-    return dateStr;
-  }
-}
 
 function parseHeldItems(items: unknown): CartItem[] {
   // Backend may send items as already-parsed array or as JSON string
@@ -182,7 +174,7 @@ export function HeldSalesSheet({ open, onOpenChange, onRetrieve }: HeldSalesShee
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <Clock className="h-3.5 w-3.5 shrink-0" />
-                        <span>{formatTime(sale.created_at)}</span>
+                        <span>{momentText(sale.created_at)}</span>
                       </div>
                       <Badge variant="secondary" className="shrink-0 text-[10px]">
                         {itemCount} {itemCount === 1 ? t('item') : t('items')}

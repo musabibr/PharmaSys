@@ -4,6 +4,7 @@ import { api } from '@/api';
 import type { AdjustmentType, Batch, Product } from '@/api/types';
 import { html, printHtml } from '@/lib/print';
 import { cn, formatQuantity } from '@/lib/utils';
+import { nowText } from '@/lib/when';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -48,7 +49,7 @@ export function TakeOut({ product, batch, onClose, onSaved }: TakeOutProps) {
       if (print) {
         printHtml(html`
           <h2>${t('Damage / Write-Off Report')}</h2>
-          <p>${t('Generated')}: ${new Date().toLocaleString()}</p>
+          <p>${t('Generated')}: ${nowText()}</p>
           <div class="summary">
             <p><strong>${t('Product')}:</strong> ${product.name}</p>
             <p><strong>${t('Batch')}:</strong> ${batch.batch_number ?? '—'}</p>

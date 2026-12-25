@@ -34,7 +34,7 @@ export function DailyCount({ counts, onOpen }: { counts: CycleCountSummary[]; on
   const handleStart = () => {
     if (todays) { onOpen(todays.id); return; }
     setStarting(true);
-    api.cycleCounts.startDaily(t("Today's products, {{day}}", { day: formatDate(today).replace(/-/g, '/') })).then(
+    api.cycleCounts.startDaily(t("Today's products, {{day}}", { day: formatDate(today) })).then(
       (count) => onOpen(count.id),
       (err: Error) => { toast.error(err.message); setStarting(false); }
     );

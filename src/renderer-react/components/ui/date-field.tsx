@@ -36,7 +36,7 @@ export interface DateFieldProps {
 export function DateField({
   value, onChange, onValidityChange, id, className, disabled, placeholder, min, max, 'aria-label': ariaLabel,
 }: DateFieldProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [text, setText] = React.useState(() => formatDateDMY(value));
   const [focused, setFocused] = React.useState(false);
   const pickerRef = React.useRef<HTMLInputElement>(null);
@@ -66,16 +66,9 @@ export function DateField({
     }
   };
 
+  // In English like every date, with the name of the month: that shows how it was read.
   const readBack = parsed.ok === true
-    ? (() => {
-        const [y, m, d] = parsed.iso.split('-').map(Number);
-        try {
-          return new Date(y, m - 1, d).toLocaleDateString(i18n.language === 'ar' ? 'ar' : 'en-GB',
-            { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-        } catch {
-          return formatDateDMY(parsed.iso);
-        }
-      })()
+    ? new Date(`${parsed.iso}T12:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
     : null;
   const message = parsed.ok === false ? t(parsed.message)
     : outOfRange ? t('Date is outside the allowed range')
@@ -172,7 +165,7 @@ export function DateRangeField({ value, onChange, className }: {
           <button
             key={p}
             type="button"
-            className="rounded border px-2 py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="rounded border px-2 py-1 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
             onClick={() => onChange(presetRange(p))}
           >
             {t(PRESET_LABELS[p])}

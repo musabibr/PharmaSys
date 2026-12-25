@@ -8,7 +8,7 @@ import { ACTION_FILTERS, actionLabel, actionBadgeVariant, formatDateTime, resolv
 import { TABLE_LABELS } from '@/lib/audit-labels';
 import { AuditDetailDialog } from '@/components/admin/AuditDetailDialog';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { DateField } from '@/components/ui/date-field';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
@@ -177,23 +177,13 @@ export function AuditPage() {
             {/* Date range: From */}
             <div className="space-y-1.5">
               <Label className="text-xs">{t('From')}</Label>
-              <Input
-                type="date"
-                value={filters.startDate}
-                onChange={(e) => updateFilter('startDate', e.target.value)}
-                className="w-40"
-              />
+              <DateField className="w-40" aria-label={t('From')} value={filters.startDate} onChange={(day) => updateFilter('startDate', day)} />
             </div>
 
             {/* Date range: To */}
             <div className="space-y-1.5">
               <Label className="text-xs">{t('To')}</Label>
-              <Input
-                type="date"
-                value={filters.endDate}
-                onChange={(e) => updateFilter('endDate', e.target.value)}
-                className="w-40"
-              />
+              <DateField className="w-40" aria-label={t('To')} value={filters.endDate} onChange={(day) => updateFilter('endDate', day)} />
             </div>
 
             {/* User filter */}

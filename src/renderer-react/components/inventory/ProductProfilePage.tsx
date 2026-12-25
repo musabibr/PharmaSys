@@ -6,6 +6,7 @@ import { api, localMessage } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
 import type { Product, Batch, ProductMovements, AuditEntry } from '@/api/types';
 import { formatCurrency, formatCost, formatDate, formatQuantity, unitLabel, displayInvoiceId } from '@/lib/utils';
+import { momentText } from '@/lib/when';
 import { actionLabel, actionBadgeVariant, summarizeFieldNames, onlyProduct } from '@/lib/audit';
 import { ADJUSTMENT_LABELS, BATCH_STATUS_LABELS } from '@/lib/labels';
 import { AuditDetailDialog } from '@/components/admin/AuditDetailDialog';
@@ -457,7 +458,7 @@ export function ProductProfilePage() {
                     <TableRow><TableCell colSpan={4} className="py-6 text-center text-muted-foreground">{t('No history found')}</TableCell></TableRow>
                   ) : history!.map((h) => (
                     <TableRow key={h.id} className="cursor-pointer" onClick={() => openDetail(h)}>
-                      <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{new Date(h.created_at).toLocaleString()}</TableCell>
+                      <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{momentText(h.created_at)}</TableCell>
                       <TableCell>
                         <Badge variant={actionBadgeVariant(h.action)}>{t(actionLabel(h.action))}</Badge>
                         {h.batch_number && <span className="ms-1 text-xs text-muted-foreground">({h.batch_number})</span>}

@@ -6,8 +6,10 @@ import { useIsAdmin } from '@/hooks/usePermission';
 import type { Product, User, ProductSaleFilters, ProductSaleRecord } from '@/api/types';
 import { useDebounce } from '@/hooks/useDebounce';
 import { formatCurrency, formatQuantity } from '@/lib/utils';
+import { momentText } from '@/lib/when';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { DateField } from '@/components/ui/date-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
@@ -40,15 +42,6 @@ import {
 } from 'lucide-react';
 
 const PAGE_SIZE = 25;
-
-function formatDateTime(iso: string): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  return d.toLocaleString(undefined, {
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit',
-  });
-}
 
 // ---------------------------------------------------------------------------
 // SalesHistoryTab
@@ -285,23 +278,13 @@ export function SalesHistoryTab() {
             {/* Date from */}
             <div className="space-y-1.5">
               <Label className="text-xs">{t('From')}</Label>
-              <Input
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="h-9 text-sm w-36"
-              />
+              <DateField className="w-36" aria-label={t('From')} value={startDate} onChange={setStartDate} />
             </div>
 
             {/* Date to */}
             <div className="space-y-1.5">
               <Label className="text-xs">{t('To')}</Label>
-              <Input
-                type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="h-9 text-sm w-36"
-              />
+              <DateField className="w-36" aria-label={t('To')} value={endDate} onChange={setEndDate} />
             </div>
 
             {/* Type */}
@@ -410,7 +393,7 @@ export function SalesHistoryTab() {
                 return (
                   <TableRow key={row.item_id}>
                     <TableCell className="tabular-nums text-xs text-muted-foreground whitespace-nowrap">
-                      {formatDateTime(row.created_at)}
+                      {momentText(row.created_at)}
                     </TableCell>
                     <TableCell className="font-mono text-xs">
                       <button

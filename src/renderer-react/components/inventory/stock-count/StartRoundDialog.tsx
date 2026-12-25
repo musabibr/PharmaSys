@@ -7,8 +7,10 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { PART_ORDER_LABELS } from '@/lib/labels';
 import { cn } from '@/lib/utils';
+import { monthText } from '@/lib/when';
 import { LookAlikesNotice } from '../LookAlikes';
 import { cutIntoParts, PART_SIZES, type PartOrder } from '../../../../core/common/count-parts';
+import { todayLocalISO } from '../../../../core/common/dates';
 
 /** Finding, counting and typing in takes about this long. */
 const MINUTES_PER_PRODUCT = 0.5;
@@ -29,7 +31,7 @@ interface Props {
 
 /** How to go about counting everything: how much at a time, and in which order. */
 export function StartRoundDialog({ round, onSaved, onClose }: Props) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [products, setProducts] = useState<CountableProduct[] | null>(null);
   const [error, setError] = useState('');
   const [size, setSize] = useState(round?.part_size ?? 50);
@@ -50,8 +52,7 @@ export function StartRoundDialog({ round, onSaved, onClose }: Props) {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const month = new Date().toLocaleDateString(i18n.language === 'ar' ? 'ar-SD-u-nu-latn' : 'en-GB', { month: 'long', year: 'numeric' });
-      const plan = { name: round?.name ?? t('Full count, {{month}}', { month }), order_by: order, part_size: size };
+      const plan = { name: round?.name ?? t('Full count, {{month}}', { month: monthText(todayLocalISO()) }), order_by: order, part_size: size };
       onSaved(round ? await api.countRounds.change(round.id, plan) : await api.countRounds.create(plan));
     } catch (err) {
       toast.error((err as Error).message);

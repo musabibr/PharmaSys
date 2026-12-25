@@ -15,6 +15,8 @@ import {
 } from '@/components/ui/table';
 import type { Category } from '@/api/types';
 import { formatCurrency, formatQuantity } from '@/lib/utils';
+import { dayText } from '@/lib/when';
+import { todayLocalISO } from '../../../core/common/dates';
 import { Combobox } from '@/components/ui/combobox';
 import { html, printHtml } from '@/lib/print';
 import { usePermission } from '@/hooks/usePermission';
@@ -238,7 +240,7 @@ export function ValuationTab() {
     const printout = html`
       <div class="header">
         <h2>${t('Inventory Valuation Report')}</h2>
-        <p>${new Date().toLocaleDateString()}</p>
+        <p>${dayText(todayLocalISO())}</p>
       </div>
       <div class="summary">${summaryParts}</div>
       <table>

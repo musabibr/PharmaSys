@@ -1,5 +1,6 @@
 /** Expiry dates in words, so that nobody has to work out how long goods will last. */
 import { EXPIRY_NOTES } from './labels';
+import { monthText } from './when';
 import { daysBetweenISO, todayLocalISO } from '../../core/common/dates';
 import { isExpired, isNoExpiry, normalizeExpiry } from '../../core/common/expiry';
 
@@ -37,18 +38,12 @@ export function lasts(iso: string, language: string): { text: string; values: { 
   return { text: isExpired(iso) ? EXPIRY_NOTES.expired : EXPIRY_NOTES.lasts, values: { when: howFar(iso, language) } };
 }
 
-/** "September 2028" */
-export function monthName(iso: string, language: string): string {
-  return new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, 1)
-    .toLocaleDateString(locale(language), { month: 'long', year: 'numeric' });
-}
-
 /** What to say below the box while an expiry is typed, as a text for t(). `wrong` is shown in red. */
 export function expiryNote(typed: string, language: string, busy: boolean): { text: string; values?: Record<string, string>; wrong?: boolean } {
   const iso = normalizeExpiry(typed);
   // "09/20" may be on its way to "09/2028".
   if (iso && !(busy && /^\d+\/20$/.test(typed))) {
-    const values = { month: monthName(iso, language), when: howFar(iso, language) };
+    const values = { month: monthText(iso), when: howFar(iso, language) };
     return isExpired(iso)
       ? { text: EXPIRY_NOTES.passed, values, wrong: true }
       : { text: EXPIRY_NOTES.until, values };

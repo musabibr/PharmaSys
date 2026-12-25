@@ -4,6 +4,7 @@ import type { Batch, Product } from '@/api/types';
 import { howFar } from '@/lib/expiry-words';
 import { html, printHtml } from '@/lib/print';
 import { formatCost, formatCurrency, formatExpiryMMYY, formatQuantity } from '@/lib/utils';
+import { nowText } from '@/lib/when';
 import { baseUnitPrice, packPrice, stockCost } from '../../../../core/common/batch-prices';
 import { isNoExpiry } from '../../../../core/common/expiry';
 
@@ -24,7 +25,7 @@ export function printStock(product: Product, batches: Batch[], costs: boolean, t
   const amount = (base: number) => formatQuantity(base, product.parent_unit, product.child_unit, cf);
   printHtml(html`
     <h2>${t('Stock Report')}</h2>
-    <p>${product.name} · ${new Date().toLocaleString()}</p>
+    <p>${product.name} · ${nowText()}</p>
     <table>
       <thead><tr><th>${t('Batch')}</th><th>${t('Expiry')}</th><th>${t('Quantity')}</th><th>${t('Price')}</th>${costs ? html`<th>${t('Cost')}</th>` : ''}</tr></thead>
       <tbody>${batches.map((b) => html`<tr>
@@ -41,7 +42,7 @@ export function printStock(product: Product, batches: Batch[], costs: boolean, t
 export function printExpiry(title: string, batches: Batch[], costs: boolean, t: TFunction, language: string): void {
   printHtml(html`
     <h2>${title}</h2>
-    <p>${new Date().toLocaleString()}</p>
+    <p>${nowText()}</p>
     <table>
       <thead><tr><th>${t('Product')}</th><th>${t('Batch')}</th><th>${t('Expiry')}</th><th>${t('Quantity')}</th>${costs ? html`<th>${t('Cost Value')}</th>` : ''}</tr></thead>
       <tbody>${batches.map((b) => html`<tr>

@@ -15,6 +15,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { formatQuantity, unitLabel } from '@/lib/utils';
+import { dayText } from '@/lib/when';
+import { todayLocalISO } from '../../../core/common/dates';
 import { html, printHtml } from '@/lib/print';
 import { DataPagination } from '@/components/ui/data-pagination';
 import { Button } from '@/components/ui/button';
@@ -150,7 +152,7 @@ export function ReorderTab() {
     const printout = html`
       <div class="header">
         <h2>${t('Reorder Report')}</h2>
-        <p>${new Date().toLocaleDateString()}</p>
+        <p>${dayText(todayLocalISO())}</p>
       </div>
       <div class="summary">
         <p><strong>${t('Items Needing Reorder')}:</strong> ${data.length}</p>

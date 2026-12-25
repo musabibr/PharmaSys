@@ -10,7 +10,7 @@ interface Options {
   t: (text: string, values?: Record<string, unknown>) => string;
 }
 
-const day = (at: string | null | undefined) => (at ? formatDate(at.slice(0, 10)).replace(/-/g, '/') : '');
+const day = (at: string | null | undefined) => (at ? formatDate(at.slice(0, 10)) : '');
 
 /** One report for a full count: every part and who counted it, every difference, and what was counted twice. */
 export function roundReport(round: CountRoundDetails, items: CycleCountItem[], { showValue, t }: Options): Html {

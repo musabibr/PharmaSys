@@ -13,7 +13,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { usePermission } from '@/hooks/usePermission';
 import { LIKENESS_LABELS, SOLD_LABELS } from '@/lib/labels';
-import { cn, formatCurrency, formatDate, formatQuantity, isolated, unitLabel } from '@/lib/utils';
+import { cn, formatCurrency, formatQuantity, isolated, unitLabel } from '@/lib/utils';
+import { dayText, monthText } from '@/lib/when';
 import { invalidateProducts, loadProducts, PRODUCTS_CHANGED } from '@/stores/products.store';
 import { todayLocalISO } from '../../../core/common/dates';
 import { haveSameUnits, mergedStock } from '../../../core/common/product-merge';
@@ -161,7 +162,7 @@ export function LookAlikesDialog({ product, onChange, onClose }: DialogProps) {
                     <span className="min-w-60 flex-1">
                       <bdi>{m.gone_name}</bdi>
                       <span className="block text-xs text-muted-foreground">
-                        {t('is now part of {{name}}', { name: isolated(m.kept_name) })} · <bdi>{formatDate(m.created_at.slice(0, 10)).replace(/-/g, '/')}</bdi> · {m.username}
+                        {t('is now part of {{name}}', { name: isolated(m.kept_name) })} · <bdi>{dayText(m.created_at)}</bdi> · {m.username}
                       </span>
                     </span>
                     <Button size="sm" variant="outline" disabled={busy} onClick={() => void separate(m)}>{t('Separate again')}</Button>
@@ -204,7 +205,7 @@ function OtherProduct({ product, value, disabled, onChange }: {
 function Pair({ card: { pair }, busy, onDecide, onLater }: {
   card: PairCard; busy: boolean; onDecide: (work: () => Promise<Decision>) => void; onLater: () => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [keepId, setKeepId] = useState(pair.keep_id);
   const [step, setStep] = useState<'units' | 'name' | null>(null);
   const [first, second] = pair.products;
@@ -223,10 +224,7 @@ function Pair({ card: { pair }, busy, onDecide, onLater }: {
   };
   const sold = ({ last_sold_at: at }: LookAlikeProduct) => {
     const today = todayLocalISO();
-    const month = at ? new Date(at.replace(' ', 'T')).toLocaleDateString(i18n.language === 'ar' ? 'ar-SD-u-nu-latn' : 'en-GB', {
-      month: 'long', year: at.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric',
-    }) : '';
-    return t(SOLD_LABELS[soldWhen(at, today)], { month });
+    return t(SOLD_LABELS[soldWhen(at, today)], { month: at ? monthText(at) : '' });
   };
   const hints = [
     pair.reason && t(LIKENESS_LABELS[pair.reason]),

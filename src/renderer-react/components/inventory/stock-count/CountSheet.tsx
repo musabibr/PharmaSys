@@ -373,7 +373,7 @@ export function CountSheet({ id, onBack, onOpenCount }: Props) {
           <ClipboardList className="h-4 w-4 shrink-0 text-primary" />
           <span className="flex-1">
             {t('You are entering a paper list. Its numbers were counted on:')}{' '}
-            <bdi className="font-medium">{formatDate(paperTime.slice(0, 10)).replace(/-/g, '/')} {paperTime.slice(11)}</bdi>
+            <bdi className="font-medium">{formatDate(paperTime.slice(0, 10))} {paperTime.slice(11)}</bdi>
           </span>
           <Button size="sm" variant="outline" className="h-7" onClick={() => setPaperTime(null)}>{t('Done')}</Button>
         </div>

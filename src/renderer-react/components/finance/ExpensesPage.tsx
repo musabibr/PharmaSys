@@ -1,3 +1,4 @@
+import { todayLocalISO } from '../../../core/common/dates';
 import { changesOf } from '../../../core/common/edits';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -26,7 +27,9 @@ import { RecurringExpensesPanel } from './RecurringExpensesPanel';
 import { DataPagination } from '@/components/ui/data-pagination';
 import { usePermission } from '@/hooks/usePermission';
 import { formatCurrency } from '@/lib/utils';
+import { dayText } from '@/lib/when';
 import { Button } from '@/components/ui/button';
+import { DateField, presetRange } from '@/components/ui/date-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
@@ -68,33 +71,6 @@ const NEW_CATEGORY_SENTINEL = '__new_category__';
 const ALL_CATEGORIES = '__all__';
 const PAGE_SIZE = 10;
 
-/** Return the first day of the current month as YYYY-MM-DD */
-function firstOfMonth(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  return `${y}-${m}-01`;
-}
-
-/** Return today as YYYY-MM-DD */
-function todayStr(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-/** Format an ISO date string in a human-friendly form (locale-aware) */
-function formatDate(dateStr: string, locale: string = 'en'): string {
-  const d = new Date(dateStr);
-  return d.toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
-
 // ---------------------------------------------------------------------------
 // Filter state shape
 // ---------------------------------------------------------------------------
@@ -109,8 +85,8 @@ interface Filters {
 
 function defaultFilters(): Filters {
   return {
-    startDate: firstOfMonth(),
-    endDate: todayStr(),
+    startDate: presetRange('thisMonth').start,
+    endDate: todayLocalISO(),
     categoryId: ALL_CATEGORIES,
     search: '',
     recurringFilter: 'all',
@@ -133,7 +109,7 @@ function toApiFilters(f: Filters): Record<string, string | number> {
 // ---------------------------------------------------------------------------
 
 export function ExpensesPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const confirm = useConfirm();
   const prompt = usePrompt();
   const canManageExpenses = usePermission('finance.expenses.manage');
@@ -168,7 +144,8 @@ export function ExpensesPage() {
   const [creatingCategory, setCreatingCategory] = useState(false);
   const [formAmount, setFormAmount] = useState('');
   const [formPaymentMethod, setFormPaymentMethod] = useState('cash');
-  const [formExpenseDate, setFormExpenseDate] = useState(todayStr());
+  const [formExpenseDate, setFormExpenseDate] = useState(todayLocalISO);
+  const [dateIsValid, setDateIsValid] = useState(true);
   const [formDescription, setFormDescription] = useState('');
   const [formSubmitting, setFormSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -264,7 +241,7 @@ export function ExpensesPage() {
     setCreatingCategory(false);
     setFormAmount('');
     setFormPaymentMethod('cash');
-    setFormExpenseDate(todayStr());
+    setFormExpenseDate(todayLocalISO());
     setFormDescription('');
     setFormError(null);
     setDialogOpen(true);
@@ -311,7 +288,7 @@ export function ExpensesPage() {
           amount,
           description: formDescription.trim() || null,
           payment_method: formPaymentMethod,
-          expense_date: formExpenseDate || todayStr(),
+          expense_date: formExpenseDate || todayLocalISO(),
         });
         if (changes) await api.expenses.update(editingExpense.id, changes as Partial<Expense>);
         toast.success(t('Expense updated'));
@@ -321,7 +298,7 @@ export function ExpensesPage() {
           amount,
           description: formDescription.trim() || null,
           payment_method: formPaymentMethod,
-          expense_date: formExpenseDate || todayStr(),
+          expense_date: formExpenseDate || todayLocalISO(),
         });
         toast.success(t('Expense added'));
       }
@@ -342,7 +319,7 @@ export function ExpensesPage() {
     setFormAmount(String(expense.amount));
     setFormDescription(expense.description ?? '');
     setFormPaymentMethod(expense.payment_method ?? 'cash');
-    setFormExpenseDate(expense.expense_date ? expense.expense_date.split('T')[0] : todayStr());
+    setFormExpenseDate(expense.expense_date ? expense.expense_date.split('T')[0] : todayLocalISO());
     setFormError(null);
     setDialogOpen(true);
   }
@@ -426,7 +403,7 @@ export function ExpensesPage() {
       if (expense.payment_method === 'cash') paymentLabel = t('Cash');
       else if (expense.payment_method === 'bank_transfer') paymentLabel = t('Bank Transfer');
       return html`<tr>
-        <td>${formatDate(expense.expense_date || expense.created_at, i18n.language)}</td>
+        <td>${dayText(expense.expense_date || expense.created_at)}</td>
         <td>${expense.category_name ?? '#' + expense.category_id}</td>
         <td>${expense.description || '\u2014'}</td>
         <td class="num">${formatCurrency(expense.amount)}</td>
@@ -459,8 +436,7 @@ export function ExpensesPage() {
 
   // ── Derived ───────────────────────────────────────────────────────────────
   const isNewCategorySelected = formCategoryId === NEW_CATEGORY_SENTINEL;
-  const canSubmitExpense =
-    formCategoryId && formCategoryId !== NEW_CATEGORY_SENTINEL && Number(formAmount) > 0;
+  const canSubmitExpense = dateIsValid && formCategoryId && formCategoryId !== NEW_CATEGORY_SENTINEL && Number(formAmount) > 0;
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
@@ -512,21 +488,11 @@ export function ExpensesPage() {
               <div className="flex flex-wrap items-end gap-2 border-b p-3">
                 <div className="space-y-1">
                   <Label className="text-xs text-muted-foreground">{t('From')}</Label>
-                  <Input
-                    type="date"
-                    className="h-8 w-36"
-                    value={pendingFilters.startDate}
-                    onChange={(e) => setPendingFilters((prev) => ({ ...prev, startDate: e.target.value }))}
-                  />
+                  <DateField className="w-36" aria-label={t('From')} value={pendingFilters.startDate} onChange={(startDate) => setPendingFilters((prev) => ({ ...prev, startDate }))} />
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs text-muted-foreground">{t('To')}</Label>
-                  <Input
-                    type="date"
-                    className="h-8 w-36"
-                    value={pendingFilters.endDate}
-                    onChange={(e) => setPendingFilters((prev) => ({ ...prev, endDate: e.target.value }))}
-                  />
+                  <DateField className="w-36" aria-label={t('To')} value={pendingFilters.endDate} onChange={(endDate) => setPendingFilters((prev) => ({ ...prev, endDate }))} />
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs text-muted-foreground">{t('Category')}</Label>
@@ -654,7 +620,7 @@ export function ExpensesPage() {
                         onClick={() => { setDetailExpense(expense); setDetailOpen(true); }}
                       >
                         <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums">
-                          {formatDate(expense.expense_date || expense.created_at, i18n.language)}
+                          {dayText(expense.expense_date || expense.created_at)}
                         </TableCell>
                         <TableCell className="font-medium">
                           <span className="flex items-center gap-1.5">
@@ -892,11 +858,7 @@ export function ExpensesPage() {
 
               <div className="space-y-1.5">
                 <Label htmlFor="exp-date">{t('Date')} <span className="text-destructive">*</span></Label>
-                <Input
-                  id="exp-date" type="date"
-                  value={formExpenseDate}
-                  onChange={(e) => setFormExpenseDate(e.target.value)}
-                />
+                <DateField id="exp-date" value={formExpenseDate} onChange={setFormExpenseDate} onValidityChange={setDateIsValid} />
               </div>
 
               <div className="space-y-1.5">
@@ -943,7 +905,7 @@ export function ExpensesPage() {
             <DialogTitle>{t('Expense Details')}</DialogTitle>
             <DialogDescription>
               {detailExpense
-                ? `#${detailExpense.id} — ${formatDate(detailExpense.expense_date || detailExpense.created_at, i18n.language)}`
+                ? `#${detailExpense.id} — ${dayText(detailExpense.expense_date || detailExpense.created_at)}`
                 : ''}
             </DialogDescription>
           </DialogHeader>
@@ -972,7 +934,7 @@ export function ExpensesPage() {
                 <div>
                   <p className="text-xs text-muted-foreground">{t('Date')}</p>
                   <p className="font-medium">
-                    {formatDate(detailExpense.expense_date || detailExpense.created_at, i18n.language)}
+                    {dayText(detailExpense.expense_date || detailExpense.created_at)}
                   </p>
                 </div>
                 <div>

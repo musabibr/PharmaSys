@@ -14,7 +14,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { useAnyPermission, usePermission } from '@/hooks/usePermission';
 import { STOCK_COUNT_PERMISSIONS } from '@/lib/permissions';
-import { cn, formatDate } from '@/lib/utils';
+import { cn, formatAmount } from '@/lib/utils';
+import { dayText } from '@/lib/when';
 import { LookAlikesNotice } from '../LookAlikes';
 import { useAuthStore } from '@/stores/auth.store';
 import { forecast } from '../../../../core/common/count-parts';
@@ -44,7 +45,7 @@ interface Props {
 
 /** A full count as a map: what is done, who is at what, and what comes next. */
 export function RoundMap({ id, onBack, onOpenCount, onLook }: Props) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const confirm = useConfirm();
   const user = useAuthStore((s) => s.currentUser);
   const canCount = useAnyPermission(STOCK_COUNT_PERMISSIONS);
@@ -131,7 +132,6 @@ export function RoundMap({ id, onBack, onOpenCount, onLook }: Props) {
   };
   const handlePrint = () => attempt(async () => { printRound(round, await api.countRounds.getItems(id), { showValue, t }); });
 
-  const date = (iso: string) => new Date(`${iso}T12:00`).toLocaleDateString(i18n.language === 'ar' ? 'ar-SD-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'long' });
   const figure = (label: string, products: number, colour = '') => (
     <div className="flex-1 rounded-md border p-3">
       <p className="text-xs text-muted-foreground">{label}</p>
@@ -176,10 +176,10 @@ export function RoundMap({ id, onBack, onOpenCount, onLook }: Props) {
       <div className="space-y-1.5">
         <Progress className="h-2.5" value={round.products ? (100 * done) / round.products : 0} />
         <div className="flex flex-wrap justify-between gap-x-4 text-sm">
-          <span className="font-medium">{t('{{counted}} of {{products}} counted', { counted: done.toLocaleString(), products: round.products.toLocaleString() })}</span>
+          <span className="font-medium">{t('{{counted}} of {{products}} counted', { counted: formatAmount(done), products: formatAmount(round.products) })}</span>
           <span className="text-muted-foreground">
-            {isOpen ? <>{t('Day {{n}}', { n: day })}{!allSearched && day > 1 && finish && <> · {t('At this pace you finish on {{date}}', { date: date(finish) })}</>}</>
-              : round.finished_at && t('Finished on {{day}}', { day: formatDate(round.finished_at.slice(0, 10)).replace(/-/g, '/') })}
+            {isOpen ? <>{t('Day {{n}}', { n: day })}{!allSearched && day > 1 && finish && <> · {t('At this pace you finish on {{date}}', { date: dayText(finish) })}</>}</>
+              : round.finished_at && t('Finished on {{day}}', { day: dayText(round.finished_at) })}
           </span>
         </div>
       </div>

@@ -5,7 +5,8 @@ import { ChevronDown, Plus, Printer } from 'lucide-react';
 import { api } from '@/api';
 import type { Batch, StockOverviewRow } from '@/api/types';
 import { useAnyPermission, useIsAdmin, usePermission } from '@/hooks/usePermission';
-import { expiryTone, lasts, monthName, TONE_CLASS } from '@/lib/expiry-words';
+import { expiryTone, lasts, TONE_CLASS } from '@/lib/expiry-words';
+import { monthText } from '@/lib/when';
 import { cn, formatCost, formatCurrency, formatQuantity, unitLabel } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -163,7 +164,7 @@ export function ProductBatches({ product, batches, search, showCosts, onShowCost
             )}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
               <div className="min-w-[9rem] flex-1">
-                <p className="text-xs text-muted-foreground">{isNoExpiry(b.expiry_date) ? t('Expiry') : t('Expires {{month}}', { month: monthName(b.expiry_date, i18n.language) })}</p>
+                <p className="text-xs text-muted-foreground">{isNoExpiry(b.expiry_date) ? t('Expiry') : t('Expires {{month}}', { month: monthText(b.expiry_date) })}</p>
                 <p className={cn('font-semibold', TONE_CLASS[expiryTone(b.expiry_date)])}>{isNoExpiry(b.expiry_date) ? t('Never expires') : inWords(b.expiry_date)}</p>
               </div>
               <div className="min-w-[9rem] flex-1">
@@ -204,7 +205,7 @@ export function ProductBatches({ product, batches, search, showCosts, onShowCost
                 <li key={b.id} className={cn('space-y-3 px-3 py-2', isSearched(b, product, search) && 'bg-primary/10')}>
                   <div className="flex flex-wrap items-center gap-4">
                     <span className="min-w-[9rem] flex-1"><bdi>{b.batch_number || `#${b.id}`}</bdi></span>
-                    <span className="flex-1 text-muted-foreground">{isNoExpiry(b.expiry_date) ? t('Never expires') : t('Expires {{month}}', { month: monthName(b.expiry_date, i18n.language) })}</span>
+                    <span className="flex-1 text-muted-foreground">{isNoExpiry(b.expiry_date) ? t('Never expires') : t('Expires {{month}}', { month: monthText(b.expiry_date) })}</span>
                     {canManage && <Button size="sm" variant="ghost" className="h-7" onClick={() => toggle({ form: 'edit', batchId: b.id })}>{t('Edit')}</Button>}
                     {isAdmin && <Button size="sm" variant="ghost" className="h-7 text-destructive" onClick={() => remove(b)}>{t('Delete')}</Button>}
                   </div>

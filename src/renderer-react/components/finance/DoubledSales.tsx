@@ -9,13 +9,14 @@ import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { formatCurrency, unitLabel } from '@/lib/utils';
+import { dayText } from '@/lib/when';
 
 /** Drawn at once. The rest moves up as the first ones are settled. */
 const SHOWN = 50;
 
 const idsOf = (pairs: DoubledSale[]) => pairs.map((p): [number, number] => [p.first.id, p.second.id]);
-const timeOf = (at: string) => new Date(at.replace(' ', 'T')).toLocaleTimeString();
-const dayOf = (at: string) => new Date(at.replace(' ', 'T')).toLocaleDateString();
+/** With the seconds: the two are often only a few apart. */
+const timeOf = (at: string) => at.slice(11, 19);
 
 /** For administrators: earlier versions could save a sale twice, and only the pharmacy knows which. */
 export function DoubledSales({ onChange }: { onChange: () => void }) {
@@ -140,7 +141,7 @@ function Section({ title, pairs, all, busy, onCancel, onKeep }: {
               <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                 <span className="font-semibold text-foreground">{formatCurrency(pair.total_amount)}</span>
                 <span>{pair.username}</span>
-                <bdi>{dayOf(pair.first.created_at)}</bdi>
+                <bdi>{dayText(pair.first.created_at)}</bdi>
                 <bdi>{timeOf(pair.first.created_at)} / {timeOf(pair.second.created_at)}</bdi>
                 <Badge variant={pair.likely ? 'warning' : 'secondary'}>{t('{{count}} s apart', { count: pair.seconds })}</Badge>
               </p>

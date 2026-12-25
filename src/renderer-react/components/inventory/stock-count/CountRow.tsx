@@ -36,7 +36,7 @@ export function Difference({ item, showValue }: { item: CycleCountItem; showValu
 /** When it was counted: the time, and the day unless it was today. */
 function countedAt(at: string): string {
   const day = at.slice(0, 10);
-  return `${day === todayLocalISO() ? '' : `${formatDate(day).replace(/-/g, '/')} `}${at.slice(11, 16)}`;
+  return `${day === todayLocalISO() ? '' : `${formatDate(day)} `}${at.slice(11, 16)}`;
 }
 
 /** What became of an entry. 'taken': someone else has counted the product too, most likely in another place. */

@@ -22,6 +22,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { formatCurrency, formatQuantity } from '@/lib/utils';
+import { dayText } from '@/lib/when';
+import { todayLocalISO } from '../../../core/common/dates';
 import { html, printHtml } from '@/lib/print';
 import { DataPagination } from '@/components/ui/data-pagination';
 import { usePermission } from '@/hooks/usePermission';
@@ -40,18 +42,6 @@ import {
 // ---------------------------------------------------------------------------
 const THRESHOLD_OPTIONS = [30, 60, 90, 180, 365] as const;
 const PAGE_SIZE = 10;
-
-// ---------------------------------------------------------------------------
-// Helper: format a date string concisely
-// ---------------------------------------------------------------------------
-function formatDate(dateStr: string): string {
-  const d = new Date(dateStr);
-  return d.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
 
 // ---------------------------------------------------------------------------
 // Helper: format days as human-readable duration
@@ -215,7 +205,7 @@ export function DeadCapitalTab() {
       const valueTd = canViewCosts ? html`<td class="num">${formatCurrency(item.stock_value)}</td>` : '';
       return html`<tr>
         <td>${item.name}</td>
-        <td>${item.last_sold ? formatDate(item.last_sold) : t('Never')}</td>
+        <td>${item.last_sold ? dayText(item.last_sold) : t('Never')}</td>
         <td class="num">${item.last_sold ? item.days_since_sale : '\u2014'}</td>
         <td>${formatDuration(item.days_in_inventory, t)}</td>
         <td class="num">${formatQuantity(item.stock_quantity, item.parent_unit, item.child_unit, item.conversion_factor)}</td>
@@ -233,7 +223,7 @@ export function DeadCapitalTab() {
     const printout = html`
       <div class="header">
         <h2>${t('Dead Capital Report')}</h2>
-        <p>${new Date().toLocaleDateString()}</p>
+        <p>${dayText(todayLocalISO())}</p>
       </div>
       <div class="summary">${summaryParts}</div>
       <table>
@@ -403,7 +393,7 @@ export function DeadCapitalTab() {
                     <TableCell className="text-center text-muted-foreground">{(safePage - 1) * PAGE_SIZE + idx + 1}</TableCell>
                     <TableCell className="font-medium truncate-name max-w-[180px]">{item.name}</TableCell>
                     <TableCell className="text-muted-foreground">
-                      {item.last_sold ? formatDate(item.last_sold) : t('Never')}
+                      {item.last_sold ? dayText(item.last_sold) : t('Never')}
                     </TableCell>
                     <TableCell className="text-end tabular-nums">
                       {item.last_sold ? item.days_since_sale : '\u2014'}

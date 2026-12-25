@@ -4,6 +4,7 @@ import { api } from '@/api';
 import type { AuditEntry } from '@/api/types';
 import { useDebounce } from '@/hooks/useDebounce';
 import { actionLabel, actionBadgeVariant, summarizeFieldNames, resolveEntryName } from '@/lib/audit';
+import { momentText } from '@/lib/when';
 import { AuditDetailDialog } from '@/components/admin/AuditDetailDialog';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -111,7 +112,7 @@ export function BatchHistoryTab() {
                 const name = resolveEntryName(e);
                 return (
                   <TableRow key={e.id} className="cursor-pointer" onClick={() => openDetail(e)}>
-                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{new Date(e.created_at).toLocaleString()}</TableCell>
+                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{momentText(e.created_at)}</TableCell>
                     <TableCell><Badge variant={actionBadgeVariant(e.action)}>{t(actionLabel(e.action))}</Badge></TableCell>
                     <TableCell className="max-w-[220px] truncate text-sm font-medium" title={name ?? undefined}>
                       {name ?? <span className="text-muted-foreground">{t('Unknown product')}</span>}

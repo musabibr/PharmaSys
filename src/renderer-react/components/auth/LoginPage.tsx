@@ -9,8 +9,10 @@ import { useConnectionStatus } from '@/hooks/useConnectionStatus';
 import { rememberUser } from '@/lib/known-users';
 import { chooseLanguageHere } from '@/lib/language';
 import { cn } from '@/lib/utils';
+import { timeText, weekdayText } from '@/lib/when';
 import { useAuthStore } from '@/stores/auth.store';
 import { useUiStore } from '@/stores/ui.store';
+import { localTimestamp } from '../../../core/common/dates';
 import { FirstStart } from './FirstStart';
 import { ForgotPassword } from './ForgotPassword';
 import { LoginForm } from './LoginForm';
@@ -36,7 +38,7 @@ function Side({ shop }: { shop: string }) {
       </svg>
       <bdi className="relative text-3xl font-bold [text-wrap:balance]">{shop || 'PharmaSys'}</bdi>
       <time className="relative mt-1">
-        {now.toLocaleString(i18n.language === 'ar' ? 'ar-SD-u-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}
+        {weekdayText(now, i18n.language)} · {timeText(localTimestamp(now))}
       </time>
     </aside>
   );

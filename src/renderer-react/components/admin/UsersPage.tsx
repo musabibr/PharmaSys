@@ -61,19 +61,11 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { ROLE_LABELS } from '@/lib/labels';
+import { dayText } from '@/lib/when';
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function formatDate(dateStr: string): string {
-  const d = new Date(dateStr);
-  return d.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
 
 const ROLE_BADGES = { admin: 'default', pharmacist: 'secondary', cashier: 'outline' } as const;
 
@@ -656,7 +648,7 @@ export function UsersPage() {
 
                     {/* Created */}
                     <TableCell className="whitespace-nowrap text-muted-foreground">
-                      {formatDate(user.created_at)}
+                      {dayText(user.created_at)}
                     </TableCell>
 
                     {/* Actions */}

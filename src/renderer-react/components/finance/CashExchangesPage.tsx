@@ -20,8 +20,11 @@ import { useSettingsStore } from '@/stores/settings.store';
 import { useShiftStore } from '@/stores/shift.store';
 import { usePermission } from '@/hooks/usePermission';
 import { formatCurrency } from '@/lib/utils';
+import { momentText } from '@/lib/when';
+import { todayLocalISO } from '../../../core/common/dates';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { DateField, presetRange } from '@/components/ui/date-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -54,32 +57,6 @@ import {
 
 const PAGE_SIZE = 10;
 
-function firstOfMonth(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  return `${y}-${m}-01`;
-}
-
-function todayStr(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-function formatDate(dateStr: string, locale: string = 'en'): string {
-  const d = new Date(dateStr);
-  return d.toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: 'numeric',
-  });
-}
-
 interface Filters {
   startDate: string;
   endDate: string;
@@ -90,8 +67,8 @@ interface Filters {
 
 function defaultFilters(): Filters {
   return {
-    startDate: firstOfMonth(),
-    endDate: todayStr(),
+    startDate: presetRange('thisMonth').start,
+    endDate: todayLocalISO(),
     search: '',
     bankName: '',
     customerName: '',
@@ -99,7 +76,7 @@ function defaultFilters(): Filters {
 }
 
 export function CashExchangesPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const confirm = useConfirm();
   const navigate = useNavigate();
   const currentUser = useAuthStore((s) => s.currentUser);
@@ -378,22 +355,12 @@ export function CashExchangesPage() {
 
           <div className="flex items-center gap-2">
             <Label className="text-xs uppercase text-muted-foreground tracking-wider">{t('From')}</Label>
-            <Input
-              type="date"
-              value={filters.startDate}
-              onChange={(e) => handleFilterChange('startDate', e.target.value)}
-              className="h-9 w-[140px]"
-            />
+            <DateField className="w-36" aria-label={t('From')} value={filters.startDate} onChange={(day) => handleFilterChange('startDate', day)} />
           </div>
 
           <div className="flex items-center gap-2">
             <Label className="text-xs uppercase text-muted-foreground tracking-wider">{t('To')}</Label>
-            <Input
-              type="date"
-              value={filters.endDate}
-              onChange={(e) => handleFilterChange('endDate', e.target.value)}
-              className="h-9 w-[140px]"
-            />
+            <DateField className="w-36" aria-label={t('To')} value={filters.endDate} onChange={(day) => handleFilterChange('endDate', day)} />
           </div>
 
           <Separator orientation="vertical" className="h-8 hidden sm:block" />
@@ -469,7 +436,7 @@ export function CashExchangesPage() {
                 data.data.map((ex) => (
                   <TableRow key={ex.id}>
                     <TableCell className="whitespace-nowrap">
-                      {formatDate(ex.created_at, i18n.language)}
+                      {momentText(ex.created_at)}
                     </TableCell>
                     <TableCell className="font-medium">
                       {ex.bank_name}
@@ -578,17 +545,9 @@ export function CashExchangesPage() {
 
             <div className="grid gap-2">
               <Label className="text-xs uppercase tracking-wider">{t('Amount (Bank -> Cash)')} <span className="text-destructive">*</span></Label>
-              <div className="relative">
-                <span className="absolute start-3 top-2.5 text-sm text-muted-foreground">$</span>
-                <Input
-                  type="number"
-                  min="1"
-                  step="1"
-                  className="pl-7"
-                  placeholder="0"
-                  value={formAmount}
-                  onChange={(e) => setFormAmount(e.target.value)}
-                />
+              <div className="flex items-center gap-2">
+                <Input type="number" min="1" step="1" placeholder="0" value={formAmount} onChange={(e) => setFormAmount(e.target.value)} />
+                <span className="text-sm text-muted-foreground">SDG</span>
               </div>
             </div>
 
