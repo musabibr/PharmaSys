@@ -331,6 +331,7 @@ export function AuditPage() {
           <Table className="sticky-col">
             <TableHeader>
               <TableRow>
+                <TableHead className="w-10 text-center">#</TableHead>
                 <TableHead>{t('Time')}</TableHead>
                 <TableHead>{t('User')}</TableHead>
                 <TableHead>{t('Action')}</TableHead>
@@ -339,8 +340,9 @@ export function AuditPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {entries.map((entry) => (
+              {entries.map((entry, i) => (
                 <TableRow key={entry.id}>
+                  <TableCell className="text-center tabular-nums text-muted-foreground">{(page - 1) * PAGE_SIZE + i + 1}</TableCell>
                   {/* Time */}
                   <TableCell className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">
                     {formatDateTime(entry.created_at)}

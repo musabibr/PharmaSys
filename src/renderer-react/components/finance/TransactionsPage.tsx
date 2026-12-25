@@ -251,7 +251,7 @@ export function TransactionsPage() {
     }
 
     const rows = all
-      .map((txn) => {
+      .map((txn, i) => {
         let typeLabel: string = txn.transaction_type;
         let typeBadge = 'badge badge-green';
         if (txn.transaction_type === 'sale') {
@@ -277,6 +277,7 @@ export function TransactionsPage() {
         const bankAmt = (txn.total_amount || 0) - cashAmt;
 
         return html`<tr>
+          <td>${i + 1}</td>
           <td>${txn.transaction_number || '\u2014'}</td>
           <td style="white-space:nowrap">${momentText(txn.created_at)}</td>
           <td>${txn.username || '\u2014'}</td>
@@ -308,7 +309,8 @@ export function TransactionsPage() {
       <table>
         <thead>
           <tr>
-            <th>${t('#')}</th>
+            <th>#</th>
+            <th>${t('Receipt')}</th>
             <th>${t('Date')}</th>
             <th>${t('User')}</th>
             <th>${t('Type')}</th>
@@ -596,7 +598,8 @@ export function TransactionsPage() {
           <Table className="sticky-col">
             <TableHeader>
               <TableRow>
-                <TableHead>{t('#')}</TableHead>
+                <TableHead className="w-10 text-center">#</TableHead>
+                <TableHead>{t('Receipt')}</TableHead>
                 <TableHead>{t('Date')}</TableHead>
                 <TableHead>{t('User')}</TableHead>
                 <TableHead>{t('Type')}</TableHead>
@@ -611,9 +614,10 @@ export function TransactionsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {transactions.map((txn) => (
+              {transactions.map((txn, i) => (
                 <TableRow key={txn.id} className={txn.is_voided ? 'opacity-50' : undefined}>
-                  {/* # */}
+                  <TableCell className="text-center tabular-nums text-muted-foreground">{(page - 1) * PAGE_SIZE + i + 1}</TableCell>
+                  {/* Receipt */}
                   <TableCell>
                     <button
                       type="button"

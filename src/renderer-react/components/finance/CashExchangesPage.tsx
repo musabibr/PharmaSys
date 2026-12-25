@@ -406,10 +406,11 @@ export function CashExchangesPage() {
           <Table>
             <TableHeader className="sticky top-0 z-10 bg-background/95 backdrop-blur shadow-sm">
               <TableRow>
+                <TableHead className="w-10 text-center">#</TableHead>
                 <TableHead>{t('Date')}</TableHead>
                 <TableHead>{t('Bank')}</TableHead>
                 <TableHead>{t('Reference')}</TableHead>
-                <TableHead className="text-right">{t('Amount')}</TableHead>
+                <TableHead className="text-end">{t('Amount')}</TableHead>
                 <TableHead>{t('Customer')}</TableHead>
                 <TableHead>{t('Linked POS')}</TableHead>
                 <TableHead>{t('User')}</TableHead>
@@ -418,14 +419,14 @@ export function CashExchangesPage() {
             <TableBody>
               {loading && data.data.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="h-32 text-center text-muted-foreground">
+                  <TableCell colSpan={8} className="h-32 text-center text-muted-foreground">
                     <Loader2 className="mx-auto h-5 w-5 animate-spin mb-2" />
                     {t('Loading...')}
                   </TableCell>
                 </TableRow>
               ) : data.data.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="h-32 text-center text-muted-foreground">
+                  <TableCell colSpan={8} className="h-32 text-center text-muted-foreground">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <ArrowLeftRight className="h-8 w-8 text-muted-foreground/50" />
                       <p>{t('No cash exchanges found')}</p>
@@ -433,8 +434,9 @@ export function CashExchangesPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                data.data.map((ex) => (
+                data.data.map((ex, i) => (
                   <TableRow key={ex.id}>
+                    <TableCell className="text-center tabular-nums text-muted-foreground">{(page - 1) * PAGE_SIZE + i + 1}</TableCell>
                     <TableCell className="whitespace-nowrap">
                       {momentText(ex.created_at)}
                     </TableCell>
@@ -444,7 +446,7 @@ export function CashExchangesPage() {
                     <TableCell className="font-mono text-xs text-muted-foreground">
                       {ex.reference_number}
                     </TableCell>
-                    <TableCell className="text-right font-bold text-success">
+                    <TableCell className="text-end font-bold text-success">
                       {formatCurrency(ex.bank_amount)}
                     </TableCell>
                     <TableCell>

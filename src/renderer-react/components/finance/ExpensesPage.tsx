@@ -398,11 +398,12 @@ export function ExpensesPage() {
       .sort((a, b) => b[1] - a[1])
       .map(([name, amt]) => html`<p><strong>${name}:</strong> ${formatCurrency(amt)}</p>`);
 
-    const rows = allExpenses.map((expense) => {
+    const rows = allExpenses.map((expense, i) => {
       let paymentLabel = expense.payment_method ?? '\u2014';
       if (expense.payment_method === 'cash') paymentLabel = t('Cash');
       else if (expense.payment_method === 'bank_transfer') paymentLabel = t('Bank Transfer');
       return html`<tr>
+        <td>${i + 1}</td>
         <td>${dayText(expense.expense_date || expense.created_at)}</td>
         <td>${expense.category_name ?? '#' + expense.category_id}</td>
         <td>${expense.description || '\u2014'}</td>
@@ -426,7 +427,7 @@ export function ExpensesPage() {
       <div class="summary"><h3>${t('By Category')}</h3>${categoryBreakdownRows}</div>
       <table>
         <thead><tr>
-          <th>${t('Date')}</th><th>${t('Category')}</th>
+          <th>#</th><th>${t('Date')}</th><th>${t('Category')}</th>
           <th>${t('Description')}</th><th>${t('Amount')}</th><th>${t('Payment Method')}</th>
         </tr></thead>
         <tbody>${rows}</tbody>
@@ -603,6 +604,7 @@ export function ExpensesPage() {
                 <Table className="sticky-col">
                   <TableHeader>
                     <TableRow>
+                      <TableHead className="w-10 text-center">#</TableHead>
                       <TableHead>{t('Date')}</TableHead>
                       <TableHead>{t('Category')}</TableHead>
                       <TableHead className="hidden lg:table-cell">{t('Description')}</TableHead>
@@ -613,12 +615,13 @@ export function ExpensesPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {expenses.map((expense) => (
+                    {expenses.map((expense, i) => (
                       <TableRow
                         key={expense.id}
                         className="cursor-pointer hover:bg-muted/50"
                         onClick={() => { setDetailExpense(expense); setDetailOpen(true); }}
                       >
+                        <TableCell className="text-center tabular-nums text-muted-foreground">{(page - 1) * PAGE_SIZE + i + 1}</TableCell>
                         <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums">
                           {dayText(expense.expense_date || expense.created_at)}
                         </TableCell>
