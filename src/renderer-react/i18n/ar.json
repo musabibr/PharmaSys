@@ -3082,5 +3082,8 @@
   "Many products at once": "منتجات كثيرة دفعة واحدة",
   "Enter stock, change prices, import and export lists, edit the categories, or delete several products.": "أدخل المخزون، أو غيّر الأسعار، أو استورد القوائم وصدّرها، أو عدّل الفئات، أو احذف عدة منتجات.",
   "What you owe to whom, and every single payment with its day.": "ما عليك ولمن، وكل دفعة على حدة مع يوم استحقاقها.",
-  "The line above Pay opens the boxes for the name and phone of the customer, a discount on everything, and a note.": "السطر الذي فوق زر الدفع يفتح خانات اسم العميل وهاتفه، وتخفيضاً على الكل، وملاحظة."
+  "The line above Pay opens the boxes for the name and phone of the customer, a discount on everything, and a note.": "السطر الذي فوق زر الدفع يفتح خانات اسم العميل وهاتفه، وتخفيضاً على الكل، وملاحظة.",
+  "Why": "السبب",
+  "Send the list": "إرسال القائمة",
+  "With stock, minimum and reasons": "مع المخزون والحد الأدنى والأسباب"
 }

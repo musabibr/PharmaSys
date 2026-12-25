@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { ClipboardCheck, ClipboardList, Search, Send } from 'lucide-react';
+import { ClipboardCheck, ClipboardList, Printer, Search, Send } from 'lucide-react';
 import { api } from '@/api';
 import type { ProductToBuy, ToBuyList } from '@/api/types';
 import { readKept, useKept } from '@/hooks/useKept';
@@ -17,11 +17,11 @@ import { Choice } from '@/components/ui/choice';
 import { PageTurner } from '@/components/ui/data-pagination';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { daysInWords } from '@/components/purchases/due';
 import { Notice, type NoticeText } from '@/components/purchases/Notice';
 import { SendListDialog } from '@/components/purchases/SendListDialog';
 import { todayLocalISO } from '../../../../core/common/dates';
-import { chosenOf, emptyDraft, groupsOf, namedLike, packsOf, reasonText, type Draft, type Group } from './buy';
+import { chosenOf, emptyDraft, enoughOf, groupsOf, namedLike, packsOf, reasonText, type Draft, type Group } from './buy';
+import { printToBuy } from './print-buy';
 
 const ROW = 52;
 const REFRESH_SECONDS = 60;
@@ -150,7 +150,9 @@ export function BuyTab() {
           <Input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="h-9 ps-8" placeholder={t('Search products...')} aria-label={t('Search products...')}
             onKeyDown={(e) => { if (e.key === 'Escape' && search) { e.stopPropagation(); setSearch(''); } }} />
         </div>
-        <Button variant="outline" className="gap-1.5" disabled={chosen.length === 0} onClick={() => setSending(true)}><Send className="h-4 w-4" />{t('Send or print the list')}</Button>
+        <Button variant="outline" className="gap-1.5" disabled={found.length === 0} title={t('With stock, minimum and reasons')}
+          onClick={() => printToBuy(found, (p) => packsOf(p, draft), names[current], i18n.language, t)}><Printer className="h-4 w-4" />{t('Print')}</Button>
+        <Button variant="outline" className="gap-1.5" disabled={chosen.length === 0} onClick={() => setSending(true)}><Send className="h-4 w-4" />{t('Send the list')}</Button>
       </div>
 
       <div className="flex min-h-9 flex-wrap items-center gap-1.5">
@@ -206,9 +208,6 @@ export function BuyTab() {
     </div>
   );
 }
-
-/** How long the stock lasts, in words. A dash where nothing is sold, or nothing is left. */
-const enoughOf = ({ lasts, last_day, daily }: ProductToBuy, language: string): string => (lasts === null || last_day || daily <= 0 ? '–' : daysInWords(Math.floor(lasts), language));
 
 interface BuyRowProps {
   product: ProductToBuy;

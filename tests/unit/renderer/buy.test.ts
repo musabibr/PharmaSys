@@ -1,7 +1,10 @@
 jest.mock('@/api', () => ({ api: {} }));
+jest.mock('@/lib/print', () => ({ ...jest.requireActual('@/lib/print'), printHtml: jest.fn() }));
 import type { ProductToBuy } from '@/api/types';
 import { chosenOf, emptyDraft, groupsOf, namedLike, reasonText } from '@/components/inventory/buy/buy';
+import { printToBuy } from '@/components/inventory/buy/print-buy';
 import { placeOf } from '@/components/inventory/places';
+import { printHtml } from '@/lib/print';
 
 const today = '2026-12-24';
 const t = (text: string, values: Record<string, unknown> = {}) => text.replace(/{{(\w+)}}/g, (_, name) => String(values[name]));
@@ -37,6 +40,17 @@ it('proposes nothing twice, and takes what has a tick with the number somebody t
   const groups = groupsOf(list);
   expect(Object.values(groups).map((g) => g.map((p) => p.product_id))).toEqual([[1, 2, 4], [1], [2], [4], [3]]);
   expect(chosenOf(list, { ...emptyDraft(today), off: [2], packs: { 4: 7 } })).toEqual([{ product_id: 1, quantity: 65 }, { product_id: 4, quantity: 7 }]);
+});
+
+it('prints the list with stock, minimum, reason and the number somebody typed', () => {
+  const list = [product({ min_stock_level: 20, last_bought: { supplier_name: 'A & B', cost_per_parent: 900 } } as Partial<ProductToBuy>), product({ product_id: 2, name: 'Panadol', why: 'sold_out', stock_base: 0, lasts: 0, daily: 0 })];
+  printToBuy(list, (p) => (p.product_id === 2 ? 7 : p.packs), 'All', 'en', t as never);
+  const page = (printHtml as jest.Mock).mock.calls[0][0].source.replace(/[\u2068\u2069]/g, '');
+  const cells = page.split('<tr>').slice(2).map((row: string) => [...row.matchAll(/<td>(.*?)<\/td>/gs)].map((cell) => cell[1]));
+  expect(cells).toEqual([
+    ['1', 'Amoxil', 'sells 2 Box + 7 Strip a day', '16 Box', '20 Box', '5 days', 'A &amp; B', '<b>65 Box</b>'],
+    ['2', 'Panadol', 'Below your minimum', 'Sold out', '–', '–', '–', '<b>7 Box</b>'],
+  ]);
 });
 
 it('finds the tabs of the Stock page by their earlier names, too', () => {

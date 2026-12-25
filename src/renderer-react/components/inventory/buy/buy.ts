@@ -29,6 +29,10 @@ export function reasonText(p: ProductToBuy, language: string, t: Translate, toda
   return [more, pace].filter(Boolean).join(' · ') || t('Below your minimum');
 }
 
+/** How long the stock lasts, in words. A dash where nothing is sold, or nothing is left. */
+export const enoughOf = ({ lasts, last_day, daily }: ProductToBuy, language: string): string =>
+  (lasts === null || last_day || daily <= 0 ? '–' : daysInWords(Math.floor(lasts), language));
+
 /** The products with this text in their name. */
 export function namedLike<P extends { name: string }>(products: P[], search: string): P[] {
   const words = search.trim().toLowerCase().split(/\s+/);
