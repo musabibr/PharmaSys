@@ -8,6 +8,7 @@ import { useStable } from '@/hooks/useStable';
 import { isolated } from '@/lib/utils';
 import { takenBase, useCartStore } from '@/stores/cart.store';
 import { PRODUCTS_CHANGED, STOCK_CHANGED } from '@/stores/products.store';
+import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { Input } from '@/components/ui/input';
 import { ProductRow } from './ProductRow';
@@ -19,6 +20,8 @@ import type { TillNotice } from './useTill';
 const TYPING_MS = 150;
 const ALL = '__all__';
 const MOST_SHOWN = 40;
+/** The server gives so many at once: all that is shown of a category at first, and more with each click. */
+const PAGE = 100;
 /** For so many sold-out products it is shown what can be sold instead. */
 const SOLD_OUT_HELPED = 3;
 const INSTEAD_SHOWN = 3;
@@ -56,6 +59,8 @@ export function Shelf({ query, onQuery, search, onAdd, onScan, onFound, onPay, o
   const [category, setCategory] = useState(ALL);
   const [found, setFound] = useState<Found | null>(null);
   const [error, setError] = useState('');
+  /** So many pages were asked for with "Show more". */
+  const [pages, setPages] = useState(0);
   /** The row that was chosen with the arrow keys. */
   const [chosen, setChosen] = useState<number | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -63,11 +68,13 @@ export function Shelf({ query, onQuery, search, onAdd, onScan, onFound, onPay, o
 
   useEffect(() => { api.categories.getAll().then(setCategories).catch(() => { /* the choice stays empty */ }); }, []);
 
-  const load = useCallback(async (typed: string, chosenCategory: string): Promise<Found> => {
-    const page = await api.products.getList({
-      ...(typed ? { search: typed } : { sort_by: 'sold' }), limit: MOST_SHOWN,
+  const load = useCallback(async (typed: string, chosenCategory: string, morePages: number): Promise<Found> => {
+    const ask = (page: number) => api.products.getList({
+      ...(typed ? { search: typed } : { sort_by: 'sold' }), page, limit: morePages > 0 || chosenCategory !== ALL ? PAGE : MOST_SHOWN,
       category_id: chosenCategory === ALL ? undefined : Number(chosenCategory),
     });
+    const page = await ask(1);
+    for (let next = 2; next <= morePages + 1 && page.data.length < page.total; next++) page.data = [...page.data, ...(await ask(next)).data];
     const shown = new Set(page.data.filter(inStock).map((product) => product.id));
     const missing = typed ? page.data.filter((product) => !inStock(product)).slice(0, SOLD_OUT_HELPED) : [];
     const instead = await Promise.all(missing.map(async (product): Promise<[number, Product[]]> => {
@@ -81,7 +88,7 @@ export function Shelf({ query, onQuery, search, onAdd, onScan, onFound, onPay, o
   const show = useStable(async () => {
     const request = ++latest.current;
     try {
-      const result = await load(text, category);
+      const result = await load(text, category, pages);
       if (request !== latest.current) return;
       setFound(result);
       setError('');
@@ -94,6 +101,8 @@ export function Shelf({ query, onQuery, search, onAdd, onScan, onFound, onPay, o
     const timer = setTimeout(() => void show(), text ? TYPING_MS : 0);
     return () => clearTimeout(timer);
   }, [text, category, show]);
+  useEffect(() => { setPages(0); }, [text, category]);
+  useEffect(() => { if (pages > 0) void show(); }, [pages, show]);
   // Sold, received or changed, here or on another computer.
   useEffect(() => {
     const refresh = () => void show();
@@ -115,7 +124,7 @@ export function Shelf({ query, onQuery, search, onAdd, onScan, onFound, onPay, o
     if (isBarcode(text)) { onScan(text); onQuery(''); return; }
     // Somebody who types fast is ahead of the list on the screen.
     try {
-      const result = isFresh && found ? found : await load(text, category);
+      const result = isFresh && found ? found : await load(text, category, pages);
       const row = chosen ?? (isSure(result) ? 0 : null);
       if (row !== null && result.data[row]) onAdd(result.data[row]);
     } catch (err) {
@@ -177,6 +186,9 @@ export function Shelf({ query, onQuery, search, onAdd, onScan, onFound, onPay, o
             {found?.instead.get(product.id)?.length ? found.instead.get(product.id)!.map((other) => row(other)) : null}
           </SoldOutRow>
         )))}
+        {found && isFresh && found.data.length < found.total && (
+          <Button type="button" variant="outline" className="col-span-full h-11" onClick={() => setPages(pages + 1)}>{t('Show more products')}</Button>
+        )}
       </div>
     </div>
   );

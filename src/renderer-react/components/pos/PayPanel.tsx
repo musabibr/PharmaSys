@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ChevronDown, UserRoundPen } from 'lucide-react';
 import { api } from '@/api';
 import type { PaymentMethod, TransferUse } from '@/api/types';
 import { usePermission } from '@/hooks/usePermission';
@@ -130,6 +131,8 @@ export function PayPanel({ shiftOpen, onOpenShift, onFinish, onHold, onLeave, ha
   const isBelowCost = total > 0 && total < Math.floor(costOf(items));
   const account = banks.find((bank) => bank.name === payment.bank)?.account_number;
 
+  const noted = [extras.customer, extras.phone, extras.notes].filter(Boolean).join(' · ');
+
   const setPay = (patch: Partial<Payment>) => { setPayment((p) => ({ ...p, ...patch })); setError(''); };
   const box = (name: string) => form.current?.querySelector<HTMLInputElement>(`#pay-${name}`);
   const toFirst = () => {
@@ -139,7 +142,7 @@ export function PayPanel({ shiftOpen, onOpenShift, onFinish, onHold, onLeave, ha
   const enter = () => {
     if (!shiftOpen) onOpenShift();
     else if (isPaying) toFirst();
-    else setIsPaying(true);
+    else { setIsMore(false); setIsPaying(true); } // the goods need the room, and the row still says what was typed
   };
   useImperativeHandle(handle, () => ({ enter }));
   // The boxes are there after the next drawing.
@@ -187,9 +190,14 @@ export function PayPanel({ shiftOpen, onOpenShift, onFinish, onHold, onLeave, ha
 
   return (
     <form ref={form} onSubmit={submit} onKeyDown={(e) => { if (e.key === 'Escape') leave(); }} noValidate className="space-y-2 border-t px-3 py-2.5">
+      {saved > 0 && (
+        <dl className="space-y-0.5 text-sm tabular-nums text-muted-foreground">
+          <div className="flex justify-between"><dt>{t('Subtotal')}</dt><dd>{formatAmount(gross)}</dd></div>
+          <div className="flex justify-between"><dt>{t('Discount')}</dt><dd dir="ltr">−{formatAmount(saved)}</dd></div>
+        </dl>
+      )}
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-sm font-medium text-muted-foreground">{t('Total')}</span>
-        {saved > 0 && <span className="min-w-0 flex-1 truncate text-xs tabular-nums text-muted-foreground">{t('Discount')}: {formatAmount(saved)}</span>}
         <span className="text-2xl font-bold leading-none tabular-nums">{formatCurrency(total)}</span>
       </div>
 
@@ -199,6 +207,24 @@ export function PayPanel({ shiftOpen, onOpenShift, onFinish, onHold, onLeave, ha
             ? t('These goods were bought for {{amount}}.', { amount: formatAmount(costOf(items)) })
             : t('The shop has paid more for these goods. Ask the owner if you are not sure.')}
         </p>
+      )}
+
+      <button type="button" data-tour="pos-extras" aria-expanded={isMore} onClick={() => setIsMore(!isMore)}
+        className="flex min-h-9 w-full items-center gap-2 rounded-md border border-dashed px-2.5 text-start text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <UserRoundPen className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <span className={cn('min-w-0 flex-1 truncate', noted ? 'font-medium' : 'text-muted-foreground')}>{noted || (mayDiscount ? t('Customer, discount, note') : t('Customer, note'))}</span>
+        <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', isMore && 'rotate-180')} />
+      </button>
+      {isMore && (
+        <div className="flex flex-wrap gap-2 [&>label]:basis-[calc(50%-0.25rem)]">
+          {mayDiscount && <Amount id="pay-discount" label={t('Discount on everything')} value={extras.discount} max={net} onChange={(discount) => setExtras({ discount })} />}
+          {([['customer', 'Customer'], ['phone', 'Phone'], ['notes', 'Notes']] as const).map(([field, label]) => (
+            <label key={field} className="min-w-0 flex-1 text-xs text-muted-foreground">
+              {t(label)}
+              <Input value={extras[field]} autoComplete="off" onChange={(e) => setExtras({ [field]: e.target.value })} className="mt-0.5 h-10 text-foreground" />
+            </label>
+          ))}
+        </div>
       )}
 
       {isPaying && (
@@ -274,18 +300,6 @@ export function PayPanel({ shiftOpen, onOpenShift, onFinish, onHold, onLeave, ha
               )}
             </>
           )}
-
-          {isMore && (
-            <div className="flex flex-wrap gap-2 [&>label]:basis-[calc(50%-0.25rem)]">
-              {mayDiscount && <Amount id="pay-discount" label={t('Discount on everything')} value={extras.discount} max={net} onChange={(discount) => setExtras({ discount })} />}
-              {([['customer', 'Customer'], ['phone', 'Phone'], ['notes', 'Notes']] as const).map(([field, label]) => (
-                <label key={field} className="min-w-0 flex-1 text-xs text-muted-foreground">
-                  {t(label)}
-                  <Input value={extras[field]} autoComplete="off" onChange={(e) => setExtras({ [field]: e.target.value })} className="mt-0.5 h-10 text-foreground" />
-                </label>
-              ))}
-            </div>
-          )}
         </>
       )}
 
@@ -297,7 +311,6 @@ export function PayPanel({ shiftOpen, onOpenShift, onFinish, onHold, onLeave, ha
           {isReady && !isSending && <kbd className="ms-2 rounded border border-primary-foreground/40 px-1.5 text-[11px] font-normal">Enter</kbd>}
         </Button>
         {onHold && <Button type="button" variant="outline" className="h-11 shrink-0 px-3" onClick={onHold}>{t('Hold')}</Button>}
-        {isPaying && <Button type="button" variant="outline" aria-expanded={isMore} className="h-11 shrink-0 px-3" onClick={() => setIsMore(!isMore)}>{isMore ? t('Less') : t('More')}</Button>}
       </div>
     </form>
   );

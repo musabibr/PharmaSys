@@ -51,6 +51,11 @@ async function send(sale: Transaction, printer: string, paper: PaperWidth, byHan
   }));
 }
 
+/** The page of a receipt as it would come out of the printer of this computer, to look at it. */
+export async function receiptToShow(sale: Transaction): Promise<string> {
+  return receiptOf(sale, (await getChoice())?.paper ?? 80).source;
+}
+
 /** Prints the receipt of a sale. Answers false if a printer has to be chosen first. */
 export async function printReceipt(sale: Transaction): Promise<boolean> {
   usePrinting.setState({ busy: sale.id });

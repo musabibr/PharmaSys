@@ -39,7 +39,7 @@ export function POSPage() {
       {shiftsEnabled && !currentShift && (
         <div className="flex items-center gap-3 rounded-lg border border-warning/50 bg-warning/10 px-4 py-2.5">
           <AlertTriangle className="h-5 w-5 shrink-0 text-warning" />
-          <p className="flex-1 text-sm font-medium">{t('No shift is currently open. You must open a shift before making sales.')}</p>
+          <p className="flex-1 text-sm font-medium">{isAdmin ? t('No shift is open. What you sell now belongs to no drawer.') : t('No shift is currently open. You must open a shift before making sales.')}</p>
           <Button size="sm" variant="warning" onClick={openShift}>{t('Open Shift')}</Button>
         </div>
       )}
