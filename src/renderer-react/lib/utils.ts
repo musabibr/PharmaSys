@@ -12,14 +12,14 @@ export function cn(...inputs: ClassValue[]) {
 /** A name inside a sentence that may be in the other writing direction: it keeps its own, with its numbers. */
 export const isolated = (text: string): string => `\u2068${text}\u2069`;
 
-/** Format a money amount as whole SDG with thousands separator */
-export function formatCurrency(amount: number | null | undefined, symbol = 'SDG'): string {
-  const value = Math.round(Number(amount) || 0);
-  return `${value.toLocaleString()} ${symbol}`;
-}
+/**
+ * A money amount where it is clear that it is money: whole SDG with thousands separators, without "SDG".
+ * With 'en-US' because a Windows in Arabic would write other digits than the ones that are typed.
+ */
+export const formatAmount = (amount: number | null | undefined): string => Math.round(Number(amount) || 0).toLocaleString('en-US');
 
-/** A money amount where it is clear that it is money: whole SDG with thousands separators, without "SDG". */
-export const formatAmount = (amount: number | null | undefined): string => Math.round(Number(amount) || 0).toLocaleString();
+/** The same with "SDG". */
+export const formatCurrency = (amount: number | null | undefined, symbol = 'SDG'): string => `${formatAmount(amount)} ${symbol}`;
 
 /**
  * Parse a user-entered COST into a number rounded to 3 decimal places.
@@ -37,20 +37,15 @@ export function parseCost(value: string | number | null | undefined): number {
  * Trailing zeros are trimmed (12.5 → "12.5 SDG", 12 → "12 SDG").
  */
 export function formatCost(amount: number | null | undefined, symbol = 'SDG'): string {
-  const value = Money.roundCost(amount ?? 0).toLocaleString(undefined, { maximumFractionDigits: 3 });
+  const value = Money.roundCost(amount ?? 0).toLocaleString('en-US', { maximumFractionDigits: 3 });
   return `${value} ${symbol}`;
 }
 
 // Expiry is entered and shown as MM/YY and stored as an end-of-month ISO date.
 export { formatExpiryMMYY, isNoExpiry, normalizeExpiry, typedExpiry, NO_EXPIRY_SENTINEL } from '../../core/common/expiry';
 
-/** Format ISO date string (YYYY-MM-DD) as DD-MM-YYYY for display */
-export function formatDate(isoString: string | null | undefined): string {
-  if (!isoString) return '';
-  const [y, m, d] = isoString.split('-');
-  if (!y || !m || !d) return isoString;
-  return `${d}-${m}-${y}`;
-}
+/** A stored day as it is read here: 24/12/2026. */
+export { dayText as formatDate } from '../../core/common/dates';
 
 /** Show invoice_reference if available, otherwise fall back to purchase_number */
 export function displayInvoiceId(purchase: { invoice_reference?: string | null; purchase_number: string }): string {

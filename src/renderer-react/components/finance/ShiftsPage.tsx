@@ -6,8 +6,10 @@ import { useShiftStore } from '@/stores/shift.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { Textarea } from '@/components/ui/textarea';
 import type { Shift, ShiftExpectedCash, CashExchange } from '@/api/types';
-import { formatCurrency, cn } from '@/lib/utils';
+import { cn, formatAmount, formatCurrency } from '@/lib/utils';
+import { dayText, momentText, periodText, timeText } from '@/lib/when';
 import { Button } from '@/components/ui/button';
+import { DateField } from '@/components/ui/date-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
@@ -70,42 +72,14 @@ import {
 } from 'lucide-react';
 import { CloseShiftDialog } from './CloseShiftDialog';
 import { CashDropDialog } from './CashDropDialog';
+import { drawerResult, shiftAmounts } from './shift-row';
 import { allPages, html, printHtml } from '@/lib/print';
 import { useAnyPermission, usePermission } from '@/hooks/usePermission';
-import { todayLocalISO } from '../../../core/common/dates';
+import { addDaysISO, todayLocalISO } from '../../../core/common/dates';
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function formatDateTime(dateStr: string | null): string {
-  if (!dateStr) return '\u2014';
-  try {
-    const d = new Date(dateStr);
-    return d.toLocaleString(undefined, {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return dateStr;
-  }
-}
-
-function formatTime(dateStr: string | null): string {
-  if (!dateStr) return '\u2014';
-  try {
-    const d = new Date(dateStr);
-    return d.toLocaleTimeString(undefined, {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return dateStr;
-  }
-}
 
 function calcDuration(openedAt: string, closedAt: string | null, t: (key: string, opts?: Record<string, unknown>) => string): string {
   const start = new Date(openedAt).getTime();
@@ -117,21 +91,6 @@ function calcDuration(openedAt: string, closedAt: string | null, t: (key: string
     return t('{{hours}}h {{minutes}}m', { hours, minutes });
   }
   return t('{{minutes}}m', { minutes });
-}
-
-function localDateStr(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-function defaultStartDate(): string {
-  const d = new Date();
-  d.setDate(d.getDate() - 30);
-  return localDateStr(d);
-}
-
-function defaultEndDate(): string {
-  return localDateStr(new Date());
 }
 
 function varianceBadge(
@@ -391,12 +350,12 @@ function ShiftReportSheet({ open, onOpenChange, shift }: ShiftReportSheetProps) 
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-muted-foreground">{t('Opened At')}</span>
-                  <span className="tabular-nums">{formatDateTime(shift.opened_at)}</span>
+                  <span className="tabular-nums">{momentText(shift.opened_at)}</span>
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-muted-foreground">{t('Closed At')}</span>
                   <span className="tabular-nums">
-                    {shift.closed_at ? formatDateTime(shift.closed_at) : t('Still open')}
+                    {shift.closed_at ? momentText(shift.closed_at) : t('Still open')}
                   </span>
                 </div>
                 <div className="flex justify-between text-sm">
@@ -517,7 +476,7 @@ function ShiftReportSheet({ open, onOpenChange, shift }: ShiftReportSheetProps) 
                         <div className="text-right">
                           <p className="text-sm font-semibold tabular-nums">{formatCurrency(exchange.cash_amount)}</p>
                           <p className="text-xs text-muted-foreground">
-                            {formatDateTime(exchange.created_at)}
+                            {momentText(exchange.created_at)}
                           </p>
                         </div>
                       </div>
@@ -568,8 +527,8 @@ function ShiftReportSheet({ open, onOpenChange, shift }: ShiftReportSheetProps) 
             onClick={() => {
               const rows = [
                 { label: t('Opened By'), value: shift.username ?? `User #${shift.user_id}` },
-                { label: t('Opened At'), value: formatDateTime(shift.opened_at) },
-                { label: t('Closed At'), value: shift.closed_at ? formatDateTime(shift.closed_at) : t('Still open') },
+                { label: t('Opened At'), value: momentText(shift.opened_at) },
+                { label: t('Closed At'), value: shift.closed_at ? momentText(shift.closed_at) : t('Still open') },
                 { label: t('Duration'), value: duration },
                 { label: t('Status'), value: shift.status === 'open' ? t('Open') : t('Closed') },
               ];
@@ -858,7 +817,7 @@ function CurrentShiftCard({ onOpenShift, onCloseShift, onCashDrop }: CurrentShif
           <div>
             <p className="text-xs text-muted-foreground">{t('Opened At')}</p>
             <p className="mt-0.5 text-sm font-medium tabular-nums">
-              {formatDateTime(currentShift.opened_at)}
+              {momentText(currentShift.opened_at)}
             </p>
           </div>
           <div>
@@ -989,7 +948,7 @@ function CashDropsCard({ refreshKey }: CashDropsCardProps) {
                 {drops.map((drop) => (
                   <TableRow key={drop.id}>
                     <TableCell className="tabular-nums text-muted-foreground">
-                      {formatTime(drop.created_at)}
+                      {timeText(drop.created_at)}
                     </TableCell>
                     <TableCell className="font-medium tabular-nums">
                       {formatCurrency(drop.amount)}
@@ -1150,6 +1109,32 @@ function ForceCloseDialog({ open, onOpenChange, shift, onComplete }: ForceCloseD
 // ShiftHistorySection
 // ---------------------------------------------------------------------------
 
+/** Opening + cash - expenses - taken out is what has to be in the drawer. */
+const COLUMNS = ['Who', 'When', 'Opening', 'Cash', 'Bank', 'Expenses', 'Taken out', 'Counted', 'Difference'];
+const PRINT_COLOR = { open: '#000', right: '#15803d', missing: '#dc2626', extra: '#b45309' };
+const RESULT_BADGE = { open: 'secondary', right: 'success', missing: 'destructive', extra: 'warning' } as const;
+const orDash = (amount: number) => (amount ? formatAmount(amount) : '–');
+
+function ShiftAmounts({ shift, onEditOpening }: { shift: Shift; onEditOpening?: () => void }) {
+  const { t } = useTranslation();
+  const { opening, cash, bank, expenses, takenOut, counted } = shiftAmounts(shift);
+  const { text, tone } = drawerResult(shift, t);
+  return (
+    <>
+      <TableCell className="text-end tabular-nums">
+        {onEditOpening && (
+          <button type="button" title={t('Edit Opening Amount')} onClick={(e) => { e.stopPropagation(); onEditOpening(); }}
+            className="me-1 rounded p-1 align-middle text-primary hover:bg-primary/10"><Pencil className="h-3.5 w-3.5" /></button>
+        )}
+        {formatAmount(opening)}
+      </TableCell>
+      {[cash, bank, expenses, takenOut].map((amount, i) => <TableCell key={i} className="text-end tabular-nums">{orDash(amount)}</TableCell>)}
+      <TableCell className="text-end font-medium tabular-nums">{counted === null ? '' : formatAmount(counted)}</TableCell>
+      <TableCell className="text-end"><Badge variant={RESULT_BADGE[tone]} className="whitespace-nowrap">{text}</Badge></TableCell>
+    </>
+  );
+}
+
 interface ShiftHistorySectionProps {
   onSelectShift: (shift: Shift) => void;
   refreshKey: number;
@@ -1173,8 +1158,8 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
   };
 
   // Filter state
-  const [startDate, setStartDate] = useState(defaultStartDate);
-  const [endDate, setEndDate] = useState(defaultEndDate);
+  const [startDate, setStartDate] = useState(() => addDaysISO(todayLocalISO(), -30));
+  const [endDate, setEndDate] = useState(todayLocalISO);
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'closed'>('all');
   const [userFilter, setUserFilter] = useState('all');
   const [users, setUsers] = useState<Array<{ id: number; username: string }>>([]);
@@ -1233,31 +1218,18 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
     }
 
     const rows = all.map((s) => {
-      const duration = calcDuration(s.opened_at, s.closed_at, t);
-      const variance = s.variance_type === 'shortage'
-        ? html`<span style="color:#dc2626">-${formatCurrency(Math.abs(s.variance ?? 0))}</span>`
-        : s.variance_type === 'overage'
-          ? html`<span style="color:#d97706">+${formatCurrency(s.variance ?? 0)}</span>`
-          : s.variance_type === 'balanced'
-            ? html`<span style="color:#16a34a">${t('Balanced')}</span>`
-            : '\u2014';
+      const { opening, cash, bank, expenses, takenOut, counted } = shiftAmounts(s);
+      const { text, tone } = drawerResult(s, t);
       return html`<tr>
         <td class="num">${s.id}</td>
-        <td>${s.username ?? `User #${s.user_id}`}</td>
-        <td>${formatDateTime(s.opened_at)}</td>
-        <td>${formatDateTime(s.closed_at)}</td>
-        <td>${duration}</td>
-        <td class="num">${formatCurrency(s.opening_amount)}</td>
-        <td class="num">${formatCurrency((s.total_cash_sales ?? 0) - (s.total_cash_returns ?? 0))}</td>
-        <td class="num">${formatCurrency((s.total_bank_sales ?? 0) - (s.total_bank_returns ?? 0))}</td>
-        <td class="num">${s.total_expenses ? `(${formatCurrency(s.total_expenses)})` : '—'}</td>
-        <td class="num">${formatCurrency(s.status === 'closed' && s.expected_cash != null ? s.expected_cash : s.opening_amount + (s.total_sales ?? 0) - (s.total_returns ?? 0))}</td>
-        <td class="num">${variance}</td>
-        <td>${s.status === 'open' ? t('Open') : t('Closed')}</td>
+        <td>${s.username ?? `#${s.user_id}`}</td>
+        <td>${periodText(s.opened_at, s.closed_at)}</td>
+        ${[formatAmount(opening), orDash(cash), orDash(bank), orDash(expenses), orDash(takenOut), counted === null ? '' : formatAmount(counted)].map((amount) => html`<td class="num">${amount}</td>`)}
+        <td class="num" style="color:${PRINT_COLOR[tone]}">${text}</td>
       </tr>`;
     });
 
-    const filterInfo = `${startDate} — ${endDate}`;
+    const filterInfo = `${dayText(startDate)} – ${dayText(endDate)}, ${t('all amounts in SDG')}`;
 
     const printout = html`
       <div class="header">
@@ -1268,17 +1240,7 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
         <thead>
           <tr>
             <th>#</th>
-            <th>${t('Opened By')}</th>
-            <th>${t('Opened At')}</th>
-            <th>${t('Closed At')}</th>
-            <th>${t('Duration')}</th>
-            <th>${t('Opening')}</th>
-            <th>${t('Cash')}</th>
-            <th>${t('Bank')}</th>
-            <th>${t('Expenses')}</th>
-            <th>${t('Total')}</th>
-            <th>${t('Variance')}</th>
-            <th>${t('Status')}</th>
+            ${COLUMNS.map((name) => html`<th>${t(name)}</th>`)}
           </tr>
         </thead>
         <tbody>${rows}</tbody>
@@ -1293,6 +1255,7 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
         <div className="flex items-center gap-2">
           <CalendarDays className="h-5 w-5 text-muted-foreground" />
           <CardTitle className="text-base">{t('Shift History')}</CardTitle>
+          <span className="text-sm text-muted-foreground">{t('all amounts in SDG')}</span>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -1300,21 +1263,11 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
             <Label className="text-xs">{t('From')}</Label>
-            <Input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="h-9 w-36"
-            />
+            <DateField className="w-36" aria-label={t('From')} value={startDate} onChange={setStartDate} />
           </div>
           <div className="space-y-1">
             <Label className="text-xs">{t('To')}</Label>
-            <Input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="h-9 w-36"
-            />
+            <DateField className="w-36" aria-label={t('To')} value={endDate} onChange={setEndDate} />
           </div>
           <div className="space-y-1">
             <Label className="text-xs">{t('Status')}</Label>
@@ -1381,17 +1334,7 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-[40px]">#</TableHead>
-                  <TableHead>{t('Opened By')}</TableHead>
-                  <TableHead>{t('Opened At')}</TableHead>
-                  <TableHead className="hidden lg:table-cell">{t('Closed At')}</TableHead>
-                  <TableHead>{t('Duration')}</TableHead>
-                  <TableHead className="text-end">{t('Opening')}</TableHead>
-                  <TableHead className="text-end">{t('Cash')}</TableHead>
-                  <TableHead className="text-end hidden md:table-cell">{t('Bank')}</TableHead>
-                  <TableHead className="text-end hidden md:table-cell">{t('Expenses')}</TableHead>
-                  <TableHead className="text-end">{t('Total')}</TableHead>
-                  <TableHead className="text-end">{t('Variance')}</TableHead>
-                  <TableHead>{t('Status')}</TableHead>
+                  {COLUMNS.map((name, i) => <TableHead key={name} className={cn(i > 1 && 'text-end')}>{t(name)}</TableHead>)}
                   {isAdmin && <TableHead />}
                 </TableRow>
               </TableHeader>
@@ -1402,55 +1345,10 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
                     className="cursor-pointer hover:bg-muted/50"
                     onClick={() => onSelectShift(shift)}
                   >
-                    <TableCell className="font-medium tabular-nums">{shift.id}</TableCell>
-                    <TableCell>{shift.username ?? `User #${shift.user_id}`}</TableCell>
-                    <TableCell className="tabular-nums">
-                      {formatDateTime(shift.opened_at)}
-                    </TableCell>
-                    <TableCell className="hidden lg:table-cell tabular-nums">
-                      {formatDateTime(shift.closed_at)}
-                    </TableCell>
-                    <TableCell>
-                      {calcDuration(shift.opened_at, shift.closed_at, t)}
-                    </TableCell>
-                    <TableCell className="text-end tabular-nums">
-                      <span className="inline-flex items-center gap-1">
-                        {formatCurrency(shift.opening_amount)}
-                        {canEditShift(shift) && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setEditShift(shift);
-                            }}
-                            className="rounded p-1 text-primary/60 hover:text-primary hover:bg-primary/10"
-                            title={t('Edit Opening Amount')}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                        )}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-end tabular-nums">
-                      {formatCurrency((shift.total_cash_sales ?? 0) - (shift.total_cash_returns ?? 0))}
-                    </TableCell>
-                    <TableCell className="text-end tabular-nums hidden md:table-cell">
-                      {formatCurrency((shift.total_bank_sales ?? 0) - (shift.total_bank_returns ?? 0))}
-                    </TableCell>
-                    <TableCell className="text-end tabular-nums hidden md:table-cell text-destructive">
-                      {shift.total_expenses ? `(${formatCurrency(shift.total_expenses)})` : '—'}
-                    </TableCell>
-                    <TableCell className="text-end tabular-nums font-medium">
-                      {formatCurrency(shift.status === 'closed' && shift.expected_cash != null ? shift.expected_cash : shift.opening_amount + (shift.total_sales ?? 0) - (shift.total_returns ?? 0))}
-                    </TableCell>
-                    <TableCell className="text-end">
-                      {varianceBadge(shift.variance_type, shift.variance, t)}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={shift.status === 'open' ? 'success' : 'secondary'}>
-                        {shift.status === 'open' ? t('Open') : t('Closed')}
-                      </Badge>
-                    </TableCell>
+                    <TableCell className="tabular-nums text-muted-foreground">{shift.id}</TableCell>
+                    <TableCell className="font-medium">{shift.username ?? `#${shift.user_id}`}</TableCell>
+                    <TableCell className="whitespace-nowrap tabular-nums">{periodText(shift.opened_at, shift.closed_at)}</TableCell>
+                    <ShiftAmounts shift={shift} onEditOpening={canEditShift(shift) ? () => setEditShift(shift) : undefined} />
                     {isAdmin && (
                       <TableCell>
                         {shift.status === 'open' && (

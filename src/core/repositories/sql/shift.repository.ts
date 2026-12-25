@@ -26,6 +26,9 @@ const TRANSACTION_TOTALS_SQL = `
 const SHIFT_EXPENSE_SQL = `is_revoked = 0
   AND id NOT IN (SELECT expense_id FROM purchase_payments WHERE expense_id IS NOT NULL)`;
 
+/** Those of them that were paid from the drawer. */
+const CASH_EXPENSE_SQL = `(payment_method = 'cash' OR payment_method IS NULL) AND ${SHIFT_EXPENSE_SQL}`;
+
 export class ShiftRepository implements IShiftRepository {
   constructor(private readonly base: BaseRepository) {}
 
@@ -94,7 +97,8 @@ export class ShiftRepository implements IShiftRepository {
          COALESCE((SELECT SUM(bank_amount) FROM cash_exchanges WHERE shift_id = listed.id), 0) as total_bank_exchanges,
          COALESCE(totals.total_sales, 0) as total_sales,
          COALESCE(totals.total_returns, 0) as total_returns,
-         COALESCE((SELECT SUM(amount) FROM expenses WHERE shift_id = listed.id AND ${SHIFT_EXPENSE_SQL}), 0) as total_expenses
+         COALESCE((SELECT SUM(amount) FROM expenses WHERE shift_id = listed.id AND ${CASH_EXPENSE_SQL}), 0) as total_cash_expenses,
+         COALESCE((SELECT SUM(amount) FROM cash_drops WHERE shift_id = listed.id), 0) as total_cash_drops
        FROM listed LEFT JOIN totals ON totals.shift_id = listed.id
        ORDER BY listed.opened_at DESC, listed.id DESC`,
       [...params, limit, offset]
@@ -150,7 +154,7 @@ export class ShiftRepository implements IShiftRepository {
     );
     const cashExpenses = await this.base.getOne<{ total: number }>(
       `SELECT COALESCE(SUM(amount), 0) as total FROM expenses
-       WHERE shift_id = ? AND (payment_method = 'cash' OR payment_method IS NULL) AND ${SHIFT_EXPENSE_SQL}`,
+       WHERE shift_id = ? AND ${CASH_EXPENSE_SQL}`,
       [shiftId]
     );
     const cashDrops = await this.base.getOne<{ total: number }>(

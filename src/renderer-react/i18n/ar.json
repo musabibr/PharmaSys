@@ -2757,5 +2757,11 @@
   "{{name}} has no price yet. It is set in Stock.": "لا يوجد سعر لـ {{name}} بعد. يُحدَّد من المخزون.",
   "Back to Stock": "العودة إلى المخزون",
   "In a hurry? An administrator can give you a new password under Settings → Users, or use \"Forgot the password?\".": "مستعجل؟ يمكن للمدير أن يعطيك كلمة مرور جديدة من الإعدادات ← المستخدمين، أو استخدم «نسيت كلمة المرور؟».",
-  "There is no security question for this username. Ask an administrator for a new password: Settings → Users, then \"Reset Password\".": "لا يوجد سؤال أمان لاسم المستخدم هذا. اطلب من المدير كلمة مرور جديدة: الإعدادات ← المستخدمين، ثم «إعادة تعيين كلمة المرور»."
+  "There is no security question for this username. Ask an administrator for a new password: Settings → Users, then \"Reset Password\".": "لا يوجد سؤال أمان لاسم المستخدم هذا. اطلب من المدير كلمة مرور جديدة: الإعدادات ← المستخدمين، ثم «إعادة تعيين كلمة المرور».",
+  "Who": "الموظف",
+  "When": "التاريخ",
+  "Taken out": "المسحوب",
+  "all amounts in SDG": "كل المبالغ بالجنيه السوداني",
+  "{{amount}} missing": "ناقص {{amount}}",
+  "{{amount}} too much": "زائد {{amount}}"
 }

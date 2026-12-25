@@ -345,9 +345,11 @@ export interface Shift {
   total_cash_returns?: number;
   total_bank_sales?: number;
   total_bank_returns?: number;
-  total_sales?: number;
-  total_returns?: number;
-  total_expenses?: number;
+  /** Paid from the drawer */
+  total_cash_expenses?: number;
+  total_cash_drops?: number;
+  /** Given to customers for a bank transfer */
+  total_cash_exchanges?: number;
 }
 
 export interface Expense {

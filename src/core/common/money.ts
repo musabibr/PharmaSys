@@ -7,7 +7,7 @@ export const Money = {
   /** Format for display with currency symbol */
   format(amount: number, currency = 'SDG'): string {
     const value = Math.round(Number(amount) || 0);
-    return `${value.toLocaleString()} ${currency}`;
+    return `${value.toLocaleString('en-US')} ${currency}`;
   },
 
   /** Integer subtraction (rounds inputs to nearest whole SDG — consistent with round()) */

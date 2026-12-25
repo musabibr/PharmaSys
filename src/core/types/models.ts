@@ -350,7 +350,9 @@ export interface Shift {
   total_bank_exchanges?: number;
   total_sales?: number;
   total_returns?: number;
-  total_expenses?: number;
+  /** Paid from the drawer */
+  total_cash_expenses?: number;
+  total_cash_drops?: number;
 }
 
 /** A computer that keeps a copy of the data. */
