@@ -455,8 +455,9 @@ export async function spendWorkday(open: Open): Promise<{ log: Answer[]; offered
   return { log, offered: methodsOf(api) };
 }
 
-/** The minute in a message, such as "(25/12/2026 10:22)", can be another one on the second day. */
-const withoutTime = <T>(answer: T): T => JSON.parse(JSON.stringify(answer).replace(/(\d\d\/\d\d\/\d{4}) \d\d:\d\d/g, '$1')) as T;
+/** The minute can be another one on the second day: "(25/12/2026 10:22)" in a message, and `until` in the report of the day. */
+const withoutTime = <T>(answer: T): T => JSON.parse(JSON.stringify(answer)
+  .replace(/(\d\d\/\d\d\/\d{4}) \d\d:\d\d/g, '$1').replace(/"until":"\d\d:\d\d"/g, '"until":"now"')) as T;
 
 /** What went differently on the second day. */
 export function differences(one: Answer[], other: Answer[]) {
