@@ -151,7 +151,7 @@ export function linesOf(todo: ToDo, { t, may, seen }: Reader, today = todayLocal
     lines.push({
       id: 'found', tone: 'grey', title: t('Found at the till, although the records said there is none: {{count}}', { count: found.times }),
       detail: t('Look who has found what. These products should be counted.'),
-      button: t('Look'), to: '/settings', state: { tab: 'log', action: 'FOUND_STOCK' }, news: [`found-${found.last}`],
+      button: t('Look'), to: '/audit', state: { action: 'FOUND_STOCK' }, news: [`found-${found.last}`],
     });
   }
   return lines;

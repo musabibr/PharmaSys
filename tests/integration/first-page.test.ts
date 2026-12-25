@@ -200,3 +200,38 @@ describe('who sees what', () => {
     expect(await figures('finance.view_totals')).toEqual({ sold: true, stock: false, worth: false });
   });
 });
+
+describe('the lists', () => {
+  const lists = async (permissions?: PermissionKey[]) => {
+    const { expiring, to_buy, payments } = await ctx.services.dashboard.getToday(await user(permissions));
+    return { expiring, to_buy, payments };
+  };
+
+  it('has the first of what expires soon, of what has to be bought and of what has to be paid, and counts all of it', async () => {
+    const { product, batchIds } = await till.stock({ price: 1000, cost: 600, batches: [4, 5, 6, 7, 8, 9, 10] });
+    for (const [i, id] of batchIds.entries()) await run('UPDATE batches SET expiry_date = ? WHERE id = ?', day(i === 6 ? 900 : 10 - i), id);
+    await run('UPDATE products SET min_stock_level = 100 WHERE id = ?', product.id);
+    const { id: supplier_id } = await ctx.services.purchase.createSupplier({ name: 'Nile' }, ADMIN);
+    const { id } = await ctx.services.purchase.createPurchase({
+      supplier_id, purchase_date: day(-90), total_amount: 900, invoice_reference: 'A-7',
+      items: [{ product_id: product.id, quantity: 1, cost_per_parent: 900, selling_price_parent: 1800, expiry_date: '06/60' }],
+      payment_plan: { type: 'installments', installments: [{ due_date: day(20), amount: 600 }, { due_date: day(-3), amount: 300 }] },
+    } as never, ADMIN);
+
+    const { expiring, to_buy, payments } = await lists();
+    expect(expiring!.batches).toBe(6);
+    expect(expiring!.first.map((b) => b.expiry_date)).toEqual([5, 6, 7, 8, 9].map(day));
+    expect(to_buy).toMatchObject({ products: 1, first: [{ product_id: product.id, min_stock_level: 100 }] });
+    expect(payments).toMatchObject({ payments: 2, amount: 900 });
+    expect(payments!.first).toEqual([[-3, 300], [20, 600]].map(([days, amount]) =>
+      expect.objectContaining({ purchase_id: id, invoice_reference: 'A-7', supplier_id, supplier: 'Nile', due: day(days), amount })));
+  });
+
+  it('are only there for those who may open them', async () => {
+    const shown = async (...permissions: PermissionKey[]) => Object.entries(await lists(permissions)).filter(([, list]) => list).map(([name]) => name);
+    expect(await shown('reports.dashboard')).toEqual([]);
+    expect(await shown('inventory.expiry_alerts')).toEqual(['expiring']);
+    expect(await shown('inventory.low_stock')).toEqual(['to_buy']);
+    expect(await shown('purchases.view')).toEqual(['payments']);
+  });
+});

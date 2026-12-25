@@ -153,7 +153,7 @@ describe('the figures of the first page', () => {
     expect(await shown('finance.view_totals')).toEqual(['sold']);
     expect(await shown('reports.cash_flow')).toEqual(['left']);
     expect(await shown('finance.shifts.view')).toEqual(['drawers']);
-    expect(await shown('purchases.manage')).toEqual(['owed']);
+    expect(await shown('purchases.manage')).toEqual(['owed', 'payments']);
     expect(await shown('inventory.view_costs')).toEqual(['stock']);
     expect(await shown('reports.dashboard')).toEqual([]);
   });

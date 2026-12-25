@@ -91,5 +91,5 @@ it('a copy that is old is less urgent than none at all', () => {
 });
 
 it('has a tour', () => {
-  expect(TOURS.find((tour) => tour.id === 'dashboard')!.steps.map((step) => step.target)).toEqual(['[data-tour="home-todo"]', '[data-tour="home-figures"]']);
+  expect(TOURS.find((tour) => tour.id === 'dashboard')!.steps.map((step) => step.target)).toEqual(['[data-tour="home-todo"]', '[data-tour="home-figures"]', '[data-tour="home-lists"]']);
 });

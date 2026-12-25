@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { DayMessageButton } from '@/components/reports/DayMessage';
 import { BestSellers, Figures, LastDays } from './Figures';
+import { Lists } from './Lists';
 import { linesOf, type Line } from './to-do';
 
 const REFRESH_SECONDS = 120;
@@ -127,6 +128,7 @@ export function DashboardPage() {
         )}
       </div>
 
+      {today && <Lists today={today} />}
     </div>
   );
 }

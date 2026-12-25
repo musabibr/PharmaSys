@@ -27,6 +27,9 @@ const SOON_GONE_DAYS = 7;
 /** The days of the small chart. */
 const CHART_DAYS = 14;
 
+/** So many rows of each list are on the first page. */
+const LISTED = 5;
+
 const firstOfMonth = (day: string): string => `${day.slice(0, 8)}01`;
 
 /** The first page: how the day goes, and what somebody should do. */
@@ -57,6 +60,9 @@ export class DashboardService {
       ...(may('finance.shifts.view') && { drawers: await this._drawers() }),
       ...(may('purchases.view', 'purchases.manage') && { owed: (await this.supplierPayments.getDebts()).reduce((sum, { owed }) => sum + owed, 0) }),
       ...(may('inventory.view_costs') && { stock: await this.reports.getStockWorth() }),
+      ...(may('inventory.batches.view', 'inventory.expiry_alerts') && { expiring: await this._expiring() }),
+      ...(may('inventory.reorder', 'inventory.low_stock') && { to_buy: await this._toBuy(user) }),
+      ...(may('purchases.view', 'purchases.manage') && { payments: await this._payments() }),
       todo: {
         ...(may('inventory.batches.view', 'inventory.expiry_alerts') && await this._expired(may('inventory.view_costs'))),
         ...(may('purchases.view', 'purchases.manage') && { debts: await this.supplierPayments.getDue(addDaysISO(today, 1)) }),
@@ -102,6 +108,26 @@ export class DashboardService {
     let cash = 0;
     for (const { id } of data) cash += (await this.shifts.getExpectedCash(id)).expected_cash;
     return { cash, open: data.length };
+  }
+
+  private async _expiring(): Promise<NonNullable<Today['expiring']>> {
+    const days = numberSetting('expiry_warning_days', await this.settings.get('expiry_warning_days'));
+    const batches = await this.batches.getExpiring(days);
+    return {
+      batches: batches.length, days,
+      first: batches.slice(0, LISTED).map(({ id, product_id, product_name, batch_number, expiry_date, quantity_base, parent_unit, child_unit, conversion_factor }) =>
+        ({ id, product_id, product_name, batch_number, expiry_date, quantity_base, parent_unit, child_unit, conversion_factor })),
+    };
+  }
+
+  private async _toBuy(user: UserPublic): Promise<NonNullable<Today['to_buy']>> {
+    const missing = (await this.orderList.getToBuy(user)).products.filter(({ needed_id }) => needed_id === null);
+    return { products: missing.length, first: missing.slice(0, LISTED) };
+  }
+
+  private async _payments(): Promise<NonNullable<Today['payments']>> {
+    const payments = await this.supplierPayments.getDuePayments();
+    return { payments: payments.length, amount: payments.reduce((sum, { amount }) => sum + amount, 0), first: payments.slice(0, LISTED) };
   }
 
   private async _expired(withCosts: boolean): Promise<Pick<ToDo, 'expired'>> {
