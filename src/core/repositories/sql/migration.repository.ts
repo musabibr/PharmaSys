@@ -271,6 +271,7 @@ export class MigrationRepository {
         customer_note TEXT,
         items_json TEXT NOT NULL,
         total_amount INTEGER NOT NULL DEFAULT 0,
+        cart_json TEXT,
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         FOREIGN KEY (user_id) REFERENCES users(id)
       )`,
@@ -805,6 +806,7 @@ export class MigrationRepository {
       'ALTER TABLE products ADD COLUMN merged_into INTEGER REFERENCES products(id)',
       'ALTER TABLE products ADD COLUMN other_names TEXT');
     await this._migrateColumn('transactions', 'cart_id', 'ALTER TABLE transactions ADD COLUMN cart_id TEXT');
+    await this._migrateColumn('held_sales', 'cart_json', 'ALTER TABLE held_sales ADD COLUMN cart_json TEXT');
     await this._migrateColumn('batches', 'merged_from',
       'ALTER TABLE batches ADD COLUMN merged_from INTEGER REFERENCES products(id)');
 

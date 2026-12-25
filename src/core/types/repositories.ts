@@ -11,7 +11,7 @@ import type {
   Shift, ShiftFilters, ShiftExpectedCash, ShiftReport,
   Expense, ExpenseCategory, CashDrop, ExpenseFilters,
   CashExchange, CashExchangeFilters, CreateCashExchangeInput,
-  HeldSale, InventoryAdjustment, AdjustmentFilters, AdjustmentType,
+  HeldCart, HeldSale, InventoryAdjustment, AdjustmentFilters, AdjustmentType,
   AuditLog, AuditLogFilters, Setting,
   CashFlowReport, ProfitLossReport,
   ReorderRecommendation, DeadCapitalItem,
@@ -279,7 +279,7 @@ export interface ICashExchangeRepository {
 export interface IHeldSaleRepository {
   getAll(userId: number): Promise<HeldSale[]>;
   getById(id: number): Promise<HeldSale | undefined>;
-  save(data: { user_id: number; customer_note: string | null; items_json: string; total_amount: number }): Promise<RunResult>;
+  save(data: { user_id: number; customer_note: string | null; items_json: string; total_amount: number; cart?: HeldCart }): Promise<RunResult>;
   delete(id: number): Promise<void>;
 }
 

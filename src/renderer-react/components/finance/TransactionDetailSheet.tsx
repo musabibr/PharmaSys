@@ -6,6 +6,7 @@ import type { Transaction, TransactionType, PaymentMethod } from '@/api/types';
 import { formatCurrency } from '@/lib/utils';
 import { soldQuantity } from '@/lib/receipt';
 import { Button } from '@/components/ui/button';
+import { printReceipt } from '@/lib/print-receipt';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -216,7 +217,7 @@ export function TransactionDetailSheet({
   }
 
   function handlePrint() {
-    window.print();
+    if (transaction) printReceipt(transaction);
   }
 
   // ---- Derive display values ----

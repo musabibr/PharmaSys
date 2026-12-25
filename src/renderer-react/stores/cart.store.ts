@@ -1,13 +1,15 @@
 import { create } from 'zustand';
 import { lineAmounts } from '../../core/common/sale-math';
 
+type Unit = 'parent' | 'child';
+
 export interface CartItem {
   product_id: number;
   product_name: string;
   batch_id: number;
   batch_number: string | null;
   quantity: number;
-  unit_type: 'parent' | 'child';
+  unit_type: Unit;
   unit_price: number;
   cost_price: number;
   discount_percent: number;
@@ -15,7 +17,24 @@ export interface CartItem {
   parent_unit: string;
   child_unit: string;
   availableStock?: number; // max units available when item was added
+  /** Prices and costs of both units, so that the unit can be changed in the cart. */
+  prices?: Record<Unit, number>;
+  costs?: Record<Unit, number>;
+  /** What could be sold when it was added, in small units. */
+  stock_base?: number;
+  /** The expiry date to take, when there are several on the shelf. */
+  expiry?: string;
 }
+
+/** What is typed for the whole sale. */
+export interface CartExtras {
+  discount: number;
+  customer: string;
+  phone: string;
+  notes: string;
+}
+
+const NO_EXTRAS: CartExtras = { discount: 0, customer: '', phone: '', notes: '' };
 
 /**
  * Result of a quantity-affecting cart operation — lets the caller show real
@@ -38,6 +57,9 @@ interface CartState {
   /** Goes with the sale. The server sells a cart once. */
   id: string;
   items: CartItem[];
+  /** The line that something was added to last. */
+  touched: number;
+  extras: CartExtras;
   /** Whose cart is kept on this computer until it is sold. */
   owner: number | null;
   /** Take up the cart of this user, as it was. Returns whether there was one. */
@@ -48,6 +70,11 @@ interface CartState {
   removeItem: (index: number) => void;
   updateQuantity: (index: number, qty: number) => QuantityResult;
   updateDiscount: (index: number, discount: number) => void;
+  /** Sell a line by the box instead of the strip, or the other way round. Refused where not one is left. */
+  setUnit: (index: number, unit: Unit) => QuantityResult;
+  setExtras: (extras: Partial<CartExtras>) => void;
+  /** Put another cart on the screen. Without its id it counts as a new sale. */
+  load: (cart: { id?: string; items: CartItem[]; extras?: Partial<CartExtras> }) => void;
   clear: () => void;
   getSubtotal: () => number;
   getDiscountTotal: () => number;
@@ -85,22 +112,39 @@ function sameLine(a: CartItem, b: CartItem): boolean {
     && a.discount_percent === b.discount_percent;
 }
 
+const perUnit = (item: CartItem): number => (item.unit_type === 'parent' ? item.conversion_factor || 1 : 1);
+
+/** What the cart takes of a product, in small units. */
+export const takenBase = (items: CartItem[], productId: number): number =>
+  items.reduce((sum, item) => sum + (item.product_id === productId ? item.quantity * perUnit(item) : 0), 0);
+
+/** How many of `item` fit into its line (`index`), next to the other lines of the same product. */
+function roomFor(items: CartItem[], item: CartItem, index = -1): number {
+  if (item.stock_base === undefined) return item.availableStock ?? Infinity;
+  const others = items.filter((_, i) => i !== index);
+  return Math.max(0, Math.floor((item.stock_base - takenBase(others, item.product_id)) / perUnit(item)));
+}
+
+const fitting = (wanted: number, room: number): QuantityResult =>
+  ({ quantity: Math.min(wanted, room), clamped: room < wanted, maxAvailable: room === Infinity ? undefined : room });
+
 /** A cart left behind longer than a working day is no longer wanted. */
 const KEEP_MS = 12 * 60 * 60 * 1000;
 const placeOf = (userId: number) => `pharmasys-cart-${userId}`;
 
-function keep({ id, items, owner }: CartState): void {
+function keep({ id, items, extras, owner }: CartState): void {
   if (owner === null) return;
   try {
     if (items.length === 0) localStorage.removeItem(placeOf(owner));
-    else localStorage.setItem(placeOf(owner), JSON.stringify({ id, items, at: Date.now() }));
+    else localStorage.setItem(placeOf(owner), JSON.stringify({ id, items, extras, at: Date.now() }));
   } catch { /* the cart itself still works */ }
 }
 
-function kept(userId: number): Pick<CartState, 'id' | 'items'> | null {
+function kept(userId: number): Pick<CartState, 'id' | 'items' | 'extras'> | null {
   try {
-    const { id, items, at } = JSON.parse(localStorage.getItem(placeOf(userId)) ?? 'null') ?? {};
-    return typeof id === 'string' && Array.isArray(items) && items.length > 0 && Date.now() - at < KEEP_MS ? { id, items } : null;
+    const { id, items, extras, at } = JSON.parse(localStorage.getItem(placeOf(userId)) ?? 'null') ?? {};
+    return typeof id === 'string' && Array.isArray(items) && items.length > 0 && Date.now() - at < KEEP_MS
+      ? { id, items, extras: { ...NO_EXTRAS, ...extras } } : null;
   } catch {
     return null;
   }
@@ -109,41 +153,32 @@ function kept(userId: number): Pick<CartState, 'id' | 'items'> | null {
 export const useCartStore = create<CartState>((set, get) => ({
   id: crypto.randomUUID(),
   items: [],
+  touched: 0,
+  extras: NO_EXTRAS,
   owner: null,
 
   openFor: (userId) => {
     const cart = kept(userId);
-    set({ owner: userId, ...(cart ?? { id: crypto.randomUUID(), items: [] }) });
+    set({ owner: userId, ...(cart ?? { id: crypto.randomUUID(), items: [], extras: NO_EXTRAS }) });
     return cart !== null;
   },
 
   addItem: (item) => {
     const items = get().items;
     const idx = items.findIndex((i) => sameLine(i, item));
-
-    if (idx === -1) {
-      set({ items: [...items, item] });
-      return { quantity: item.quantity, clamped: false };
-    }
-
-    // Merge: clamp the COMBINED quantity against remaining stock, not each
-    // line independently — two lines of 10 each with only 10 in stock used
-    // to both pass client-side validation and only fail at the very end,
-    // from the server, with the cashier unable to tell which line was wrong.
-    const existing = items[idx];
-    const maxQty = existing.availableStock ?? item.availableStock ?? Infinity;
-    const requested = existing.quantity + item.quantity;
-    const merged = Math.min(requested, maxQty);
+    // The combined quantity has to fit, not each line for itself, or the server
+    // refuses the sale at the very end and nobody can tell which line is wrong.
+    const line = idx === -1 ? item : {
+      ...items[idx], stock_base: item.stock_base ?? items[idx].stock_base, availableStock: items[idx].availableStock ?? item.availableStock,
+    };
+    const result = fitting((idx === -1 ? 0 : line.quantity) + item.quantity, roomFor(items, line, idx));
+    if (result.quantity < 1) return result;
 
     const next = [...items];
-    next[idx] = { ...existing, quantity: merged, availableStock: maxQty === Infinity ? undefined : maxQty };
-    set({ items: next });
-
-    return {
-      quantity: merged,
-      clamped: merged < requested,
-      maxAvailable: maxQty === Infinity ? undefined : maxQty,
-    };
+    const touched = idx === -1 ? items.length : idx;
+    next[touched] = { ...line, quantity: result.quantity };
+    set({ items: next, touched });
+    return result;
   },
 
   removeItem: (index) => {
@@ -164,17 +199,12 @@ export const useCartStore = create<CartState>((set, get) => ({
       return { quantity: item.quantity, clamped: false, rejected: true };
     }
 
-    const maxQty = item.availableStock ?? Infinity;
-    const clampedQty = Math.min(qty, maxQty);
+    const result = fitting(qty, roomFor(items, item, index));
+    if (result.quantity < 1) return { ...result, quantity: item.quantity };
     const next = [...items];
-    next[index] = { ...item, quantity: clampedQty };
+    next[index] = { ...item, quantity: result.quantity };
     set({ items: next });
-
-    return {
-      quantity: clampedQty,
-      clamped: clampedQty < qty,
-      maxAvailable: maxQty === Infinity ? undefined : maxQty,
-    };
+    return result;
   },
 
   updateDiscount: (index, discount) => {
@@ -184,7 +214,28 @@ export const useCartStore = create<CartState>((set, get) => ({
     set({ items });
   },
 
-  clear: () => set({ id: crypto.randomUUID(), items: [] }),
+  setUnit: (index, unit) => {
+    const { items } = get();
+    const item = items[index];
+    if (!item?.prices || item.unit_type === unit) return { quantity: item?.quantity ?? 0, clamped: false };
+    const changed: CartItem = {
+      ...item, unit_type: unit, unit_price: item.prices[unit], cost_price: item.costs?.[unit] ?? item.cost_price, availableStock: undefined,
+    };
+    // There may be a line in this unit already. Then it is one line.
+    const twin = items.findIndex((other, i) => i !== index && sameLine(other, changed));
+    const without = items.filter((_, i) => i !== index && i !== twin);
+    const wanted = item.quantity + (twin === -1 ? 0 : items[twin].quantity);
+    const result = fitting(wanted, roomFor(without, changed));
+    if (result.quantity < 1) return result;
+    set({ items: items.map((other, i) => (i === index ? { ...changed, quantity: result.quantity } : other)).filter((_, i) => i !== twin) });
+    return result;
+  },
+
+  setExtras: (extras) => set({ extras: { ...get().extras, ...extras } }),
+
+  load: ({ id, items, extras }) => set({ id: id ?? crypto.randomUUID(), items, extras: { ...NO_EXTRAS, ...extras } }),
+
+  clear: () => set({ id: crypto.randomUUID(), items: [], extras: NO_EXTRAS }),
 
   getSubtotal: () => cartTotals(get().items).gross,
 

@@ -1,232 +1,114 @@
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
-import { useConfirm } from '@/components/ui/confirm-dialog';
-import { Minus, Plus, ShoppingCart, Trash2, X } from 'lucide-react';
-import { useCartStore } from '@/stores/cart.store';
+import { CircleAlert, CircleCheck, PauseCircle, Printer, Trash2, Undo2 } from 'lucide-react';
 import { usePermission } from '@/hooks/usePermission';
+import { printReceipt } from '@/lib/print-receipt';
+import { cn, formatAmount, isolated } from '@/lib/utils';
+import { useCartStore } from '@/stores/cart.store';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
-import { formatCurrency, unitLabel } from '@/lib/utils';
-import { lineAmounts } from '../../../core/common/sale-math';
+import { CartLine } from './CartLine';
+import { PayPanel, type PayPanelHandle } from './PayPanel';
+import type { LastSale, TillNotice, useTill } from './useTill';
 
-// ---------------------------------------------------------------------------
-// Props
-// ---------------------------------------------------------------------------
+/** With more products than this, only one of them shows its buttons. */
+const SHORT = 5;
 
 interface CartPanelProps {
-  onCheckout: () => void;
-  onHold: () => void;
-  onRetrieveHeld: () => void;
+  till: ReturnType<typeof useTill>;
   shiftOpen: boolean;
+  onOpenShift: () => void;
+  onShowHeld: () => void;
+  /** Back to the search. */
+  onLeave: () => void;
+  pay: React.Ref<PayPanelHandle>;
 }
 
-// ---------------------------------------------------------------------------
-// CartPanel
-// ---------------------------------------------------------------------------
-
-export function CartPanel({ onCheckout, onHold, onRetrieveHeld, shiftOpen }: CartPanelProps) {
+/** The goods of one customer, and below them how they are paid. */
+export function CartPanel({ till, shiftOpen, onOpenShift, onShowHeld, onLeave, pay }: CartPanelProps) {
   const { t } = useTranslation();
-  const confirm = useConfirm();
-  const canHeld = usePermission('pos.held_sales');
-
+  const id = useCartStore((s) => s.id);
   const items = useCartStore((s) => s.items);
-  const removeItem = useCartStore((s) => s.removeItem);
-  const updateQuantity = useCartStore((s) => s.updateQuantity);
-  const clear = useCartStore((s) => s.clear);
-  const getSubtotal = useCartStore((s) => s.getSubtotal);
-  const getDiscountTotal = useCartStore((s) => s.getDiscountTotal);
-  const getTotal = useCartStore((s) => s.getTotal);
-  const getItemCount = useCartStore((s) => s.getItemCount);
+  const customer = useCartStore((s) => s.extras.customer);
+  const touched = useCartStore((s) => s.touched);
+  const mayDiscount = usePermission('pos.discounts');
+  const mayHold = usePermission('pos.held_sales');
+  const isEmpty = items.length === 0;
 
-  const subtotal = getSubtotal();
-  const discountTotal = getDiscountTotal();
-  const total = getTotal();
-  const itemCount = getItemCount();
-  const isEmpty = itemCount === 0;
-
-  // ── Clear cart with confirmation ──────────────────────────────────────────
-
-  async function handleClear() {
-    if (isEmpty) return;
-    const confirmed = await confirm({ description: t('Are you sure you want to clear the cart?'), destructive: true });
-    if (confirmed) clear();
-  }
-
-  // ── Render ────────────────────────────────────────────────────────────────
+  // The line that was added last is seen and can be changed, however long the cart is.
+  const lines = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(touched);
+  useEffect(() => { setOpen(touched); }, [touched, items.length]);
+  useEffect(() => { lines.current?.querySelector(`[data-line="${open}"]`)?.scrollIntoView({ block: 'nearest' }); }, [open, items.length]);
 
   return (
-    <div className="flex h-full flex-col rounded-lg border bg-card text-card-foreground shadow-sm">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b px-4 py-3">
-        <div className="flex items-center gap-2">
-          <ShoppingCart className="h-5 w-5" />
-          <h2 className="text-base font-semibold">{t('Cart')}</h2>
-          {itemCount > 0 && (
-            <Badge variant="secondary" className="text-xs">
-              {itemCount}
-            </Badge>
-          )}
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={isEmpty}
-          onClick={handleClear}
-          className="text-muted-foreground hover:text-destructive"
-        >
-          <Trash2 className="me-1.5 h-3.5 w-3.5" />
-          {t('Clear')}
-        </Button>
+    <section aria-label={t('Cart')} className="flex h-full flex-col overflow-hidden rounded-lg border bg-card text-card-foreground shadow-sm">
+      <div className="flex h-11 shrink-0 items-center gap-2 border-b px-3">
+        <h2 className="text-base font-semibold">{t('Cart')}</h2>
+        {!isEmpty && <span className="truncate-name min-w-0 text-xs text-muted-foreground">{customer || t('Products: {{count}}', { count: items.length })}</span>}
+        <span className="ms-auto flex shrink-0">
+          {!isEmpty && <Button type="button" variant="ghost" size="sm" className="px-2 text-muted-foreground hover:text-destructive" onClick={till.clear}><Trash2 className="me-1.5 h-3.5 w-3.5" />{t('Clear')}</Button>}
+          {mayHold && <Button type="button" variant="ghost" size="sm" className="px-2 text-muted-foreground" onClick={onShowHeld}><PauseCircle className="me-1.5 h-3.5 w-3.5" />{t('Held Sales')}</Button>}
+        </span>
       </div>
+      {till.last && <SoldLast last={till.last} onUndo={till.takeBack} />}
 
-      {/* Items list */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
-        {isEmpty ? (
-          <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
-            <ShoppingCart className="mb-3 h-10 w-10 opacity-30" />
-            <p className="text-sm">{t('Cart is empty')}</p>
-          </div>
-        ) : (
-          <div className="divide-y">
-            {items.map((item, index) => {
-              const unit = unitLabel(item.unit_type === 'parent' ? item.parent_unit : item.child_unit);
-              const lineTotal = lineAmounts(item.unit_price, item.quantity, item.discount_percent).net;
-
-              return (
-                <div key={`${item.product_id}-${item.unit_type}-${index}`} className="px-4 py-3">
-                  {/* Top row: name + line total */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate-name text-sm font-medium leading-tight">
-                        {item.product_name}
-                      </p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        {item.quantity} &times; {formatCurrency(item.unit_price)}/{unit}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {item.discount_percent > 0 && (
-                        <Badge variant="warning" className="text-[10px]">
-                          -{item.discount_percent}%
-                        </Badge>
-                      )}
-                      <span className="text-sm font-semibold tabular-nums">
-                        {formatCurrency(lineTotal)}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Bottom row: quantity controls + remove */}
-                  <div className="mt-2 flex items-center justify-between">
-                    <div className="flex items-center gap-1">
-                      <Button
-                        variant="outline"
-                        size="icon"
-                        className="h-7 w-7"
-                        onClick={() => {
-                          if (item.quantity <= 1) {
-                            removeItem(index);
-                          } else {
-                            updateQuantity(index, item.quantity - 1);
-                          }
-                        }}
-                      >
-                        <Minus className="h-3 w-3" />
-                      </Button>
-                      <span className="w-8 text-center text-sm tabular-nums">
-                        {item.quantity}
-                      </span>
-                      <Button
-                        variant="outline"
-                        size="icon"
-                        className="h-7 w-7"
-                        onClick={() => {
-                          // H2: previously clamped silently — the "+" button
-                          // just stopped responding at the stock ceiling
-                          // with no explanation, looking broken.
-                          const result = updateQuantity(index, item.quantity + 1);
-                          if (result.clamped) {
-                            toast.warning(t('Only {{n}} available', { n: result.maxAvailable ?? result.quantity }));
-                          }
-                        }}
-                      >
-                        <Plus className="h-3 w-3" />
-                      </Button>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                      onClick={() => removeItem(index)}
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              );
-            })}
+      <div ref={lines} className="min-h-0 flex-1 overflow-y-auto">
+        {items.map((item, index) => (
+          <CartLine
+            key={`${item.product_id}-${index}`} item={item} index={index} mayDiscount={mayDiscount}
+            isSmall={items.length > SHORT && index !== open} onOpen={setOpen}
+            onQuantity={till.setQuantity} onUnit={till.setUnit} onRemove={till.remove} onLeave={onLeave}
+          />
+        ))}
+        {isEmpty && (
+          <div className="flex h-full flex-col items-center justify-center gap-1 px-6 py-8 text-center text-sm text-muted-foreground">
+            <b className="font-medium text-foreground">{till.last ? t('Ready for the next customer') : t('The cart is empty')}</b>
+            {!till.last && t('Scan, click a product, or type its name and press Enter')}
           </div>
         )}
       </div>
 
-      {/* Summary + action buttons */}
-      <div className="border-t">
-        {/* Summary */}
-        <div data-tour="pos-cart-total" className="space-y-1.5 px-4 py-3">
-          <div className="flex justify-between text-sm">
-            <span className="text-muted-foreground">{t('Subtotal')}</span>
-            <span className="tabular-nums">{formatCurrency(subtotal)}</span>
-          </div>
-          {discountTotal > 0 && (
-            <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">{t('Total Discount')}</span>
-              <span className="tabular-nums text-destructive">
-                -{formatCurrency(discountTotal)}
-              </span>
-            </div>
-          )}
-          <Separator />
-          <div className="flex justify-between">
-            <span className="text-base font-bold">{t('Total')}</span>
-            <span className="text-lg font-bold tabular-nums">
-              {formatCurrency(total)}
-            </span>
-          </div>
-        </div>
+      <Told notice={till.notice} onUndo={till.undo} />
+      {!isEmpty && <PayPanel key={id} handle={pay} shiftOpen={shiftOpen} onOpenShift={onOpenShift} onFinish={till.finish} onHold={mayHold ? till.hold : undefined} onLeave={onLeave} />}
+    </section>
+  );
+}
 
-        {/* Action buttons */}
-        <div className="space-y-2 border-t px-4 py-3">
-          {canHeld && (
-            <div className="flex gap-2">
-              <Button
-                data-tour="pos-hold"
-                variant="outline"
-                className="flex-1 px-2"
-                disabled={isEmpty || !shiftOpen}
-                onClick={onHold}
-              >
-                {t('Hold Sale')}
-              </Button>
-              <Button
-                variant="outline"
-                className="flex-1 px-2"
-                onClick={onRetrieveHeld}
-              >
-                {t('Retrieve Held')}
-              </Button>
-            </div>
-          )}
-          <Button
-            data-tour="pos-checkout"
-            className="w-full"
-            size="lg"
-            disabled={isEmpty || !shiftOpen}
-            onClick={onCheckout}
-          >
-            {t('Pay')}
-          </Button>
+/** What was just done, next to where it was done, with its Undo. */
+function Told({ notice, onUndo }: { notice: TillNotice | null; onUndo: () => void }) {
+  const { t } = useTranslation();
+  const Icon = notice?.isError ? CircleAlert : CircleCheck;
+  return (
+    <div role="status">
+      {notice && (
+        <div className={cn('flex items-center gap-2 border-t px-3 py-2 text-sm', notice.isError ? 'bg-destructive/10 text-destructive' : 'bg-muted')}>
+          <Icon className={cn('h-4 w-4 shrink-0', !notice.isError && 'text-success')} />
+          <span className="min-w-0 flex-1 leading-snug">{notice.text}</span>
+          {notice.undo && <Button type="button" size="sm" variant="outline" className="h-8 shrink-0 gap-1.5 text-foreground" onClick={onUndo}><Undo2 className="h-3.5 w-3.5" />{t('Undo')}</Button>}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** The sale that was just finished. Nothing has to be closed: the next product makes room for itself. */
+function SoldLast({ last: { sale, change }, onUndo }: { last: LastSale; onUndo: () => void }) {
+  const { t } = useTranslation();
+  const mayVoid = usePermission('finance.transactions.void');
+  // Cash that was handed out for a transfer stays handed out when the sale is cancelled.
+  const mayUndo = mayVoid && !(sale.payment_method === 'bank_transfer' && change > 0);
+  return (
+    <div role="status" className="space-y-1.5 border-b bg-success/10 px-3 py-2.5">
+      <p className="text-xs text-muted-foreground">{t('Sale {{number}} is saved', { number: isolated(sale.transaction_number) })}</p>
+      <p className="text-2xl font-bold leading-tight tabular-nums text-success">
+        {change > 0 ? t('Change {{amount}}', { amount: formatAmount(change) })
+          : sale.payment_method === 'cash' ? t('Paid exactly')
+          : sale.payment_method === 'mixed' ? t('Paid in cash and by bank')
+          : t('Paid by {{bank}}', { bank: isolated(sale.bank_name ?? '') })}
+      </p>
+      <div className="flex gap-1.5">
+        <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => printReceipt(sale)}><Printer className="h-4 w-4" />{t('Print')}</Button>
+        {mayUndo && <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={onUndo}><Undo2 className="h-4 w-4" />{t('Undo')}</Button>}
       </div>
     </div>
   );

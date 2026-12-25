@@ -34,8 +34,8 @@ export function heldSaleRoutes(services: ServiceContainer): Router {
   }));
 
   router.post('/', requireAnyMicroPerm(['pos.held_sales', 'pos.sales']), handle(async (req, res) => {
-    const { items, customerNote } = req.body;
-    res.status(201).json({ data: await services.heldSale.save(req.user!.id, items, customerNote) });
+    const { items, customerNote, cart } = req.body;
+    res.status(201).json({ data: await services.heldSale.save(req.user!.id, items, customerNote, cart) });
   }));
 
   router.delete('/:id', requireAnyMicroPerm(['pos.held_sales', 'pos.sales']), handle(async (req, res) => {

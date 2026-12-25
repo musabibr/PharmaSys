@@ -144,6 +144,7 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('transactions.cancelDoubled', [pair]);
   await ask('transactions.cancelDoubled', [pair]);
   await ask('held.save', [{ product_id: product.id, quantity: 1 }], 'Mr. Ahmed');
+  await ask('held.save', [{ product_id: product.id, quantity: 1, unit_price: 500 }], 'Mr. Ali', { id: 'cart-of-ali', discount: 100, phone: '091', notes: 'comes back' });
   const held = await ask('held.getAll');
   await ask('held.delete', held[0].id);
 

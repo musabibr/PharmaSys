@@ -56,6 +56,19 @@ export function paperPage(content: Html, { portrait = false } = {}): string {
   </style></head><body>${content.source}</body></html>`;
 }
 
+/** Prints a page that says itself how large its paper is, such as a receipt. */
+export function printPage(page: Html): void {
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:0;height:0;border:0';
+  document.body.appendChild(frame);
+  const view = frame.contentWindow!;
+  view.document.open();
+  view.document.write(page.source);
+  view.document.close();
+  view.addEventListener('afterprint', () => frame.remove(), { once: true });
+  setTimeout(() => view.print(), 250); // until its letters are there
+}
+
 /** Prints a page through a hidden frame. */
 export function printHtml(content: Html, options?: { portrait?: boolean }) {
   const iframe = document.createElement('iframe');

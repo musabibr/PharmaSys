@@ -777,6 +777,19 @@ export interface HeldSale {
   created_at: string;
   // Parsed field
   items?: unknown[];
+  /** Null in records of earlier versions. */
+  cart?: HeldCart | null;
+  username?: string;
+}
+
+/** What belongs to a cart besides its goods. It gets its id back, so that it can't be sold twice. */
+export interface HeldCart {
+  id: string;
+  /** Discount on the whole sale. */
+  discount?: number;
+  customer?: string;
+  phone?: string;
+  notes?: string;
 }
 
 // ─── Inventory Adjustment ───

@@ -418,5 +418,7 @@
   "The stock of \"{{1}}\" with this expiry date was put aside. Ask why before you sell it.": "الكمية من «{{1}}» بهذا التاريخ وُضعت جانباً. اسأل عن السبب قبل أن تبيعها.",
   "Type the expiry date that is printed on it. There is stock that must not be sold.": "اكتب تاريخ الانتهاء المكتوب عليه. توجد كمية يجب ألا تُباع.",
   "The transfer {{1}} has already paid for sale {{2}} ({{3}}). Ask to see the message again.": "التحويل {{1}} دُفعت به الفاتورة {{2}} من قبل ({{3}}). اطلب رؤية الرسالة مرة أخرى.",
-  "Cash was already handed out for the transfer {{1}} ({{2}}). Ask to see the message again.": "سُلّم نقد مقابل التحويل {{1}} من قبل ({{2}}). اطلب رؤية الرسالة مرة أخرى."
+  "Cash was already handed out for the transfer {{1}} ({{2}}). Ask to see the message again.": "سُلّم نقد مقابل التحويل {{1}} من قبل ({{2}}). اطلب رؤية الرسالة مرة أخرى.",
+  "Discount": "الخصم",
+  "Customer": "العميل"
 }

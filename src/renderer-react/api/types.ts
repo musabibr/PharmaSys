@@ -1,11 +1,12 @@
+import type { FoundHow } from '../../core/common/product-search';
 import type { WindowAction } from '../../core/common/window-bar';
 import type {
   Batch, BulkCreateProductInput, CorrectedCount, CountableProduct, CountEntry, CountPart, CountPartDetails, CountRound, CountRoundDetails,
   CountRoundInput, CountRoundSummary, CreateBatchInput, CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry, FinishCount, ImportedRow,
   LookAlikePair, LookAlikeProduct, MergeOptions, MissingProduct, ProductMerge, UpdateBatchInput,
-  ArrivedItem, LowProduct, NeededItem, NeededItemInput, NeededUnit, TransferUse,
+  ArrivedItem, LowProduct, NeededItem, NeededItemInput, NeededUnit, TransferUse, HeldCart,
 } from '../../core/types/models';
-export type { ArrivedItem, Batch, BulkCreateProductInput, ImportedRow, LowProduct, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge };
+export type { ArrivedItem, Batch, BulkCreateProductInput, ImportedRow, LowProduct, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge, TransferUse };
 
 // ─── Domain types (public-facing subset from core/types/models.ts) ──────────
 // These are duplicated from the backend to decouple the Vite build pipeline.
@@ -186,6 +187,8 @@ export interface Product {
   selling_price_child?: number;
   /** Names and barcodes of products that were merged into this one, one a line. */
   other_names?: string | null;
+  /** In which unit it was mostly sold lately. Only where products are looked up. */
+  usual_unit?: 'parent' | 'child';
 }
 
 /** A product with what lies on its shelf. */
@@ -413,6 +416,8 @@ export interface HeldSale {
   user_id: number;
   username?: string;
   items: unknown; // Parsed array from backend, or JSON string
+  /** Null in records of earlier versions. */
+  cart: HeldCart | null;
   customer_note: string | null;
   total_amount: number;
   created_at: string;
@@ -1085,7 +1090,7 @@ export interface PharmaSysApi {
 
   products: {
     getAll(): Promise<Product[]>;
-    getList(filters?: ProductFilters): Promise<PaginatedResult<Product>>;
+    getList(filters?: ProductFilters): Promise<ProductPage>;
     getById(id: number): Promise<Product>;
     create(productData: Partial<Product>): Promise<Product>;
     update(id: number, data: Partial<Product> & { rescaleStock?: 'keep_units' | 'keep_packs' }): Promise<Product>;
@@ -1198,7 +1203,7 @@ export interface PharmaSysApi {
   };
 
   held: {
-    save(items: unknown[], customerNote?: string): Promise<HeldSale>;
+    save(items: unknown[], customerNote?: string, cart?: HeldCart): Promise<HeldSale>;
     getAll(): Promise<HeldSale[]>;
     delete(id: number): Promise<{ success: boolean }>;
   };
@@ -1456,11 +1461,15 @@ export interface DeviceConfig {
 export interface ProductFilters {
   search?: string;
   category_id?: number;
-  sort_by?: 'name' | 'created_at';
+  /** `sold`: what is sold most first. */
+  sort_by?: 'name' | 'created_at' | 'sold';
   sort_dir?: 'asc' | 'desc';
   page?: number;
   limit?: number;
 }
+
+/** `how`: whether what was typed is in there, or only something that looks or sounds like it. */
+export interface ProductPage extends PaginatedResult<Product> { how?: FoundHow }
 
 // ─── Paginated result wrapper ────────────────────────────────────────────────
 

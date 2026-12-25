@@ -555,8 +555,8 @@ contextBridge.exposeInMainWorld('api', answersFailures({
   // ════════════════════════════════════════
 
   held: {
-    save: async (items, customerNote) =>
-      post('/api/v1/held-sales', { items, customerNote }),
+    save: async (items, customerNote, cart) =>
+      post('/api/v1/held-sales', { items, customerNote, cart }),
 
     getAll: async () =>
       get('/api/v1/held-sales'),

@@ -145,8 +145,8 @@
     --density-filter-w: 160px;
     --density-filter-font: 13px;
 
-    /* POS cart */
-    --density-cart-w: 300px;
+    /* Cart of the till, where a sale is paid, too */
+    --density-cart-w: 380px;
 
     /* Buttons */
     --density-btn-h: 36px;
@@ -186,7 +186,7 @@
     --density-filter-w: 148px;
     --density-filter-font: 12px;
 
-    --density-cart-w: 260px;
+    --density-cart-w: 340px;
 
     --density-btn-h: 30px;
     --density-btn-h-sm: 26px;

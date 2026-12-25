@@ -425,8 +425,8 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     // ════════════════════════════════════════
 
     held: {
-        save: (items, customerNote) =>
-            invoke('held:save', { items, customerNote }),
+        save: (items, customerNote, cart) =>
+            invoke('held:save', { items, customerNote, cart }),
 
         getAll: () =>
             invoke('held:getAll'),

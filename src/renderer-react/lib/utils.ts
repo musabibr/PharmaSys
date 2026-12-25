@@ -18,6 +18,9 @@ export function formatCurrency(amount: number | null | undefined, symbol = 'SDG'
   return `${value.toLocaleString()} ${symbol}`;
 }
 
+/** A money amount where it is clear that it is money: whole SDG with thousands separators, without "SDG". */
+export const formatAmount = (amount: number | null | undefined): string => Math.round(Number(amount) || 0).toLocaleString();
+
 /**
  * Parse a user-entered COST into a number rounded to 3 decimal places.
  * Cost is the only monetary value allowed to be fractional (SDG has no coins,

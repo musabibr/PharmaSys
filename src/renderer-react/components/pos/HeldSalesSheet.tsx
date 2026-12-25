@@ -27,7 +27,8 @@ import type { HeldSale } from '@/api/types';
 interface HeldSalesSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onRetrieve: (items: CartItem[]) => void | Promise<void>;
+  /** Puts it into the cart. False if the cart that is there now is wanted more. */
+  onRetrieve: (sale: HeldSale) => Promise<boolean>;
 }
 
 // ---------------------------------------------------------------------------
@@ -96,18 +97,10 @@ export function HeldSalesSheet({ open, onOpenChange, onRetrieve }: HeldSalesShee
       return;
     }
 
-    // Delete from DB so it can't be retrieved again
-    try {
-      await api.held.delete(sale.id);
-    } catch {
-      // Non-critical — proceed with retrieval even if delete fails
-    }
     // Await the retrieval (which may open its own confirm) BEFORE closing this
     // Sheet, so two Radix overlays never open/close in the same tick — that can
     // leave pointer-events:none stuck on <body> and freeze the UI.
-    await onRetrieve(items);
-    onOpenChange(false);
-    toast.success(t('Sale retrieved'));
+    if (await onRetrieve(sale)) onOpenChange(false);
   }
 
   // ---- Delete a held sale ----
