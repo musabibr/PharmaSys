@@ -1,5 +1,6 @@
 import request from 'supertest';
 import { createRestTestContext, authRequest, type RestTestContext } from './helpers/rest-client';
+import { todayLocalISO } from '@core/common/dates';
 
 let ctx: RestTestContext;
 
@@ -123,7 +124,7 @@ describe('POST /api/v1/expenses', () => {
         amount: 50000,
         description: 'Paper and pens',
         payment_method: 'cash',
-        expense_date: new Date().toISOString().split('T')[0],
+        expense_date: todayLocalISO(),
       })
       .expect(201);
 

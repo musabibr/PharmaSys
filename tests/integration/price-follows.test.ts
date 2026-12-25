@@ -1,13 +1,14 @@
 /** New goods set the price of the product's other batches, unless someone set a price by hand. */
 import { createTestContext, type TestContext } from '../helpers/test-db';
 import type { Batch } from '@core/types/models';
+import { addDaysISO, todayLocalISO } from '@core/common/dates';
 
 const ADMIN = 1;
 let ctx: TestContext;
 beforeEach(async () => { ctx = await createTestContext(); });
 afterEach(() => ctx.destroy());
 
-const day = (days: number) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
+const day = (days: number) => addDaysISO(todayLocalISO(), days);
 const newProduct = (name = 'Panadol') => ctx.services.product.create({ name, parent_unit: 'Box', child_unit: 'Strip', conversion_factor: 3 }, ADMIN);
 const deliver = (product_id: number, price: number, expiry = day(700)) => ctx.services.batch.create({
   product_id, expiry_date: expiry, quantity_base: 30, cost_per_parent: 1000, selling_price_parent: price,

@@ -7,6 +7,7 @@
 
 import { createTestContext, type TestContext } from '../helpers/test-db';
 import type { UserPublic, TransactionType } from '@core/types/models';
+import { todayLocalISO } from '@core/common/dates';
 
 let ctx: TestContext;
 let adminUser: UserPublic;
@@ -250,7 +251,7 @@ describe('Expense flow', () => {
     const expense = await ctx.services.expense.create({
       category_id: cats[0].id,
       amount: 50,
-      expense_date: new Date().toISOString().split('T')[0],
+      expense_date: todayLocalISO(),
       description: 'Integration test expense',
     }, adminUser.id);
     expect(expense.amount).toBe(50);
@@ -311,7 +312,7 @@ describe('Reports', () => {
   });
 
   it('cash flow report works', async () => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayLocalISO();
     const report = await ctx.services.report.getCashFlow(today, today);
     expect(report).toBeDefined();
   });

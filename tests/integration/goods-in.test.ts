@@ -2,13 +2,14 @@
 import { createTestContext, type TestContext } from '../helpers/test-db';
 import { packPrice, unitPrice } from '@core/common/batch-prices';
 import type { CreatePurchaseItemInput } from '@core/types/models';
+import { addDaysISO, todayLocalISO } from '@core/common/dates';
 
 const ADMIN = 1;
 let ctx: TestContext;
 beforeEach(async () => { ctx = await createTestContext(); });
 afterEach(() => ctx.destroy());
 
-const day = (days: number) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
+const day = (days: number) => addDaysISO(todayLocalISO(), days);
 
 async function productInStock(price = 1500, unit?: number) {
   const product = await ctx.services.product.create({ name: 'Panadol', parent_unit: 'Box', child_unit: 'Strip', conversion_factor: 3 }, ADMIN);
