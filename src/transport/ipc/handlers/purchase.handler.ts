@@ -3,7 +3,7 @@ import type { ServiceContainer } from '../../../core/services/index';
 import type {
   CreateSupplierInput, UpdateSupplierInput,
   CreatePurchaseInput, CreatePurchaseItemInput, UpdatePurchaseInput, PurchaseFilters,
-  ExpensePaymentMethod, PaymentAdjustmentStrategy,
+  ExpensePaymentMethod, PaymentAdjustmentStrategy, PaySupplierInput,
   SupplierProductFilters,
 } from '../../../core/types/models';
 import type { ProductPurchaseHistoryFilters } from '../../../core/repositories/sql/product-purchase-history.repository';
@@ -34,6 +34,31 @@ export function registerPurchaseHandlers(router: IpcRouter, services: ServiceCon
     await services.purchase.deleteSupplier(id, user!.id);
     return { success: true };
   }, { adminOnly: true });
+
+  router.handle('suppliers:getDebts', async () => {
+    return await services.supplierPayment.getDebts();
+  }, canView);
+
+  router.handle('suppliers:getOpenInvoices', async (_user, supplierId: number | null) => {
+    return await services.supplierPayment.getOpenInvoices(supplierId);
+  }, canView);
+
+  router.handle('suppliers:getPayments', async (user, supplierId: number | null, page?: number, limit?: number) => {
+    return await services.supplierPayment.getPayments(supplierId, user!, page, limit);
+  }, canView);
+
+  router.handle('suppliers:getDrawers', async (user) => {
+    return await services.supplierPayment.getDrawers(user!);
+  }, { permission: 'purchases.pay' });
+
+  router.handle('suppliers:pay', async (user, data: PaySupplierInput) => {
+    return await services.supplierPayment.pay(data, user!);
+  }, { permission: 'purchases.pay' });
+
+  router.handle('suppliers:undoPayment', async (user, paymentId: number) => {
+    await services.supplierPayment.undo(paymentId, user!);
+    return { success: true };
+  }, { permission: 'purchases.pay' });
 
   // ─── Purchases ─────────────────────────────────────────────────────────────
 

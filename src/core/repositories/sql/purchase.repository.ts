@@ -161,9 +161,10 @@ export class PurchaseRepository implements IPurchaseRepository {
 
   async getPayments(purchaseId: number): Promise<PurchasePayment[]> {
     return await this.base.getAll<PurchasePayment>(
-      `SELECT pp.*, u.username as paid_by_username
+      `SELECT pp.*, u.username as paid_by_username, sp.taken_from, sp.bank_name
        FROM purchase_payments pp
        LEFT JOIN users u ON pp.paid_by_user_id = u.id
+       LEFT JOIN supplier_payments sp ON sp.id = pp.supplier_payment_id
        WHERE pp.purchase_id = ?
        ORDER BY pp.due_date, pp.id`,
       [purchaseId]
@@ -348,6 +349,7 @@ export class PurchaseRepository implements IPurchaseRepository {
     paid_date?: string | null;
     paid_amount?: number | null;
     is_paid?: number;
+    supplier_payment_id?: null;
   }): Promise<void> {
     const sets: string[] = [];
     const params: unknown[] = [];
@@ -358,6 +360,7 @@ export class PurchaseRepository implements IPurchaseRepository {
     if (data.paid_date !== undefined)        { sets.push('paid_date = ?');        params.push(data.paid_date); }
     if (data.paid_amount !== undefined)      { sets.push('paid_amount = ?');      params.push(data.paid_amount); }
     if (data.is_paid !== undefined)          { sets.push('is_paid = ?');          params.push(data.is_paid); }
+    if (data.supplier_payment_id === null)   sets.push('supplier_payment_id = NULL');
     if (sets.length === 0) return;
     sets.push("updated_at = datetime('now', 'localtime')");
     params.push(paymentId);

@@ -9,7 +9,8 @@ const TOPIC_OF: Record<string, Topic> = {
   products: 'products', categories: 'products',
   batches: 'stock', transactions: 'stock', purchases: 'stock', purchase_items: 'stock',
   cycle_counts: 'counts', cycle_count_items: 'counts', count_rounds: 'counts',
-  shifts: 'shifts', users: 'users', settings: 'settings', needed_items: 'orders',
+  shifts: 'shifts', supplier_payments: 'shifts', users: 'users', settings: 'settings',
+  needed_items: 'orders', suppliers: 'orders', purchase_payments: 'orders',
 };
 
 /** A sale emits several events, and an import thousands. */

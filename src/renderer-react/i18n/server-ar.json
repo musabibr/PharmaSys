@@ -437,5 +437,19 @@
   "The file is damaged. Try another USB stick.": "الملف تالف. جرّب ذاكرة USB أخرى.",
   "Copy not found": "النسخة غير موجودة",
   "Invalid key": "مفتاح غير صالح",
-  "Copy": "النسخة"
+  "Copy": "النسخة",
+  "Somebody has just paid or changed one of these invoices. Look at the amounts again.": "دفع شخص آخر إحدى هذه الفواتير أو غيّرها للتو. راجع المبالغ من جديد.",
+  "That is {{1}} more than you owe": "هذا أكثر مما عليك بمقدار {{1}}",
+  "Open a shift to take money out of the drawer, or choose where else it comes from.": "افتح وردية لأخذ المال من الدرج، أو اختر مصدراً آخر للمال.",
+  "You can only take money out of your own drawer.": "يمكنك أخذ المال من درجك أنت فقط.",
+  "This shift was closed meanwhile. Choose where the money comes from again.": "أُغلقت هذه الوردية في هذه الأثناء. اختر مصدر المال من جديد.",
+  "There should be only {{1}} in the drawer": "يُفترض أن يكون في الدرج {{1}} فقط",
+  "These invoices are from different suppliers": "هذه الفواتير من موردين مختلفين",
+  "Choose the invoices to pay": "اختر الفواتير التي تريد دفعها",
+  "Only the person who paid, or an administrator, can undo this.": "لا يمكن أن يتراجع عن هذا إلا من دفع، أو المدير.",
+  "This payment was undone already.": "تم التراجع عن هذه الدفعة من قبل.",
+  "The shift is closed: its cash was counted without this money.": "الوردية مغلقة: عُدّ نقدها بدون هذا المبلغ.",
+  "Invoice {{1}} was paid or changed since.": "دُفعت الفاتورة {{1}} أو تغيّرت بعد ذلك.",
+  "Transfer number": "رقم العملية",
+  "This installment was paid together with another one. Correct that one instead.": "دُفع هذا القسط مع قسط آخر. صحّح ذلك القسط بدلاً منه."
 }

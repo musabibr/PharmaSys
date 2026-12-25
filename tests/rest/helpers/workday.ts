@@ -247,6 +247,18 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   const third = await ask('purchases.create', invoice({ invoice_reference: '79', items: [{ ...line, batch_number: 'P-5' }] }));
   await ask('purchases.delete', third.id);
   await ask('purchases.delete', third.id, true);
+  const [owed] = await ask('suppliers.getOpenInvoices', supplier.id);
+  await ask('suppliers.getOpenInvoices', null);
+  await ask('suppliers.getDrawers');
+  const share = (open: number, amount: number) => [{ id: owed.id, open, amount }];
+  const fromDrawer = await ask('suppliers.pay', { invoices: share(owed.open, 1000), taken_from: 'drawer' });
+  await ask('suppliers.pay', { invoices: share(owed.open, 1000), taken_from: 'own' }); // somebody was faster
+  const byBank = await ask('suppliers.pay', { invoices: share(owed.open - 1000, 700), taken_from: 'bank', bank_name: '12', reference_number: '7654321' });
+  await ask('suppliers.getDebts');
+  await ask('suppliers.getPayments', supplier.id);
+  await ask('suppliers.getPayments', null, 1, 5);
+  await ask('suppliers.undoPayment', fromDrawer.id); // the later one first
+  await ask('suppliers.undoPayment', byBank.id);
   await ask('purchaseOrders.getById', 1);
   await ask('purchaseOrders.list', { supplier_id: supplier.id, status: 'cancelled', page: 1, limit: 5 });
   await ask('purchaseOrders.list');

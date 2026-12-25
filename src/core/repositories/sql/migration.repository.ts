@@ -381,11 +381,27 @@ export class MigrationRepository {
         paid_by_user_id INTEGER,
         reference_number TEXT,
         notes TEXT,
+        supplier_payment_id INTEGER REFERENCES supplier_payments(id),
         created_at TEXT DEFAULT (datetime('now', 'localtime')),
         updated_at TEXT DEFAULT (datetime('now', 'localtime')),
         FOREIGN KEY (purchase_id) REFERENCES purchases(id) ON DELETE CASCADE,
         FOREIGN KEY (expense_id) REFERENCES expenses(id),
         FOREIGN KEY (paid_by_user_id) REFERENCES users(id)
+      )`,
+      // Money given to a supplier at one time, for one or more invoices. `invoices` also has what it takes to undo it.
+      `CREATE TABLE IF NOT EXISTS supplier_payments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+        amount INTEGER NOT NULL CHECK(amount > 0),
+        taken_from TEXT NOT NULL CHECK(taken_from IN ('drawer', 'bank', 'own')),
+        shift_id INTEGER REFERENCES shifts(id),
+        bank_name TEXT,
+        reference_number TEXT,
+        invoices TEXT NOT NULL,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        undone_by INTEGER REFERENCES users(id),
+        undone_at TEXT
       )`,
       `CREATE TABLE IF NOT EXISTS purchase_pending_items (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -527,6 +543,8 @@ export class MigrationRepository {
       'CREATE INDEX IF NOT EXISTS idx_purchase_items_product ON purchase_items(product_id)',
       'CREATE INDEX IF NOT EXISTS idx_purchase_payments_paid_due ON purchase_payments(is_paid, due_date)',
       'CREATE INDEX IF NOT EXISTS idx_purchase_payments_purchase_paid ON purchase_payments(purchase_id, is_paid)',
+      'CREATE INDEX IF NOT EXISTS idx_supplier_payments_supplier ON supplier_payments(supplier_id)',
+      'CREATE INDEX IF NOT EXISTS idx_supplier_payments_shift ON supplier_payments(shift_id) WHERE shift_id IS NOT NULL',
       'CREATE INDEX IF NOT EXISTS idx_purchase_pending_items_purchase ON purchase_pending_items(purchase_id)',
       'CREATE INDEX IF NOT EXISTS idx_cycle_count_items_ccid ON cycle_count_items(cycle_count_id)',
       'CREATE INDEX IF NOT EXISTS idx_cycle_count_items_product ON cycle_count_items(product_id, counted_at)',
@@ -681,6 +699,10 @@ export class MigrationRepository {
     // Actual paid amount on purchase payments (for flexible payments)
     await this._migrateColumn('purchase_payments', 'paid_amount',
       'ALTER TABLE purchase_payments ADD COLUMN paid_amount INTEGER');
+
+    // The payment to the supplier that covered an instalment
+    await this._migrateColumn('purchase_payments', 'supplier_payment_id',
+      'ALTER TABLE purchase_payments ADD COLUMN supplier_payment_id INTEGER REFERENCES supplier_payments(id)');
 
     // Fix YYYY-MM expiry dates (missing day) → YYYY-MM-01
     await this._migrateExpiryDates();

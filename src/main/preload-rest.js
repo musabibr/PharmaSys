@@ -692,6 +692,12 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     create:  async (data)            => post('/api/v1/purchases/suppliers', data),
     update:  async (id, data)        => put(`/api/v1/purchases/suppliers/${id}`, data),
     delete:  async (id)              => del(`/api/v1/purchases/suppliers/${id}`),
+    getDebts:        async ()                        => get('/api/v1/purchases/suppliers/debts'),
+    getOpenInvoices: async (supplierId)              => get(`/api/v1/purchases/suppliers/${supplierId ?? 'none'}/open-invoices`),
+    getPayments:     async (supplierId, page, limit) => get(`/api/v1/purchases/suppliers/${supplierId ?? 'none'}/payments${qs({ page, limit })}`),
+    getDrawers:      async ()                        => get('/api/v1/purchases/suppliers/drawers'),
+    pay:             async (data)                    => post('/api/v1/purchases/suppliers/payments', data),
+    undoPayment:     async (paymentId)               => post(`/api/v1/purchases/suppliers/payments/${paymentId}/undo`, {}),
   },
 
   // ════════════════════════════════════════

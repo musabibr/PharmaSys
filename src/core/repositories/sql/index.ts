@@ -20,6 +20,7 @@ import { AuditRepository }       from './audit.repository';
 import { SettingsRepository }    from './settings.repository';
 import { BackupRepository }      from './backup.repository';
 import { SupplierRepository }           from './supplier.repository';
+import { SupplierPaymentRepository }    from './supplier-payment.repository';
 import { PurchaseRepository }           from './purchase.repository';
 import { RecurringExpenseRepository }   from './recurring-expense.repository';
 import { NeededItemRepository }         from './needed-item.repository';
@@ -48,6 +49,7 @@ export interface Repositories {
   settings:    SettingsRepository;
   backup:      BackupRepository;
   supplier:           SupplierRepository;
+  supplierPayment:    SupplierPaymentRepository;
   purchase:           PurchaseRepository;
   recurringExpense:   RecurringExpenseRepository;
   cycleCount:         CycleCountRepository;
@@ -88,6 +90,7 @@ export function createRepositories(
     settings,
     backup,
     supplier:         new SupplierRepository(base),
+    supplierPayment:  new SupplierPaymentRepository(base),
     purchase:         new PurchaseRepository(base),
     recurringExpense: new RecurringExpenseRepository(base),
     cycleCount:       new CycleCountRepository(base),

@@ -5,8 +5,10 @@ import type {
   CountRoundInput, CountRoundSummary, CreateBatchInput, CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry, FinishCount, ImportedRow,
   LookAlikePair, LookAlikeProduct, MergeOptions, MissingProduct, ProductMerge, UpdateBatchInput,
   ArrivedItem, ClockDoubt, CopyPlaces, LowProduct, NeededItem, NeededItemInput, NeededUnit, TransferUse, HeldCart,
+  Drawer, OpenInvoice, PaidFrom, PaySupplierInput, SupplierDebt, SupplierPayment,
 } from '../../core/types/models';
 export type { ArrivedItem, Batch, BulkCreateProductInput, ClockDoubt, CopyPlaces, ImportedRow, LowProduct, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge, TransferUse };
+export type { Drawer, OpenInvoice, PaidFrom, PaySupplierInput, SupplierDebt, SupplierPayment };
 
 // ─── Domain types (public-facing subset from core/types/models.ts) ──────────
 // These are duplicated from the backend to decouple the Vite build pipeline.
@@ -637,6 +639,7 @@ export interface ShiftExpectedCash {
   total_cash_expenses: number;
   total_cash_drops: number;
   total_cash_exchanges: number;
+  total_supplier_payments: number;
   expected_cash: number;
   total_bank_sales: number;
   total_bank_returns: number;
@@ -715,7 +718,7 @@ export interface PurchaseItem {
   conversion_factor?: number;
 }
 
-export type PaymentAdjustmentStrategy = 'next' | 'spread' | 'new_installment';
+export type PaymentAdjustmentStrategy = 'next' | 'spread' | 'new_installment' | 'same_day';
 
 export interface PurchasePayment {
   id: number;
@@ -735,6 +738,9 @@ export interface PurchasePayment {
   purchase_number?: string;
   supplier_name?: string;
   paid_by_username?: string;
+  /** Null if it was marked as paid without saying where the money came from. */
+  taken_from?: PaidFrom | null;
+  bank_name?: string | null;
 }
 
 export interface CreatePurchaseItemInput {
@@ -1271,6 +1277,15 @@ export interface PharmaSysApi {
     create(data: Partial<Supplier>): Promise<Supplier>;
     update(id: number, data: Partial<Supplier>): Promise<Supplier>;
     delete(id: number): Promise<{ success: boolean }>;
+    /** What is owed to every supplier, and on invoices that name none. */
+    getDebts(): Promise<SupplierDebt[]>;
+    /** Null: the invoices that name no supplier. */
+    getOpenInvoices(supplierId: number | null): Promise<OpenInvoice[]>;
+    getPayments(supplierId: number | null, page?: number, limit?: number): Promise<PaginatedResult<SupplierPayment>>;
+    /** The open drawers one can take money out of, the own one first. */
+    getDrawers(): Promise<Drawer[]>;
+    pay(data: PaySupplierInput): Promise<SupplierPayment>;
+    undoPayment(paymentId: number): Promise<{ success: boolean }>;
   };
 
   purchases: {

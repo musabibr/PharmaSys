@@ -2763,5 +2763,11 @@
   "Taken out": "المسحوب",
   "all amounts in SDG": "كل المبالغ بالجنيه السوداني",
   "{{amount}} missing": "ناقص {{amount}}",
-  "{{amount}} too much": "زائد {{amount}}"
+  "{{amount}} too much": "زائد {{amount}}",
+  "Supplier Paid": "دفع لمورد",
+  "Supplier Payment Undone": "تراجع عن دفع لمورد",
+  "Money From": "مصدر المال",
+  "The drawer": "الدرج",
+  "Own Pocket": "من جيبه",
+  "An Installment on the Same Day": "قسط في اليوم نفسه"
 }

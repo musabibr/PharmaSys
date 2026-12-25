@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import type { ServiceContainer } from '../../../core/services/index';
 import type { ExpensePaymentMethod, PurchaseFilters, SupplierProductFilters } from '../../../core/types/models';
 import type { ProductPurchaseHistoryFilters } from '../../../core/repositories/sql/product-purchase-history.repository';
@@ -10,6 +10,8 @@ export function purchaseRoutes(services: ServiceContainer): Router {
   const router = Router();
   /** The page shows the lists to everyone who may enter invoices. */
   const canView = requireAnyMicroPerm(['purchases.view', 'purchases.manage']);
+  /** "none" stands for the invoices that name no supplier. */
+  const supplierIn = (req: Request) => (req.params.id === 'none' ? null : Number(req.params.id));
 
   // ─── Suppliers ─────────────────────────────────────────────────────────────
 
@@ -18,8 +20,34 @@ export function purchaseRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.purchase.getSuppliers(includeInactive) });
   }));
 
+  router.get('/suppliers/debts', canView, handle(async (_req, res) => {
+    res.json({ data: await services.supplierPayment.getDebts() });
+  }));
+
+  router.get('/suppliers/drawers', requireMicroPerm('purchases.pay'), handle(async (req, res) => {
+    res.json({ data: await services.supplierPayment.getDrawers(req.user!) });
+  }));
+
+  router.post('/suppliers/payments', requireMicroPerm('purchases.pay'), handle(async (req, res) => {
+    res.status(201).json({ data: await services.supplierPayment.pay(req.body, req.user!) });
+  }));
+
+  router.post('/suppliers/payments/:id/undo', requireMicroPerm('purchases.pay'), handle(async (req, res) => {
+    await services.supplierPayment.undo(Number(req.params.id), req.user!);
+    res.json({ data: { success: true } });
+  }));
+
   router.get('/suppliers/:id', canView, handle(async (req, res) => {
     res.json({ data: await services.purchase.getSupplierById(Number(req.params.id)) });
+  }));
+
+  router.get('/suppliers/:id/open-invoices', canView, handle(async (req, res) => {
+    res.json({ data: await services.supplierPayment.getOpenInvoices(supplierIn(req)) });
+  }));
+
+  router.get('/suppliers/:id/payments', canView, handle(async (req, res) => {
+    const { page, limit } = filtersFrom<{ page?: number; limit?: number }>(req);
+    res.json({ data: await services.supplierPayment.getPayments(supplierIn(req), req.user!, page, limit) });
   }));
 
   // Products purchased from this supplier — smart inventory view

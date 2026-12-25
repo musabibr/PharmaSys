@@ -28,6 +28,7 @@ import { SettingsService }    from './settings.service';
 import { BackupService }      from './backup.service';
 import { CopyService }        from './copy.service';
 import { PurchaseService }          from './purchase.service';
+import { SupplierPaymentService }   from './supplier-payment.service';
 import { RecurringExpenseService }  from './recurring-expense.service';
 import { OrderListService }         from './order-list.service';
 import { CycleCountService }        from './cycle-count.service';
@@ -57,6 +58,7 @@ export class ServiceContainer {
   private _backup?:     BackupService;
   private _copies?:     CopyService;
   private _purchase?:          PurchaseService;
+  private _supplierPayment?:   SupplierPaymentService;
   private _recurringExpense?:  RecurringExpenseService;
   private _orderList?:         OrderListService;
   private _cycleCount?:        CycleCountService;
@@ -249,6 +251,19 @@ export class ServiceContainer {
       this.batch,
       { relink: async (purchaseId, poId) => { await this.repos.purchaseOrder.linkPurchase(purchaseId, poId); } },
       this.orderList,
+      this.repos.supplierPayment,
+    ));
+  }
+
+  get supplierPayment(): SupplierPaymentService {
+    return (this._supplierPayment ??= new SupplierPaymentService(
+      this.repos.supplierPayment,
+      this.repos.supplier,
+      this.repos.shift,
+      this.repos.settings,
+      this.purchase,
+      this.repos.base,
+      this.bus,
     ));
   }
 

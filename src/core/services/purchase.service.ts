@@ -1,6 +1,7 @@
 import { checkUnchanged, type Edited } from '../common/edits';
 import type { PurchaseRepository } from '../repositories/sql/purchase.repository';
 import type { SupplierRepository } from '../repositories/sql/supplier.repository';
+import type { SupplierPaymentRepository } from '../repositories/sql/supplier-payment.repository';
 import type { BaseRepository } from '../repositories/sql/base.repository';
 import type { EventBus } from '../events/event-bus';
 import type {
@@ -44,6 +45,7 @@ export class PurchaseService {
     private readonly orders?: PurchaseOrderLinker,
     /** What is needed: goods that arrive are ticked off there. */
     private readonly needs?: Pick<OrderListService, 'arrived' | 'takenBack' | 'invoicesMerged'>,
+    private readonly payments?: Pick<SupplierPaymentRepository, 'takeOut'>,
   ) {}
 
   // ─── Supplier CRUD ───────────────────────────────────────────────────────────
@@ -400,6 +402,7 @@ export class PurchaseService {
     await this.base.inTransaction(async () => {
       // CASCADE removes the lines and payments with the purchase
       const lines = await this.purchaseRepo.getItems(id);
+      for (const payment of await this.purchaseRepo.getPayments(id)) await this._takeOut(payment, userId);
       await this.purchaseRepo.delete(id);
       for (const line of lines) {
         const changed = await this.batches.takeBack(line, `Purchase ${existing.purchase_number} deleted`, userId);
@@ -653,6 +656,37 @@ export class PurchaseService {
 
   // ─── Mark Payment Paid ───────────────────────────────────────────────────────
 
+  /**
+   * Pays a part of an invoice or all of it: what is due first, instalment by
+   * instalment. The rest of one stays due when it was. Returns their ids.
+   */
+  async payInvoice(id: number, amount: number, method: ExpensePaymentMethod, userId: number, reference?: string): Promise<number[]> {
+    return await this.base.inTransaction(async () => {
+      await this._applyTotal(id, (await this.getById(id)).total_amount);
+      const paid: number[] = [];
+      let left = amount;
+      for (const instalment of await this.purchaseRepo.getUnpaidPayments(id)) {
+        const now = Math.min(left, instalment.amount);
+        if (now === 0) continue;
+        await this.markPaymentPaid(instalment.id, method, userId, reference, now, 'same_day');
+        paid.push(instalment.id);
+        left -= now;
+      }
+      return paid;
+    });
+  }
+
+  /** The money of an instalment that doesn't count as paid any more goes back to where the payment took it from. */
+  private async _takeOut(instalment: PurchasePayment, userId: number): Promise<void> {
+    const id = instalment.supplier_payment_id;
+    const change = id && await this.payments?.takeOut(id, instalment.purchase_id, instalment.paid_amount ?? instalment.amount, userId);
+    if (!change) return;
+    this.bus.emit('entity:mutated', {
+      action: 'UNDO_SUPPLIER_PAYMENT', table: 'supplier_payments', recordId: id, userId,
+      oldValues: { amount: change.before }, newValues: { amount: change.after },
+    });
+  }
+
   async markPaymentPaid(
     paymentId: number,
     paymentMethod: ExpensePaymentMethod,
@@ -786,6 +820,8 @@ export class PurchaseService {
             }
           } else if (strategy === 'new_installment') {
             await this._addInstalment(purchase.id, addDaysISO(payment.due_date, 30), deficit);
+          } else if (strategy === 'same_day') {
+            await this._addInstalment(purchase.id, payment.due_date, deficit);
           }
         }
       }
@@ -1103,18 +1139,24 @@ export class PurchaseService {
     const payment = await this.purchaseRepo.getPaymentById(paymentId);
     if (!payment) throw new NotFoundError('Payment', paymentId);
     if (!payment.is_paid) throw new ValidationError('Payment is already unpaid', 'payment');
+    if (payment.paid_amount === 0) {
+      throw new BusinessRuleError('This installment was paid together with another one. Correct that one instead.');
+    }
 
     // BUG 2 FIX: Clear paid_amount to prevent stale value in getPaidTotal()
     await this.purchaseRepo.updatePayment(paymentId, {
       is_paid: 0,
+      amount: payment.paid_amount ?? payment.amount, // a difference went to the other instalments
       paid_date: null,
       paid_amount: null,
       payment_method: null,
       reference_number: null,
+      supplier_payment_id: null,
     });
+    await this._takeOut(payment, userId);
 
     const purchase = await this.purchaseRepo.getById(payment.purchase_id);
-    if (purchase) await this._refreshPaid(purchase.id, purchase.total_amount);
+    if (purchase) await this._applyTotal(purchase.id, purchase.total_amount);
 
     this.bus.emit('entity:mutated', {
       action: 'UPDATE_PURCHASE', table: 'purchase_payments',
@@ -1122,9 +1164,8 @@ export class PurchaseService {
       newValues: { is_paid: 0 },
     });
 
-    const updated = await this.purchaseRepo.getPaymentById(paymentId);
-    if (!updated) throw new InternalError('Failed to retrieve updated payment');
-    return updated;
+    // Gone if nothing is owed even without it
+    return await this.purchaseRepo.getPaymentById(paymentId) ?? { ...payment, is_paid: 0, amount: 0 };
   }
 
   // ─── Purchase Item Editing ──────────────────────────────────────────────

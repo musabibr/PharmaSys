@@ -90,6 +90,10 @@ describe('every method', () => {
       'inventory.reportDamage': 'inventory.batches.damage, inventory.batches.adjust',
       'purchases.getAll': 'purchases.view, purchases.manage',
       'suppliers.getAll': 'purchases.view, purchases.manage',
+      'suppliers.getDebts': 'purchases.view, purchases.manage',
+      'suppliers.pay': 'purchases.pay',
+      'suppliers.undoPayment': 'purchases.pay',
+      'suppliers.getDrawers': 'purchases.pay',
     });
   });
 
@@ -146,6 +150,25 @@ describe.each([['the server\'s window', () => office], ['a LAN client', () => ti
     await mayDo('pos.sales', 'pos.bank_transfer');
     await expect(ask().transactions.create(bank)).resolves.toMatchObject({ payment_method: 'bank_transfer' });
     await expect(ask().transactions.create(mixed)).resolves.toMatchObject({ payment_method: 'mixed' });
+  });
+
+  it('pays a supplier only with that permission, and only out of one\'s own drawer', async () => {
+    const { id } = await ctx.services.purchase.createPurchase({
+      purchase_date: '2026-01-31', total_amount: 900, payment_plan: { type: 'installments', installments: [{ due_date: '2040-01-31', amount: 900 }] },
+      items: [{ product_id: product, quantity: 1, cost_per_parent: 900, selling_price_parent: 1000, expiry_date: '2040-01-31' }],
+    } as any, 1);
+    const pay = (open: number, over = {}) => ask().suppliers.pay({ invoices: [{ id, open, amount: 300 }], taken_from: 'drawer', ...over });
+    const theirs = await ctx.services.shift.getCurrent(1) ?? await ctx.services.shift.open(1, 5000);
+    await mayDo('pos.sales', 'purchases.view', 'purchases.manage', 'purchases.edit');
+    await refused(pay(900)).toMatchObject({ code: 'PERMISSION_ERROR' });
+    await mayDo('pos.sales', 'purchases.view', 'purchases.pay');
+    await refused(pay(900, { shift_id: theirs.id })).toMatchObject({ code: 'PERMISSION_ERROR' });
+    const payment = await pay(900);
+    expect(payment).toMatchObject({ amount: 300, drawer_of: 'sara', undo_blocked: null });
+    await mayDo('pos.sales', 'purchases.view');
+    await refused(ask().suppliers.undoPayment(payment.id!)).toMatchObject({ code: 'PERMISSION_ERROR' });
+    await mayDo('purchases.pay');
+    await expect(ask().suppliers.undoPayment(payment.id!)).resolves.toEqual({ success: true });
   });
 
   it('changes a product\'s units with an invoice only with the right to manage products', async () => {

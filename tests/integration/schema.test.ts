@@ -52,6 +52,23 @@ it('gives products whose unit was another word for a box the usual one', async (
   ]);
 });
 
+it('lets an existing database know which payment to a supplier covered an instalment', async () => {
+  const { sql } = (await base.getOne<{ sql: string }>("SELECT sql FROM sqlite_master WHERE name = 'purchase_payments'"))!;
+  const before = await base.getAll('SELECT name, sql FROM sqlite_master WHERE type = \'index\' ORDER BY name');
+  await base.exec(`
+    DROP TABLE supplier_payments;
+    DROP TABLE purchase_payments;
+    ${sql.replace('supplier_payment_id INTEGER REFERENCES supplier_payments(id),', '')};
+    INSERT INTO users (id, username, full_name, password_hash, role) VALUES (1, 'boss', 'Boss', 'x', 'admin');
+    INSERT INTO purchases (id, purchase_number, purchase_date, total_amount, total_paid, payment_status, user_id) VALUES (1, 'PUR-1', '2026-01-01', 500, 200, 'partial', 1);
+    INSERT INTO purchase_payments (purchase_id, due_date, amount, is_paid, paid_date, payment_method) VALUES (1, '2026-01-01', 200, 1, '2026-01-01', 'cash');
+  `);
+  await new MigrationRepository(base, '/tmp').prepareSchema();
+  expect(await base.getAll('SELECT amount, is_paid, supplier_payment_id FROM purchase_payments')).toEqual([{ amount: 200, is_paid: 1, supplier_payment_id: null }]);
+  expect(await base.getAll('SELECT * FROM supplier_payments')).toEqual([]);
+  expect(await base.getAll('SELECT name, sql FROM sqlite_master WHERE type = \'index\' ORDER BY name')).toEqual(before);
+});
+
 it('changes nothing at the next start', async () => {
   const before = await base.getAll('SELECT * FROM sqlite_master ORDER BY name');
   await new MigrationRepository(base, '/tmp').prepareSchema();

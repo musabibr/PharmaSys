@@ -161,6 +161,10 @@ export class ShiftRepository implements IShiftRepository {
       `SELECT COALESCE(SUM(amount), 0) as total FROM cash_drops WHERE shift_id = ?`,
       [shiftId]
     );
+    const toSuppliers = await this.base.getOne<{ total: number }>(
+      `SELECT COALESCE(SUM(amount), 0) as total FROM supplier_payments WHERE shift_id = ? AND undone_at IS NULL`,
+      [shiftId]
+    );
     const exchanged = await this.base.getOne<{ cash: number; bank: number }>(
       `SELECT COALESCE(SUM(cash_amount), 0) as cash, COALESCE(SUM(bank_amount), 0) as bank
        FROM cash_exchanges WHERE shift_id = ?`,
@@ -173,13 +177,14 @@ export class ShiftRepository implements IShiftRepository {
     const expenses     = cashExpenses?.total ?? 0;
     const drops        = cashDrops?.total ?? 0;
     const exchanges    = exchanged?.cash ?? 0;
+    const suppliers    = toSuppliers?.total ?? 0;
     const salesBank    = paid?.total_bank_sales ?? 0;
     const returnsBank  = paid?.total_bank_returns ?? 0;
     const exchangeBank = exchanged?.bank ?? 0;
 
     // Expected cash: physical cash in drawer
     // Cash exchanges subtract because we give cash back
-    const expected    = Math.round(opening + salesCash - returnsCash - expenses - drops - exchanges);
+    const expected    = Math.round(opening + salesCash - returnsCash - expenses - drops - exchanges - suppliers);
 
     return {
       opening_amount: opening,
@@ -188,6 +193,7 @@ export class ShiftRepository implements IShiftRepository {
       total_cash_expenses: expenses,
       total_cash_drops: drops,
       total_cash_exchanges: exchanges,
+      total_supplier_payments: suppliers,
       expected_cash: expected,
       total_bank_sales: salesBank,
       total_bank_returns: returnsBank,
@@ -226,6 +232,13 @@ export class ShiftRepository implements IShiftRepository {
        WHERE ce.shift_id = ? ORDER BY ce.created_at DESC, ce.id DESC`,
       [shiftId]
     );
+    const supplierPayments = await this.base.getAll<ShiftReport['supplier_payments'][number]>(
+      `SELECT sp.id, s.name as supplier_name, sp.amount, u.username, sp.created_at FROM supplier_payments sp
+       JOIN users u ON sp.user_id = u.id
+       LEFT JOIN suppliers s ON sp.supplier_id = s.id
+       WHERE sp.shift_id = ? AND sp.undone_at IS NULL ORDER BY sp.id DESC`,
+      [shiftId]
+    );
 
     const sales    = transactions.filter(t => t.transaction_type === 'sale'   && !t.is_voided);
     const returns_ = transactions.filter(t => t.transaction_type === 'return' && !t.is_voided);
@@ -236,12 +249,14 @@ export class ShiftRepository implements IShiftRepository {
       expenses,
       cash_drops: cashDrops,
       cash_exchanges: cashExchanges,
+      supplier_payments: supplierPayments,
       summary: {
         total_sales:     sales.reduce((s, t)    => s + t.total_amount, 0),
         total_returns:   returns_.reduce((s, t) => s + t.total_amount, 0),
         total_expenses:  expenses.reduce((s, e) => s + e.amount, 0),
         total_cash_drops: cashDrops.reduce((s, d) => s + d.amount, 0),
         total_cash_exchanges: cashExchanges.reduce((s, e) => s + e.cash_amount, 0),
+        total_supplier_payments: supplierPayments.reduce((s, p) => s + p.amount, 0),
         transaction_count: sales.length,
       },
     };

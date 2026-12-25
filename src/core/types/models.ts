@@ -1370,6 +1370,8 @@ export interface ShiftExpectedCash {
   total_cash_expenses: number;
   total_cash_drops: number;
   total_cash_exchanges: number;
+  /** Taken out of the drawer for suppliers. */
+  total_supplier_payments: number;
   expected_cash: number;
   // Bank summary
   total_bank_sales: number;
@@ -1386,12 +1388,14 @@ export interface ShiftReport {
   expenses: Expense[];
   cash_drops: CashDrop[];
   cash_exchanges: CashExchange[];
+  supplier_payments: Array<{ id: number; supplier_name: string | null; amount: number; username: string; created_at: string }>;
   summary: {
     total_sales: number;
     total_returns: number;
     total_expenses: number;
     total_cash_drops: number;
     total_cash_exchanges: number;
+    total_supplier_payments: number;
     transaction_count: number;
   };
 }
@@ -1462,7 +1466,7 @@ export interface PurchaseItem {
   conversion_factor?: number;
 }
 
-export type PaymentAdjustmentStrategy = 'next' | 'spread' | 'new_installment';
+export type PaymentAdjustmentStrategy = 'next' | 'spread' | 'new_installment' | 'same_day';
 
 export interface PurchasePayment {
   id: number;
@@ -1479,10 +1483,95 @@ export interface PurchasePayment {
   notes: string | null;
   created_at: string;
   updated_at: string;
+  /** The payment to the supplier that covered it, maybe together with others. */
+  supplier_payment_id: number | null;
   // Joined fields
   purchase_number?: string;
   supplier_name?: string;
   paid_by_username?: string;
+  taken_from?: PaidFrom | null;
+  bank_name?: string | null;
+}
+
+// ─── Paying a supplier ───
+
+/** The drawer of a shift, the bank, or the pocket of whoever paid. */
+export type PaidFrom = 'drawer' | 'bank' | 'own';
+
+/** A part of a debt, and the day it is due. */
+export interface DuePart {
+  due_date: string;
+  amount: number;
+}
+
+export interface OpenInvoice {
+  id: number;
+  purchase_number: string;
+  invoice_reference: string | null;
+  supplier_id: number | null;
+  purchase_date: string;
+  alert_days_before: number;
+  total_amount: number;
+  /** What is still owed on it. */
+  open: number;
+  /** When that is due, the oldest first. Adds up to `open`. */
+  due: DuePart[];
+}
+
+/** What is owed to a supplier. `later` to `late_more` add up to `owed`. */
+export interface SupplierDebt {
+  /** Null for invoices that name none. */
+  supplier: Supplier | null;
+  open_invoices: number;
+  owed: number;
+  later: number;
+  /** Due within the days that an invoice is announced before. */
+  soon: number;
+  late_15: number;
+  late_30: number;
+  late_more: number;
+  /** The oldest day that was missed. */
+  late_since: string | null;
+  /** The next day from today on, with everything that is due then. */
+  next: DuePart | null;
+}
+
+/** A drawer that money can be taken out of. */
+export interface Drawer {
+  shift_id: number;
+  user_id: number;
+  username: string;
+  expected_cash: number;
+}
+
+export interface PaySupplierInput {
+  /** What each invoice gets. `open` is what was owed on it when the person decided. */
+  invoices: Array<{ id: number; open: number; amount: number }>;
+  taken_from: PaidFrom;
+  /** An administrator can take it out of somebody else's drawer. */
+  shift_id?: number;
+  bank_name?: string;
+  reference_number?: string;
+}
+
+export interface SupplierPayment {
+  /** Null for one that was recorded on the invoice itself, without saying where the money came from. */
+  id: number | null;
+  supplier_id: number | null;
+  supplier_name: string | null;
+  /** With the time, if it is known. */
+  paid_at: string;
+  amount: number;
+  payment_method: ExpensePaymentMethod;
+  taken_from: PaidFrom | null;
+  /** Whose drawer it was. */
+  drawer_of: string | null;
+  bank_name: string | null;
+  reference_number: string | null;
+  username: string | null;
+  invoices: Array<{ id: number; number: string; reference: string | null; amount: number }>;
+  /** Why it can't be undone, if it can't. */
+  undo_blocked: string | null;
 }
 
 export interface AgingPayment {

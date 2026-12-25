@@ -572,6 +572,24 @@ contextBridge.exposeInMainWorld('api', answersFailures({
 
         delete: (id) =>
             invoke('suppliers:delete', id),
+
+        getDebts: () =>
+            invoke('suppliers:getDebts'),
+
+        getOpenInvoices: (supplierId) =>
+            invoke('suppliers:getOpenInvoices', supplierId),
+
+        getPayments: (supplierId, page, limit) =>
+            invoke('suppliers:getPayments', supplierId, page, limit),
+
+        getDrawers: () =>
+            invoke('suppliers:getDrawers'),
+
+        pay: (data) =>
+            invoke('suppliers:pay', data),
+
+        undoPayment: (paymentId) =>
+            invoke('suppliers:undoPayment', paymentId),
     },
 
     // ════════════════════════════════════════
