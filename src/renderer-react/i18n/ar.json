@@ -1220,7 +1220,6 @@
   "No categories found": "لم يتم العثور على فئات",
   "Select...": "اختر...",
   "No results found": "لم يتم العثور على نتائج",
-  "Auto-generated {{count}} recurring expense(s) on startup": "تم توليد {{count}} مصروف(ات) متكررة تلقائياً عند بدء التشغيل",
   "Rename": "إعادة تسمية",
   "Manual": "يدوي",
   "Description or amount...": "الوصف أو المبلغ...",
@@ -2875,5 +2874,9 @@
   "Receipt printer": "طابعة الفواتير",
   "Receipt {{number}} was not printed": "لم تُطبع الفاتورة {{number}}",
   "Receipt": "الفاتورة",
-  "Saved": "تم الحفظ"
+  "Saved": "تم الحفظ",
+  "Regular expenses written down by themselves: {{count}}": "مصروفات متكررة سُجلت تلقائيًا: {{count}}",
+  "Type the time like this: 14:30": "اكتب الوقت هكذا: 14:30",
+  "Counted at {{time}}": "وقت العدّ: {{time}}",
+  "No, at {{time}}": "لا، الساعة {{time}}"
 }

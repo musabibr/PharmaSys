@@ -105,6 +105,19 @@ export const dayText = (iso: string | null | undefined): string => {
 /** The time in a timestamp of the database: 14:57. */
 export const timeText = (iso: string | null | undefined): string => /\d[T ](\d\d:\d\d)/.exec(iso ?? '')?.[1] ?? '';
 
+/**
+ * A typed time as HH:MM: "9", "930", "9.30", "14:30", "2 pm", "2 م". Null if it isn't one.
+ * `orLater` is the same time in the afternoon, where nothing says which half of the day is meant.
+ */
+export function readTypedTime(text: string): { time: string; orLater: string | null } | null {
+  const [, hours, minutes = '0', half] = /^(\d{1,2})(?:\s*[:.,٫]?\s*(\d{2}))?\s*(am|pm|ص|م)?$/i.exec(toAsciiDigits(text).trim()) ?? [];
+  const hour = Number(hours);
+  if (!hours || Number(minutes) > 59 || hour > (half ? 12 : 23) || (half && hour === 0)) return null;
+  const at = (h: number) => `${pad2(h)}:${pad2(Number(minutes))}`;
+  if (half) return { time: at((hour % 12) + (/^(pm|م)$/i.test(half) ? 12 : 0)), orLater: null };
+  return { time: at(hour), orLater: hour > 0 && hour < 12 ? at(hour + 12) : null };
+}
+
 /** Number of days (28–31) in a 1-based month. */
 export function daysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();

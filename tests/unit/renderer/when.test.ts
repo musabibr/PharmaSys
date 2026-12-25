@@ -1,4 +1,6 @@
 /** Dates look the same everywhere, on every computer: 24/12/2026. */
+import * as fs from 'fs';
+import * as path from 'path';
 import { dayText, momentText, monthText, periodText, timeText, weekdayText, whenText } from '@/lib/when';
 import { localTimestamp, todayLocalISO } from '../../../src/core/common/dates';
 
@@ -36,4 +38,15 @@ it('names the day of the week in the language of the user, with the same date', 
   expect(weekdayText(day, 'en')).toBe('Friday 25/12/2026');
   expect(weekdayText(day, 'ar')).toBe('الجمعة 25/12/2026');
   expect(localTimestamp(day)).toBe('2026-12-25 06:04:00');
+});
+
+/** On an Arabic Windows these write Arabic digits and other separators, and a date box of the browser shows the month first. */
+it('is the only way in which the screens write dates and amounts', () => {
+  const root = path.resolve(__dirname, '../../../src/renderer-react');
+  const allowed = [path.join('lib', 'when.ts'), path.join('components', 'ui', 'date-field.tsx')];
+  const own = (fs.readdirSync(root, { recursive: true }) as string[]).filter((file) => /\.tsx?$/.test(file) && !allowed.includes(file)).flatMap((file) => (
+    fs.readFileSync(path.join(root, file), 'utf8').split('\n')
+      .map((line, i) => `${file}:${i + 1} ${line.trim()}`)
+      .filter((line) => /toLocale(Date|Time)String|toLocaleString\((\)|\[|undefined)|type="(date|time|month|datetime-local)"/.test(line))));
+  expect(own).toEqual([]);
 });
