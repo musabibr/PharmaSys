@@ -9,6 +9,7 @@ import { loadProducts } from '@/stores/products.store';
 import { formatCurrency, formatQuantity, unitLabel, parseCost } from '@/lib/utils';
 import { nextBatchNumber } from '@/lib/batch-number';
 import { useNumberSetting } from '@/stores/settings.store';
+import { readKept, useKept } from '@/hooks/useKept';
 import { Input } from '@/components/ui/input';
 import { UnitInput } from '@/components/ui/unit-input';
 import { Button } from '@/components/ui/button';
@@ -48,6 +49,16 @@ interface QuickRow {
   others?: number[];
 }
 
+/** Rows from last time that are not in the stock yet. */
+async function notSavedYet(rows: QuickRow[], products: Product[]): Promise<QuickRow[]> {
+  const ids = new Map(products.map((p) => [p.name.trim().toLowerCase(), p.id]));
+  const saved = await Promise.all(rows.map(async (r) => {
+    if (r.isNew) return ids.has(r.productName.trim().toLowerCase());
+    return (await api.batches.getByProduct(r.productId!)).some((b) => b.batch_number === r.batchNumber.trim());
+  }));
+  return rows.filter((_r, i) => !saved[i]);
+}
+
 let _seq = 0;
 const newKey = () => `qse-${Date.now()}-${_seq++}`;
 
@@ -58,7 +69,8 @@ export function QuickStockEntryPage() {
 
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
-  const [rows, setRows] = useState<QuickRow[]>([]);
+  const [rows, setRows] = useState<QuickRow[]>(() => readKept<QuickRow[]>('quick-entry') ?? []);
+  useKept('quick-entry', rows.length ? rows : null);
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -70,7 +82,13 @@ export function QuickStockEntryPage() {
   useEffect(() => { setQuestion(null); setDeclined([]); }, [query]);
 
   useEffect(() => {
-    loadProducts().then(setAllProducts).catch(() => setAllProducts([]));
+    loadProducts().then(async (products) => {
+      setAllProducts(products);
+      if (rows.length === 0) return;
+      const open = await notSavedYet(rows, products); // the program was closed while saving
+      setRows(open);
+      if (open.length) toast.info(t('What you typed here last time is still here: {{count}} row(s).', { count: open.length }));
+    }).catch(() => setAllProducts([]));
     api.categories.getAll()
       .then((cats) => setCategories(cats.map((c: { name: string }) => c.name).filter(Boolean)))
       .catch(() => setCategories([]));
