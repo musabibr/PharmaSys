@@ -82,14 +82,12 @@ export interface PermissionEntry {
 
 export interface PermissionGroup {
   module: PermissionModule;
-  label: string;
   permissions: PermissionEntry[];
 }
 
 export const PERMISSION_REGISTRY: PermissionGroup[] = [
   {
     module: 'inventory',
-    label: 'Inventory',
     permissions: [
       { key: 'inventory.products.view',        label: 'View Products',           description: 'View product list and details' },
       { key: 'inventory.products.manage',      label: 'Manage Products',         description: 'Create and update products' },
@@ -112,7 +110,6 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
   },
   {
     module: 'finance',
-    label: 'Finance',
     permissions: [
       { key: 'finance.transactions.view',      label: 'View All Transactions',      description: 'View all transaction list and details' },
       { key: 'finance.transactions.view_own', label: 'View Own Transactions',      description: 'View only own transactions' },
@@ -137,7 +134,6 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
   },
   {
     module: 'reports',
-    label: 'Reports',
     permissions: [
       { key: 'reports.cash_flow',    label: 'Cash Flow Report',     description: 'View cash flow analysis' },
       { key: 'reports.profit_loss',  label: 'Profit & Loss Report', description: 'View profit & loss analysis' },
@@ -146,7 +142,6 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
   },
   {
     module: 'purchases',
-    label: 'Purchases',
     permissions: [
       { key: 'purchases.view',              label: 'View Purchases',    description: 'View purchase list, details, and aging' },
       { key: 'purchases.manage',            label: 'Manage Purchases',  description: 'Create and confirm purchase invoices' },
@@ -158,7 +153,6 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
   },
   {
     module: 'pos',
-    label: 'Point of Sale',
     permissions: [
       { key: 'pos.sales',      label: 'Create Sales',      description: 'Process sales at POS' },
       { key: 'pos.held_sales', label: 'Manage Held Sales', description: 'Park and recall held sales' },

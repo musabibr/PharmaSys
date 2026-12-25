@@ -11,6 +11,8 @@ import * as auditLabels from '@/lib/audit-labels';
 import * as labels from '@/lib/labels';
 import { UNIT_NAMES } from '@/lib/utils';
 import { TOURS } from '@/tours/tour-definitions';
+import { PRESETS, RIGHTS, RIGHT_GROUPS } from '../../../src/core/common/rights';
+import { MENU } from '../../../src/renderer-react/lib/menu';
 import { PERMISSION_REGISTRY } from '@core/common/permissions';
 
 const RENDERER = path.resolve(__dirname, '../../../src/renderer-react');
@@ -80,5 +82,7 @@ it('of the tours', () => {
 });
 
 it('of the permissions', () => {
-  expect(missing(PERMISSION_REGISTRY.flatMap((group) => [group.label, ...group.permissions.flatMap((p) => [p.label, p.description])]))).toEqual([]);
+  expect(missing([...Object.values(RIGHT_GROUPS), ...PRESETS.map((p) => p.label), ...RIGHTS.flatMap((r) => [r.label, r.about ?? r.label])])).toEqual([]);
+  expect(missing(MENU.flatMap((page) => [page.name, page.own?.name ?? page.name]))).toEqual([]);
+  expect(missing(PERMISSION_REGISTRY.flatMap((group) => group.permissions.flatMap((p) => [p.label, p.description])))).toEqual([]);
 });

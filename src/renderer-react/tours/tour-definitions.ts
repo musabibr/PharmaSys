@@ -321,7 +321,7 @@ export const TOURS: TourDefinition[] = [
         id: 'users-add',
         target: '[data-tour="users-add"]',
         title: 'Add User',
-        text: 'Create new accounts for your staff. Assign them a role to control what they can access.',
+        text: 'Create accounts for your staff, and tick in plain sentences what each of them may do.',
         position: 'bottom',
       },
     ],
