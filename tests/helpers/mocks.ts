@@ -132,7 +132,6 @@ export function createMockProductRepo() {
     getAll: jest.fn().mockResolvedValue([]),
     getById,
     getCurrent: jest.fn((id: number) => getById(id)),
-    search: jest.fn().mockResolvedValue([]),
     findByName: jest.fn().mockResolvedValue(undefined),
     findByOtherName: jest.fn().mockResolvedValue(undefined),
     findByBarcode: jest.fn().mockResolvedValue(undefined),

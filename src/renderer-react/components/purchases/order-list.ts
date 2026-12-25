@@ -3,39 +3,18 @@ import type { NeededItem, Product } from '@/api/types';
 import { html, type Html } from '@/lib/print';
 import type { ReceiptShop } from '@/lib/receipt';
 import { formatDate, unitLabel } from '@/lib/utils';
-import { otherKeyboard } from '../../../core/common/keyboard';
-import { otherNames } from '../../../core/common/product-names';
-import { nameKey } from '../../../core/common/purchase-match';
+import { searchProducts } from '../../../core/common/product-search';
 
 /** What a scanner reads, rather than the name of a medicine. */
 export const isBarcode = (text: string): boolean => /^\d{6,}$/.test(text.trim());
 
-function matching(products: Product[], text: string): Product[] {
-  const words = nameKey(text).split(' ').filter(Boolean);
-  if (words.length === 0) return [];
-  return products.filter((p) => {
-    const all = [p.name, p.generic_name, p.barcode, ...otherNames(p)].map(nameKey).join('\n');
-    return words.every((word) => all.includes(word));
-  });
-}
+const ON_THE_LIST = 1e12;
 
-/**
- * Products with every typed word, in any order: "500 amox" finds "Amoxicillin
- * 500mg". Those that start like it come first, then those on the list, then
- * those with the least stock. A text typed with the other keyboard counts too.
- */
+/** Of products that fit equally well, those on the list come first, then those with the least stock. */
 export function findProducts(products: Product[], text: string, listed: ReadonlySet<number | null>, limit: number): Product[] {
   if (text.trim().length < 2) return [];
-  const scanned = isBarcode(text) && products.find((p) => p.barcode?.trim() === text.trim());
-  if (scanned) return [scanned];
-  const found = [text, ...otherKeyboard(text)].map((reading) => ({ reading, hits: matching(products, reading) })).find(({ hits }) => hits.length > 0);
-  if (!found) return [];
-  const start = nameKey(found.reading);
-  const rank = (p: Product) => (nameKey(p.name).startsWith(start) ? 0 : 1);
-  return found.hits
-    .sort((a, b) => rank(a) - rank(b) || Number(listed.has(b.id)) - Number(listed.has(a.id))
-      || (a.total_stock_base ?? 0) - (b.total_stock_base ?? 0) || a.name.localeCompare(b.name))
-    .slice(0, limit);
+  const weight = (p: Product) => (listed.has(p.id) ? ON_THE_LIST : 0) - (p.total_stock_base ?? 0);
+  return searchProducts(products, text, weight).products.slice(0, limit);
 }
 
 /** "20 Box", or nothing while it is left open. */

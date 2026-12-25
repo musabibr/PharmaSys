@@ -1,8 +1,10 @@
 import type { BaseRepository } from './base.repository';
-import { containsText } from './search';
+import { sinceDay } from './search';
 import { packPriceSql, unitPriceSql } from './price-sql';
 import type { IProductRepository } from '../../types/repositories';
-import type { Product, StockOverviewRow, ProductFilters, PaginatedResult, CreateProductInput, UpdateProductInput } from '../../types/models';
+import type {
+  Product, ProductNames, StockOverviewRow, ProductFilters, PaginatedResult, CreateProductInput, UpdateProductInput, SoldLately,
+} from '../../types/models';
 import { PAGINATION } from '../../common/constants';
 import { TODAY_SQL } from '../../common/expiry';
 
@@ -33,15 +35,50 @@ export class ProductRepository implements IProductRepository {
       0) as ${column}`)
     .join(', ');
 
-  async getAll(search?: string): Promise<Product[]> {
-    if (search) return this.search(search);
-    return await this.base.getAll<Product>(
-      `SELECT p.*, c.name as category_name, ${ProductRepository.STOCK_SUBQUERY},
-              ${ProductRepository.SELL_PRICE_SUBQUERY}
-       FROM products p
-       LEFT JOIN categories c ON p.category_id = c.id
-       WHERE p.is_active = 1
-       ORDER BY p.name`
+  /** A product with its stock and its price now. */
+  private static readonly SELECT =
+    `SELECT p.*, c.name as category_name, ${ProductRepository.STOCK_SUBQUERY},
+            ${ProductRepository.SELL_PRICE_SUBQUERY}
+     FROM products p
+     LEFT JOIN categories c ON p.category_id = c.id`;
+
+  async getAll(): Promise<Product[]> {
+    return await this.base.getAll<Product>(`${ProductRepository.SELECT} WHERE p.is_active = 1 ORDER BY p.name`);
+  }
+
+  /** Every active product by name, with what it is searched by. */
+  async getNames(): Promise<ProductNames[]> {
+    return await this.base.getAll<ProductNames>(
+      `SELECT p.id, p.name, p.generic_name, p.other_names, p.barcode, p.category_id, p.created_at
+       FROM products p WHERE p.is_active = 1 ORDER BY p.name, p.id`
+    );
+  }
+
+  /** A page of these products, in the order of `ids`. */
+  async getPage(ids: number[], filters: Pick<ProductFilters, 'page' | 'limit'>): Promise<PaginatedResult<Product>> {
+    const { page, limit, offset } = ProductRepository._paging(filters);
+    const wanted = ids.slice(offset, offset + limit);
+    const rows = await this.base.getAll<Product>(
+      `${ProductRepository.SELECT} WHERE p.id IN (SELECT value FROM json_each(?))`, [JSON.stringify(wanted)]
+    );
+    const place = new Map(wanted.map((id, i) => [id, i]));
+    const data = rows.sort((a, b) => place.get(a.id)! - place.get(b.id)!);
+    return { data, total: ids.length, page, limit, totalPages: Math.ceil(ids.length / limit) || 1 };
+  }
+
+  private static _paging(filters: Pick<ProductFilters, 'page' | 'limit'>): { page: number; limit: number; offset: number } {
+    const page = Math.max(1, filters.page ?? 1);
+    const limit = Math.min(PAGINATION.MAX_LIMIT, Math.max(PAGINATION.MIN_LIMIT, filters.limit ?? PAGINATION.DEFAULT_LIMIT));
+    return { page, limit, offset: (page - 1) * limit };
+  }
+
+  /** What was sold since this day, by product. Sales that were taken back later count, voided ones don't. */
+  async getSoldSince(day: string): Promise<SoldLately[]> {
+    return await this.base.getAll<SoldLately>(
+      `SELECT i.product_id, COUNT(*) AS times, SUM(i.unit_type = 'parent') AS packs
+       FROM transactions t JOIN transaction_items i ON i.transaction_id = t.id
+       WHERE t.transaction_type = 'sale' AND t.is_voided = 0 AND ${sinceDay('t.created_at')}
+       GROUP BY i.product_id`, [day]
     );
   }
 
@@ -65,23 +102,17 @@ export class ProductRepository implements IProductRepository {
     );
   }
 
-  async getList(filters: ProductFilters): Promise<PaginatedResult<Product>> {
+  /** Every active product or those of a category, by name or age. For a search see ProductService.getList. */
+  async getList(filters: Omit<ProductFilters, 'search'>): Promise<PaginatedResult<Product>> {
     const conditions: string[] = ['p.is_active = 1'];
     const params: unknown[] = [];
 
-    if (filters.search) {
-      const match = containsText(['p.name', 'p.generic_name', 'p.barcode', 'p.other_names'], filters.search);
-      conditions.push(match.sql);
-      params.push(...match.params);
-    }
     if (filters.category_id) {
       conditions.push('p.category_id = ?');
       params.push(filters.category_id);
     }
 
-    const page  = Math.max(1, filters.page ?? 1);
-    const limit = Math.min(PAGINATION.MAX_LIMIT, Math.max(PAGINATION.MIN_LIMIT, filters.limit ?? PAGINATION.DEFAULT_LIMIT));
-    const offset = (page - 1) * limit;
+    const { page, limit, offset } = ProductRepository._paging(filters);
     const where = `WHERE ${conditions.join(' AND ')}`;
 
     const sortCol = filters.sort_by === 'created_at' ? 'p.created_at' : 'p.name';
@@ -94,10 +125,7 @@ export class ProductRepository implements IProductRepository {
     const total = countRow?.count ?? 0;
 
     const data = await this.base.getAll<Product>(
-      `SELECT p.*, c.name as category_name, ${ProductRepository.STOCK_SUBQUERY},
-              ${ProductRepository.SELL_PRICE_SUBQUERY}
-       FROM products p
-       LEFT JOIN categories c ON p.category_id = c.id
+      `${ProductRepository.SELECT}
        ${where}
        ORDER BY ${sortCol} ${sortDir}, p.id ${sortDir}
        LIMIT ? OFFSET ?`,
@@ -108,49 +136,18 @@ export class ProductRepository implements IProductRepository {
   }
 
   async getById(id: number): Promise<Product | undefined> {
-    return await this.base.getOne<Product>(
-      `SELECT p.*, c.name as category_name, ${ProductRepository.STOCK_SUBQUERY},
-              ${ProductRepository.SELL_PRICE_SUBQUERY}
-       FROM products p
-       LEFT JOIN categories c ON p.category_id = c.id
-       WHERE p.id = ?`,
-      [id]
-    );
-  }
-
-  async search(query: string): Promise<Product[]> {
-    const match = containsText(['p.name', 'p.generic_name', 'p.barcode', 'p.other_names'], query);
-    return await this.base.getAll<Product>(
-      `SELECT p.*, c.name as category_name, ${ProductRepository.STOCK_SUBQUERY},
-              ${ProductRepository.SELL_PRICE_SUBQUERY}
-       FROM products p
-       LEFT JOIN categories c ON p.category_id = c.id
-       WHERE p.is_active = 1
-         AND ${match.sql}
-       ORDER BY p.name
-       LIMIT 100`,
-      match.params
-    );
+    return await this.base.getOne<Product>(`${ProductRepository.SELECT} WHERE p.id = ?`, [id]);
   }
 
   async findByName(name: string): Promise<Product | undefined> {
     return await this.base.getOne<Product>(
-      `SELECT p.*, c.name as category_name, ${ProductRepository.STOCK_SUBQUERY},
-              ${ProductRepository.SELL_PRICE_SUBQUERY}
-       FROM products p
-       LEFT JOIN categories c ON p.category_id = c.id
-       WHERE p.is_active = 1 AND LOWER(TRIM(p.name)) = LOWER(TRIM(?))`,
-      [name]
+      `${ProductRepository.SELECT} WHERE p.is_active = 1 AND LOWER(TRIM(p.name)) = LOWER(TRIM(?))`, [name]
     );
   }
 
   async findByBarcode(barcode: string): Promise<Product | undefined> {
     return await this.base.getOne<Product>(
-      `SELECT p.*, c.name as category_name, ${ProductRepository.STOCK_SUBQUERY},
-              ${ProductRepository.SELL_PRICE_SUBQUERY}
-       FROM products p
-       LEFT JOIN categories c ON p.category_id = c.id
-       WHERE p.barcode = ? AND +p.is_active = 1`, // the + makes SQLite go by the barcode, not through all products
+      `${ProductRepository.SELECT} WHERE p.barcode = ? AND +p.is_active = 1`, // the + makes SQLite go by the barcode, not through all products
       [barcode]
     ) ?? await this.findByOtherName(barcode);
   }

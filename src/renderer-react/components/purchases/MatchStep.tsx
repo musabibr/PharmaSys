@@ -19,7 +19,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ProductForm } from '@/components/inventory/ProductForm';
 import type { MatchPick } from '../../../core/common/purchase-match';
 import type { MatchedItem } from './lines';
-import { decide, matchedProduct, pickWithUnits, searchProducts, unitsOf, type MatchRules } from './match';
+import { decide, matchedProduct, pickWithUnits, productsToChoose, unitsOf, type MatchRules } from './match';
 import { MatchToolbar, PriceCells, ReceivedCell, UnitCells, UnitsChangeRow } from './MatchColumns';
 import { RoundingRulesDialog } from './RoundingRules';
 import type { InvoiceLines } from './useInvoiceLines';
@@ -308,7 +308,7 @@ function ProductSearch({ line, onClose, onChoose }: { line: MatchedItem; onClose
   const { t } = useTranslation();
   const { data: products } = useApiCall(() => loadProducts(), []);
   const [query, setQuery] = useState(line.matchType === 'new' ? line.name : '');
-  const found = searchProducts(products ?? [], query, 15);
+  const found = productsToChoose(products ?? [], query, 15);
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
       <DialogContent className="max-w-md">

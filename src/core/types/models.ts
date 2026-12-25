@@ -7,6 +7,7 @@
 import type { PartOrder } from '../common/count-parts';
 import type { PermissionKey } from '../common/permissions';
 import type { Likeness } from '../common/product-names';
+import type { FoundHow, SearchedProduct } from '../common/product-search';
 
 // ─── Enums ───
 
@@ -107,10 +108,26 @@ export interface Product {
   selling_price_child?: number; // Effective price of FIFO batch (child unit), for display
   /** Names and barcodes of the products merged into this one, one a line. It is found by them, too. */
   other_names?: string | null;
+  /** In which unit it was mostly sold lately. Only where products are looked up. */
+  usual_unit?: UnitType;
   /** The product it was merged into: the one that has its stock and its sales now. */
   merged_into?: number | null;
   created_at: string;
   updated_at: string;
+}
+
+/** What the active products are searched and put in order by. */
+export interface ProductNames extends SearchedProduct {
+  id: number;
+  category_id: number | null;
+  created_at: string;
+}
+
+/** How often a product was sold lately, and how often of these as whole packs. */
+export interface SoldLately {
+  product_id: number;
+  times: number;
+  packs: number;
 }
 
 /** Two products that look like one. */
@@ -1131,7 +1148,8 @@ export interface ExpenseFilters {
 export interface ProductFilters {
   search?: string;
   category_id?: number;
-  sort_by?: 'name' | 'created_at';
+  /** 'sold': what was sold most often lately comes first. A search puts what fits best first, unless it is 'created_at'. */
+  sort_by?: 'name' | 'created_at' | 'sold';
   sort_dir?: 'asc' | 'desc';
   page?: number;
   limit?: number;
@@ -1764,6 +1782,11 @@ export interface PaginatedResult<T> {
   agg_sales?: number;
   agg_returns?: number;
   totalAmount?: number;
+}
+
+/** `how`: how well they fit what was searched. */
+export interface ProductPage extends PaginatedResult<Product> {
+  how?: FoundHow;
 }
 
 // ─── App Info ───

@@ -1,7 +1,7 @@
 import type { Product, PurchaseMatchContext } from '@/api/types';
 import { matchLine, newLine, type ImportItem, type MatchedItem } from '@/components/purchases/lines';
 import {
-  applyPrices, applyUnits, contextFromProduct, decide, decidedLine, matchLines, matchNewLines, pickWithUnits, searchProducts, summarize, unknownProducts,
+  applyPrices, applyUnits, contextFromProduct, decide, decidedLine, matchLines, matchNewLines, pickWithUnits, productsToChoose, summarize, unknownProducts,
   withDecisions, type KnownProducts, type MatchRules,
 } from '@/components/purchases/match';
 
@@ -57,7 +57,7 @@ describe('which product a line is', () => {
   });
 
   it('can be searched by name, generic name or barcode', () => {
-    const names = (text: string, limit = 15) => searchProducts(products, text, limit).map(p => p.name);
+    const names = (text: string, limit = 15) => productsToChoose(products, text, limit).map(p => p.name);
     expect(names(' PANADOL ')).toEqual(['Panadol', 'Panadol Extra']);
     expect(names('paraceta')).toEqual(['Panadol']);
     expect(names('622')).toEqual(['Zinc Forte']);

@@ -23,7 +23,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Combobox } from '@/components/ui/combobox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { hasBarcode, searchText } from '../../../core/common/product-names';
+import { searchProducts } from '../../../core/common/product-search';
 
 export interface ReorderPrefill {
   supplierId?: number;
@@ -42,29 +42,6 @@ const STATUS_BADGE: Record<string, 'default' | 'secondary' | 'destructive'> = {
   paid: 'default', partial: 'secondary', unpaid: 'destructive',
 };
 const ALL = '__all__';
-
-/**
- * Products whose name, generic name or barcode hold every word typed: an exact
- * barcode first, then names that start with the text, then the rest.
- */
-function searchProducts(products: Product[], query: string, limit: number): Product[] {
-  const raw = query.trim();
-  const q = raw.toLowerCase();
-  if (!q) return [];
-  const words = q.split(/\s+/);
-  const found: Array<{ p: Product; rank: number }> = [];
-  for (const p of products) {
-    const name = p.name.toLowerCase();
-    if (hasBarcode(p, raw)) { found.push({ p, rank: 0 }); continue; }
-    const text = searchText(p);
-    if (!words.every(w => text.includes(w))) continue;
-    found.push({ p, rank: name.startsWith(q) ? 1 : name.includes(q) ? 2 : 3 });
-  }
-  return found
-    .sort((a, b) => a.rank - b.rank || a.p.name.localeCompare(b.p.name))
-    .slice(0, limit)
-    .map(x => x.p);
-}
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -103,7 +80,7 @@ export function ProductPurchasesTab({ initialProductId, onOpenInvoice, onReorder
   const [resultsOpen, setResultsOpen] = useState(false);
 
   useEffect(() => { loadProducts().then(setProducts).catch(() => setProducts([])); }, []);
-  const results = useMemo(() => searchProducts(products, debouncedQuery, 15), [products, debouncedQuery]);
+  const results = useMemo(() => searchProducts(products, debouncedQuery).products.slice(0, 15), [products, debouncedQuery]);
 
   // ── filters & data ─────────────────────────────────────────────────────
   const [productId, setProductId] = useState<number | null>(initialProductId ?? null);

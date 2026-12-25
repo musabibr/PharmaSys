@@ -2,6 +2,7 @@
 import type { Batch, StockOverviewRow } from '@/api/types';
 import { expiryTone } from '@/lib/expiry-words';
 import { hasBarcode, searchText } from '../../../../core/common/product-names';
+import { searchProducts } from '../../../../core/common/product-search';
 import { isExpired } from '../../../../core/common/expiry';
 
 export type Chip = 'all' | 'expired' | 'soon' | 'low' | 'out';
@@ -19,14 +20,15 @@ export function productsByChip(rows: StockOverviewRow[], expired: Batch[], soon:
   return { all: rows, expired: of(expired), soon: of(soon), low: rows.filter(isLow), out: rows.filter((p) => p.on_shelf <= 0) };
 }
 
-/** By name, barcode, category or batch number. Every word has to be there. */
+/** By name, barcode, category or batch number, with every word in it. When there is none, those that look or sound like it. */
 export function findProducts(rows: StockOverviewRow[], typed: string): StockOverviewRow[] {
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return rows;
-  return rows.filter((p) => {
+  const exact = rows.filter((p) => {
     const text = `${searchText(p)}\n${p.category_name ?? ''}\n${p.batch_numbers ?? ''}`.toLowerCase();
     return words.every((word) => text.includes(word));
   });
+  return exact.length > 0 ? exact : searchProducts(rows, typed).products;
 }
 
 /** What Enter or a scanner opens: the product with that barcode or batch number, or the only one found. */

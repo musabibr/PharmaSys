@@ -5,11 +5,11 @@
  */
 import type { CreatePurchaseItemInput, Product, PurchaseMatchContext } from '@/api/types';
 import {
-  evaluatePick, guessCountsIn, invoiceHasUnits, lineBasis, nameKey, normalizeUnits, pickForExisting, pickForNew, productFinder,
+  evaluatePick, guessCountsIn, invoiceHasUnits, lineBasis, normalizeUnits, pickForExisting, pickForNew, productFinder,
   suggestRescale, suggestSellChoice,
   type InvoiceLine, type MatchPick, type PickResult, type PriceRules, type ProductNow, type Units,
 } from '../../../core/common/purchase-match';
-import { otherNames } from '../../../core/common/product-names';
+import { searchProducts } from '../../../core/common/product-search';
 import { asDecided, matchLine, type ImportItem, type MatchedItem } from './lines';
 
 /** Matched products as they are today (units, stock, price, last cost), by id. */
@@ -50,16 +50,9 @@ export function matchNewLines(lines: MatchedItem[], products: Product[]): Matche
   });
 }
 
-/** Products whose name, generic name or barcode contains the text; the first ones without a text. */
-export function searchProducts(products: Product[], text: string, limit: number): Product[] {
-  const wanted = nameKey(text);
-  const found: Product[] = [];
-  for (const p of products) {
-    if (found.length === limit) break;
-    if ([p.name, p.generic_name, p.barcode, ...otherNames(p)].some(value => nameKey(value).includes(wanted))) found.push(p);
-  }
-  return found;
-}
+/** Products to choose from; the first ones without a text. */
+export const productsToChoose = (products: Product[], text: string, limit: number): Product[] =>
+  (text.trim() ? searchProducts(products, text).products : products).slice(0, limit);
 
 // ─── What is decided about a line ──────────────────────────────────────────
 

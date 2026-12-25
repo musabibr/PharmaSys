@@ -5,14 +5,16 @@ import type { BatchRepository }    from '../repositories/sql/batch.repository';
 import type { BatchService }       from './batch.service';
 import type { EventBus }           from '../events/event-bus';
 import type {
-  Product, ProductDetails, ProductFilters, PaginatedResult, CreateProductInput, UpdateProductInput,
-  BulkCreateProductInput, ImportedRow,
+  Product, ProductDetails, ProductFilters, ProductNames, ProductPage, CreateProductInput, UpdateProductInput,
+  BulkCreateProductInput, ImportedRow, SoldLately,
 } from '../types/models';
 import { Validate }                from '../common/validation';
 import { diffValues }              from '../common/audit-diff';
 import { translateSqlError }       from '../common/sql-errors';
 import { batchExpiry }             from '../common/expiry';
 import { keptUnits, restateLine }  from '../common/purchase-match';
+import { searchProducts, type Found } from '../common/product-search';
+import { addDaysISO, todayLocalISO } from '../common/dates';
 import { NotFoundError, ValidationError, BusinessRuleError } from '../types/errors';
 
 /** What receiving goods needs to know about their product. */
@@ -24,7 +26,16 @@ function withKeptUnits<T extends Pick<UpdateProductInput, 'parent_unit' | 'child
   return { ...data, ...(data.parent_unit && { parent_unit: parentUnit }), ...(data.child_unit && { child_unit: childUnit }) };
 }
 
+/** What people ask for changes slowly, and finding it out means reading every sale of these days. */
+const LATELY_DAYS = 60;
+const LATELY_KEPT_MS = 10 * 60_000;
+/** As many as a list that somebody picks from can hold. */
+const MOST_FOUND = 100;
+
 export class ProductService {
+  private names = new Map<number, ProductNames>();
+  private lately: { at: number; sold: Map<number, SoldLately> } | null = null;
+
   constructor(
     private readonly repo:     ProductRepository,
     private readonly catRepo:  CategoryRepository,
@@ -34,11 +45,58 @@ export class ProductService {
   ) {}
 
   async getAll(search?: string): Promise<Product[]> {
-    return search ? await this.repo.search(search) : await this.repo.getAll();
+    return search ? await this.search(search) : await this.repo.getAll();
   }
 
-  async getList(filters: ProductFilters): Promise<PaginatedResult<Product>> {
-    return await this.repo.getList(filters);
+  /**
+   * The active products by name. One that hasn't changed is the same object as
+   * before: the search works out once what it compares them by.
+   */
+  private async _names(): Promise<ProductNames[]> {
+    const names = (await this.repo.getNames()).map((now) => {
+      const before = this.names.get(now.id);
+      return before && (Object.keys(now) as Array<keyof ProductNames>).every((key) => now[key] === before[key]) ? before : now;
+    });
+    this.names = new Map(names.map((product) => [product.id, product]));
+    return names;
+  }
+
+  private async _lately(): Promise<Map<number, SoldLately>> {
+    if (!this.lately || Math.abs(Date.now() - this.lately.at) > LATELY_KEPT_MS) {
+      const sold = await this.repo.getSoldSince(addDaysISO(todayLocalISO(), -LATELY_DAYS));
+      this.lately = { at: Date.now(), sold: new Map(sold.map((row) => [row.product_id, row])) };
+    }
+    return this.lately.sold;
+  }
+
+  private async _find(names: ProductNames[], text: string): Promise<Found<ProductNames>> {
+    const sold = await this._lately();
+    return searchProducts(names, text, (p) => sold.get(p.id)?.times ?? 0);
+  }
+
+  /** With the unit it is mostly sold in, which is where a sale starts. */
+  private async _withUsualUnit<P extends Product>(products: P[]): Promise<P[]> {
+    const sold = await this._lately();
+    return products.map((p) => {
+      const { times, packs } = sold.get(p.id) ?? { times: 0, packs: 0 };
+      return { ...p, usual_unit: p.conversion_factor > 1 && packs * 2 < times ? 'child' : 'parent' };
+    });
+  }
+
+  async getList(filters: ProductFilters): Promise<ProductPage> {
+    const text = String(filters.search ?? '').trim();
+    if (!text && filters.sort_by !== 'sold') return await this.repo.getList(filters);
+
+    const names = (await this._names()).filter((p) => !filters.category_id || p.category_id === Number(filters.category_id));
+    const sold = await this._lately();
+    const { how, products } = text ? await this._find(names, text) : { how: undefined, products: names };
+    const sign = filters.sort_dir === 'desc' ? -1 : 1;
+    if (!text) products.sort((a, b) => (sold.get(b.id)?.times ?? 0) - (sold.get(a.id)?.times ?? 0));
+    else if (filters.sort_by === 'created_at') products.sort((a, b) => sign * (a.created_at.localeCompare(b.created_at) || a.id - b.id));
+    else if (sign < 0) products.sort((a, b) => b.name.localeCompare(a.name));
+
+    const page = await this.repo.getPage(products.map((p) => p.id), filters);
+    return { ...page, data: await this._withUsualUnit(page.data), ...(how && { how }) };
   }
 
   async getById(id: number): Promise<Product> {
@@ -48,13 +106,12 @@ export class ProductService {
   }
 
   async search(query: string): Promise<Product[]> {
-    if (!query?.trim()) return [];
-    return await this.repo.search(query.trim());
+    return query?.trim() ? (await this.getList({ search: query, limit: MOST_FOUND })).data : [];
   }
 
   async findByBarcode(barcode: string): Promise<Product | undefined> {
-    if (!barcode?.trim()) return undefined;
-    return await this.repo.findByBarcode(barcode.trim());
+    const product = barcode?.trim() ? await this.repo.findByBarcode(barcode.trim()) : undefined;
+    return product && (await this._withUsualUnit([product]))[0];
   }
 
   async create(data: CreateProductInput, userId: number): Promise<Product> {

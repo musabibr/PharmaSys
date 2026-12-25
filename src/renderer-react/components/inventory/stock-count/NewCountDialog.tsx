@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn, formatDate, pageOf } from '@/lib/utils';
 import { todayLocalISO } from '../../../../core/common/dates';
+import { searchProducts } from '../../../../core/common/product-search';
 import { matches, productsInScope, type Scope } from './count';
 import { quantityText } from './quantities';
 
@@ -137,10 +138,11 @@ function ProductPicker({ products, chosen, onChange }: {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const listed = useMemo(
-    () => (search.trim() ? products.filter((p) => matches(search.trim(), p.name, p.generic_name, p.barcode, p.other_names, p.category_name)) : products),
-    [products, search]
-  );
+  const listed = useMemo(() => {
+    if (!search.trim()) return products;
+    const exact = products.filter((p) => matches(search.trim(), p.name, p.generic_name, p.barcode, p.other_names, p.category_name));
+    return exact.length > 0 ? exact : searchProducts(products, search).products;
+  }, [products, search]);
   const { rows, page: current, pages } = pageOf(listed, page, ROWS);
   const free = listed.filter((p) => !p.open_count_id);
   const allListed = free.length > 0 && free.every((p) => chosen.has(p.id));

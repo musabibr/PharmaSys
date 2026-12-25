@@ -1,5 +1,6 @@
 import type { CountableProduct, CountRoundSummary, CycleCountItem, CycleCountSummary } from '@/api/types';
 import { addDaysISO, toAsciiDigits } from '../../../../core/common/dates';
+import { searchProducts, type SearchedProduct } from '../../../../core/common/product-search';
 import { doubtOf } from './doubts';
 
 // ─── What to count ───────────────────────────────────────────────────────────
@@ -60,10 +61,21 @@ export function matches(search: string, ...texts: Array<string | null | undefine
 export const found = (search: string, item: CycleCountItem): boolean =>
   matches(search.trim(), item.product_name, item.generic_name, item.barcode, item.other_names);
 
-/** The rows on screen. A search looks through all of them: whoever types a name has the product in hand. */
+const searchable = new WeakMap<CycleCountItem, SearchedProduct & { item: CycleCountItem }>();
+function asProduct(item: CycleCountItem) {
+  if (!searchable.has(item)) searchable.set(item, { name: item.product_name ?? '', generic_name: item.generic_name, barcode: item.barcode, other_names: item.other_names, item });
+  return searchable.get(item)!;
+}
+
+/**
+ * The rows on screen. A search looks through all of them: whoever types a name
+ * has the product in hand. Without a row that has every word, it shows those
+ * that look or sound like them.
+ */
 export function rowsToShow(items: CycleCountItem[], filter: RowFilter, search: string): CycleCountItem[] {
-  if (search.trim()) return items.filter((item) => found(search, item));
-  return items.filter(FILTERS[filter]);
+  if (!search.trim()) return items.filter(FILTERS[filter]);
+  const exact = items.filter((item) => found(search, item));
+  return exact.length > 0 ? exact : searchProducts(items.map(asProduct), search).products.map(({ item }) => item);
 }
 
 /** Put changed and added rows in their place. The rows of a part keep the order of the shelf, new ones go behind them. */

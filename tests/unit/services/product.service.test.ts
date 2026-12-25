@@ -31,14 +31,6 @@ describe('ProductService', () => {
       expect(productRepo.getAll).toHaveBeenCalled();
       expect(result).toHaveLength(1);
     });
-
-    it('delegates to repo.search when query is provided', async () => {
-      const { svc, productRepo } = createService();
-      productRepo.search.mockResolvedValue([sampleProduct]);
-      const result = await svc.getAll('para');
-      expect(productRepo.search).toHaveBeenCalledWith('para');
-      expect(result).toHaveLength(1);
-    });
   });
 
   describe('search', () => {
@@ -46,13 +38,6 @@ describe('ProductService', () => {
       const { svc } = createService();
       expect(await svc.search('   ')).toEqual([]);
       expect(await svc.search('')).toEqual([]);
-    });
-
-    it('trims and delegates to repo.search', async () => {
-      const { svc, productRepo } = createService();
-      productRepo.search.mockResolvedValue([sampleProduct]);
-      await svc.search('  aspirin  ');
-      expect(productRepo.search).toHaveBeenCalledWith('aspirin');
     });
   });
 

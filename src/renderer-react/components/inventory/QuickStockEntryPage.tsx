@@ -19,7 +19,7 @@ import { ExpiryInput } from '@/components/ui/expiry-input';
 import { QtyInput } from '@/components/ui/qty-input';
 import { isExpired } from '../../../core/common/expiry';
 import { lineTotal } from '../../../core/common/purchase-lines';
-import { searchText } from '../../../core/common/product-names';
+import { searchProducts } from '../../../core/common/product-search';
 import { productFinder } from '../../../core/common/purchase-match';
 import { sameProduct, type SameProduct } from './look-alikes';
 import { MarginNote, MarkupInput } from './PriceFields';
@@ -78,13 +78,9 @@ export function QuickStockEntryPage() {
   }, []);
 
   const searchResults = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (q.length < 2) return [];
+    if (query.trim().length < 2) return [];
     const addedIds = new Set(rows.map((r) => r.productId).filter(Boolean));
-    return allProducts
-      .filter((p) => !addedIds.has(p.id))
-      .filter((p) => searchText(p).includes(q))
-      .slice(0, 8);
+    return searchProducts(allProducts, query).products.filter((p) => !addedIds.has(p.id)).slice(0, 8);
   }, [query, allProducts, rows]);
 
   function addExisting(p: Product) {

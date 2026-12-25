@@ -25,11 +25,12 @@ import { cn, formatCurrency, formatDate, pageOf } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { BatchForm } from '../BatchForm';
 import { hasBarcode, otherNames } from '../../../../core/common/product-names';
+import { searchProducts } from '../../../../core/common/product-search';
 import { CountRow, type Outcome } from './CountRow';
 import { FinishCountDialog } from './FinishCountDialog';
 import { FinishPart } from './FinishPart';
 import { PaperListDialog } from './PaperListDialog';
-import { matches, newestFirst, rowsToShow, totalsOf, type RowFilter } from './count';
+import { found as isFound, matches, newestFirst, rowsToShow, totalsOf, type RowFilter } from './count';
 import type { Answer } from './doubts';
 import { printCount } from './print-count';
 import { packSize, quantityText, scannedInto } from './quantities';
@@ -123,10 +124,13 @@ export function CountSheet({ id, onBack, onOpenCount }: Props) {
     return map;
   }, [items, products]);
   const notInCount = (text: string) => products.filter((p) => !inCount.has(p.id) && matches(text, p.name, p.generic_name, p.barcode, p.other_names));
-  const others = useMemo(
-    () => (editable && search.trim().length > 1 ? notInCount(search.trim()) : []),
-    [editable, search, products, inCount] // eslint-disable-line react-hooks/exhaustive-deps
-  );
+  const others = useMemo(() => {
+    const text = search.trim();
+    if (!editable || text.length < 2) return [];
+    const exact = notInCount(text);
+    if (exact.length > 0 || items.some((item) => isFound(text, item))) return exact;
+    return searchProducts(products, text).products.filter((p) => !inCount.has(p.id));
+  }, [editable, search, products, inCount]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ─── Moving through the rows ───────────────────────────────────────────────
   const searchField = useRef<HTMLInputElement>(null);
@@ -221,10 +225,11 @@ export function CountSheet({ id, onBack, onOpenCount }: Props) {
 
   /** Enter in the search field, after a scan or a name. */
   const find = async (text: string) => {
-    const named = byBarcode.has(text) ? [] : [...rowsToShow(items, 'all', text).map((row) => row.product_id), ...notInCount(text).map((p) => p.id)];
+    const named = byBarcode.has(text) ? [] : [...items.filter((row) => isFound(text, row)).map((row) => row.product_id), ...notInCount(text).map((p) => p.id)];
     if (named.length > 1 && !inCount.has(named[0])) { toast.info(t('Several products match. Choose one below.')); return; }
     const productId = named[0] ?? await productWith(text);
-    if (productId === undefined) toast.error(t('No product found for "{{text}}"', { text }));
+    if (productId === undefined && shown.length + others.length > 0) toast.info(t('There is no such name. Choose the right product below.'));
+    else if (productId === undefined) toast.error(t('No product found for "{{text}}"', { text }));
     else await goToProduct(productId, text, named.length === 0);
   };
 

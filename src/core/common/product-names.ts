@@ -39,7 +39,7 @@ interface NameParts {
 }
 
 /** One way of writing: small letters, 0–9, and Arabic letters without their variants. */
-const plain = (name: string): string => name.normalize('NFKC').toLowerCase()
+export const plain = (name: string): string => name.normalize('NFKC').toLowerCase()
   .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
   .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[\u064b-\u0652\u0640]/g, '');
 
@@ -66,6 +66,17 @@ function partsOf(name: string): NameParts {
   }
   parts.numbers.sort((a, b) => a.value.localeCompare(b.value) || a.unit.localeCompare(b.unit));
   return parts;
+}
+
+/** The form of the medicine that a name is for, or ''. */
+export const formOf = (name: string): string => partsOf(name).form;
+
+/** What people call by the name of the other: "spray" and "inhaler" lie on the same shelf. */
+const SAME_SHELF: Record<string, string> = { spray: 'inhaler', ampoule: 'injection', vial: 'injection' };
+/** The form a single word names, for searching. */
+export function formNamed(word: string): string | undefined {
+  const form = FORMS.get(word);
+  return form && (SAME_SHELF[form] ?? form);
 }
 
 const LONG_FORMS = [...FORMS.keys()].filter((word) => word.length >= 6);

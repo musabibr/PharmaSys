@@ -99,10 +99,9 @@ export interface ICategoryRepository {
 // ─── Product ───
 
 export interface IProductRepository {
-  getAll(search?: string): Promise<Product[]>;
-  getList(filters: ProductFilters): Promise<PaginatedResult<Product>>;
+  getAll(): Promise<Product[]>;
+  getList(filters: Omit<ProductFilters, 'search'>): Promise<PaginatedResult<Product>>;
   getById(id: number): Promise<Product | undefined>;
-  search(query: string): Promise<Product[]>;
   findByName(name: string): Promise<Product | undefined>;
   findByBarcode(barcode: string): Promise<Product | undefined>;
   create(data: CreateProductInput, categoryId: number | null): Promise<RunResult>;
