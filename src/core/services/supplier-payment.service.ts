@@ -1,5 +1,5 @@
 import type {
-  Drawer, DueDebt, ExpensePaymentMethod, OpenInvoice, PaginatedResult, PaidFrom, PaySupplierInput, Supplier, SupplierDebt, SupplierPayment, UserRole,
+  Drawer, DueDebt, ExpensePaymentMethod, OpenInvoice, OpenPayment, PaginatedResult, PaidFrom, PaySupplierInput, Supplier, SupplierDebt, SupplierPayment, UserRole,
 } from '../types/models';
 import type { BaseRepository } from '../repositories/sql/base.repository';
 import type { SettingsRepository } from '../repositories/sql/settings.repository';
@@ -53,15 +53,22 @@ export class SupplierPaymentService {
     }));
   }
 
+  /** Every single payment that is still open. What is due first comes first. */
+  async getDuePayments(): Promise<OpenPayment[]> {
+    const names = new Map((await this.suppliers.getAll(true)).map(({ id, name }) => [id, name]));
+    return this._invoices(await this.repo.getOpenInvoices())
+      .flatMap(({ id, purchase_number, invoice_reference, supplier_id, alert_days_before, due }) => due.map(({ due_date, amount }) => ({
+        purchase_id: id, purchase_number, invoice_reference, supplier_id, supplier: names.get(supplier_id ?? 0) ?? null, due: due_date, amount, alert_days_before,
+      })))
+      .sort((a, b) => a.due.localeCompare(b.due) || b.amount - a.amount || a.purchase_id - b.purchase_id);
+  }
+
   /** Who has to be paid by this day, with what is late already. Who waits longest comes first. */
   async getDue(until: string): Promise<DueDebt[]> {
-    const names = new Map((await this.suppliers.getAll(true)).map(({ id, name }) => [id, name]));
     const debts = new Map<number | null, DueDebt>();
-    for (const { supplier_id, due } of this._invoices(await this.repo.getOpenInvoices())) {
-      for (const part of due.filter(({ due_date }) => due_date <= until)) {
-        const debt = debts.get(supplier_id) ?? { supplier_id, supplier: names.get(supplier_id ?? 0) ?? null, due: part.due_date, amount: 0 };
-        debts.set(supplier_id, { ...debt, due: part.due_date < debt.due ? part.due_date : debt.due, amount: debt.amount + part.amount });
-      }
+    for (const { supplier_id, supplier, due, amount } of (await this.getDuePayments()).filter((payment) => payment.due <= until)) {
+      const debt = debts.get(supplier_id) ?? { supplier_id, supplier, due, amount: 0 };
+      debts.set(supplier_id, { ...debt, amount: debt.amount + amount });
     }
     return [...debts.values()].sort((a, b) => a.due.localeCompare(b.due) || b.amount - a.amount);
   }

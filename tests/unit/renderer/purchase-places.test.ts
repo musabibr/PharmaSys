@@ -19,7 +19,7 @@ describe('the four tabs', () => {
     ['by-product', { tab: 'invoices', view: 'product' }],
     ['create', { tab: 'new', way: 'file' }],
     ['manual', { tab: 'new', way: 'typed' }],
-    ['aging', { tab: 'suppliers' }],
+    ['aging', { tab: 'suppliers', byPayment: true }],
     ['manage-suppliers', { tab: 'suppliers' }],
   ])('are found under the earlier name "%s"', (tab, place) => expect(placeOf({ tab })).toEqual(place));
 

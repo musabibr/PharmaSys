@@ -44,6 +44,7 @@ export default function PurchasesPage() {
   const [tab, setTab] = useState<PurchasesTab>(start.tab);
   const [filters, setFilters] = useState({ ...ALL_INVOICES, show: start.show ?? ALL_INVOICES.show });
   const [view, setView] = useState<InvoicesView>(start.view ?? 'list');
+  const [byPayment, setByPayment] = useState(start.byPayment ?? false);
   const [productId, setProductId] = useState(asked?.productId ?? null);
   const [way, setWay] = useState<InvoiceWay | null>(() => start.way ?? begunWay());
   /** The tab that a new invoice was begun from. */
@@ -87,6 +88,7 @@ export default function PurchasesPage() {
     setTab(place.tab);
     setFilters({ ...ALL_INVOICES, show: place.show ?? ALL_INVOICES.show });
     setView(place.view ?? 'list');
+    setByPayment(place.byPayment ?? false);
     setProductId(asked.productId ?? null);
     setWay(place.way ?? begunWay());
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once for every call of the page
@@ -165,8 +167,8 @@ export default function PurchasesPage() {
 
         <TabsContent value="suppliers" className="mt-0 min-h-0 flex-1 overflow-hidden">
           <SuppliersTab
-            changes={changes} openId={supplierId} onOpen={setSupplierId} onOpenInvoice={setInvoiceId}
-            onPay={canPay ? (id) => setPaying({ supplierId: id }) : undefined} onUndo={canPay ? undo : undefined}
+            changes={changes} openId={supplierId} onOpen={setSupplierId} onOpenInvoice={setInvoiceId} byPayment={byPayment} onByPayment={setByPayment}
+            onPay={canPay ? (id, invoiceId) => setPaying({ supplierId: id, invoiceId }) : undefined} onUndo={canPay ? undo : undefined}
             onInvoices={(id) => { setSupplierId(undefined); changeTab('invoices'); setFilters({ ...ALL_INVOICES, supplierId: id }); toList(); }}
           />
         </TabsContent>

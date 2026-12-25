@@ -594,6 +594,9 @@ contextBridge.exposeInMainWorld('api', answersFailures({
         getDebts: () =>
             invoke('suppliers:getDebts'),
 
+        getDuePayments: () =>
+            invoke('suppliers:getDuePayments'),
+
         getOpenInvoices: (supplierId) =>
             invoke('suppliers:getOpenInvoices', supplierId),
 

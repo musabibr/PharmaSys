@@ -2,7 +2,7 @@
 import type { DateRange } from '@/components/ui/date-field-logic';
 import type { PurchaseFilters } from '../../../core/types/models';
 
-export type Show = 'all' | 'open' | 'late' | 'paid';
+export type Show = 'all' | 'open' | 'partial' | 'late' | 'paid';
 
 export interface InvoiceFilters {
   search: string;
@@ -16,6 +16,7 @@ export const ALL_INVOICES: InvoiceFilters = { search: '', show: 'all', supplierI
 const ASKED: Record<Show, PurchaseFilters> = {
   all: {},
   open: { payment_status_exclude: 'paid', by_due: true },
+  partial: { payment_status: 'partial', by_due: true },
   late: { late: true, by_due: true },
   paid: { payment_status: 'paid' },
 };

@@ -24,6 +24,10 @@ export function purchaseRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.supplierPayment.getDebts() });
   }));
 
+  router.get('/suppliers/due-payments', canView, handle(async (_req, res) => {
+    res.json({ data: await services.supplierPayment.getDuePayments() });
+  }));
+
   router.get('/suppliers/drawers', requireMicroPerm('purchases.pay'), handle(async (req, res) => {
     res.json({ data: await services.supplierPayment.getDrawers(req.user!) });
   }));

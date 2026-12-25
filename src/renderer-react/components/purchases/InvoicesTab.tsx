@@ -122,7 +122,7 @@ export function InvoicesTab({ filters, onFilters, changes, onOpen, onPay, onNew,
     setEditing(await actions.whole(p.id));
   }
 
-  const shows: Array<[Show, string]> = [['all', t('All')], ['open', t('Unpaid')], ['late', t('Late')], ['paid', t('Paid')]];
+  const shows: Array<[Show, string]> = [['all', t('All')], ['open', t('Unpaid')], ['partial', t('Partly paid')], ['late', t('Late')], ['paid', t('Paid')]];
 
   return (
     <div className="flex h-full flex-col gap-3 p-4">
@@ -206,7 +206,7 @@ export function InvoicesTab({ filters, onFilters, changes, onOpen, onPay, onNew,
                 <TableHead className="text-end">{t('Paid')}</TableHead>
                 <TableHead className="text-end">{t('Left to pay')}</TableHead>
                 <TableHead className="ps-6">{t('Due')}</TableHead>
-                <TableHead className="w-28" />
+                <TableHead className="w-44" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -231,15 +231,15 @@ export function InvoicesTab({ filters, onFilters, changes, onOpen, onPay, onNew,
                     <TableCell onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1">
                         {onPay && left > 0 && <Button size="sm" variant="outline" className="h-9 px-4" onClick={() => onPay(p)}>{t('Pay')}</Button>}
+                        {mayEdit && <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={t('Edit')} title={t('Edit')} onClick={() => void edit(p)}><Pencil className="h-4 w-4" /></Button>}
+                        <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={t('Print')} title={t('Print')} onClick={() => void actions.print(p.id)}><Printer className="h-4 w-4" /></Button>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={t('More')} title={t('More')}><MoreVertical className="h-4 w-4" /></Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="[&>[role=menuitem]]:min-h-9 [&>[role=menuitem]]:gap-2.5">
-                            {mayEdit && <DropdownMenuItem onSelect={() => void edit(p)}><Pencil className="h-4 w-4" />{t('Edit')}</DropdownMenuItem>}
                             {mayManage && <DropdownMenuItem onSelect={() => setAdding(p)}><PackagePlus className="h-4 w-4" />{t('Add products')}</DropdownMenuItem>}
                             {mayManage && p.supplier_id !== null && <DropdownMenuItem onSelect={() => setMerging(p)}><GitMerge className="h-4 w-4" />{t('Merge with another invoice')}</DropdownMenuItem>}
-                            <DropdownMenuItem onSelect={() => void actions.print(p.id)}><Printer className="h-4 w-4" />{t('Print')}</DropdownMenuItem>
                             <DropdownMenuItem onSelect={() => void actions.saveAsFile(p.id)}><FileDown className="h-4 w-4" />{t('Save as a file')}</DropdownMenuItem>
                             {actions.canRemove(p) && (
                               <>

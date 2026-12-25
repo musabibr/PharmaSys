@@ -261,6 +261,7 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('suppliers.pay', { invoices: share(owed.open, 1000), taken_from: 'own' }); // somebody was faster
   const byBank = await ask('suppliers.pay', { invoices: share(owed.open - 1000, 700), taken_from: 'bank', bank_name: '12', reference_number: '7654321' });
   await ask('suppliers.getDebts');
+  await ask('suppliers.getDuePayments');
   await ask('suppliers.getPayments', supplier.id);
   await ask('suppliers.getPayments', null, 1, 5);
   await ask('suppliers.undoPayment', fromDrawer.id); // the later one first

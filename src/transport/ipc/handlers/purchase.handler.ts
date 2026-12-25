@@ -39,6 +39,10 @@ export function registerPurchaseHandlers(router: IpcRouter, services: ServiceCon
     return await services.supplierPayment.getDebts();
   }, canView);
 
+  router.handle('suppliers:getDuePayments', async () => {
+    return await services.supplierPayment.getDuePayments();
+  }, canView);
+
   router.handle('suppliers:getOpenInvoices', async (_user, supplierId: number | null) => {
     return await services.supplierPayment.getOpenInvoices(supplierId);
   }, canView);

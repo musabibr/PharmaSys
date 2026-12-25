@@ -431,3 +431,16 @@ it('the audit log says who paid what, and who took it back', async () => {
   expect(JSON.parse((await log('PAY_SUPPLIER'))[0].new_values as string)).toMatchObject({ amount: 1000, taken_from: 'own' });
   expect(await log('UNDO_SUPPLIER_PAYMENT')).toHaveLength(1);
 });
+
+it('lists every single payment that is open, the oldest first, and what was paid is gone', async () => {
+  const [nile, store] = [await supplier(), await supplier()];
+  const first = await invoice(nile, [-5, 300], [20, 500]);
+  const second = await invoice(store, [-9, 200]);
+  await invoice(null, [2, 70]);
+  const due = async () => (await ctx.services.supplierPayment.getDuePayments()).map(({ purchase_id, supplier_id, due: day, amount }) => [purchase_id, supplier_id, day, amount]);
+  const day = (days: number) => addDaysISO(today, days);
+  expect(await due()).toEqual([[second, store, day(-9), 200], [first, nile, day(-5), 300], [expect.any(Number), null, day(2), 70], [first, nile, day(20), 500]]);
+  await pay(store, 200);
+  await pay(nile, 100);
+  expect(await due()).toEqual([[first, nile, day(-5), 200], [expect.any(Number), null, day(2), 70], [first, nile, day(20), 500]]);
+});

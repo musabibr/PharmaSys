@@ -92,6 +92,7 @@ describe('every method', () => {
       'purchases.getAll': 'purchases.view, purchases.manage',
       'suppliers.getAll': 'purchases.view, purchases.manage',
       'suppliers.getDebts': 'purchases.view, purchases.manage',
+      'suppliers.getDuePayments': 'purchases.view, purchases.manage',
       'suppliers.pay': 'purchases.pay',
       'suppliers.undoPayment': 'purchases.pay',
       'suppliers.getDrawers': 'purchases.pay',

@@ -1,5 +1,6 @@
 /** The list of suppliers: whom to pay first, and what the debts add up to. */
-import type { SupplierDebt } from '@/api/types';
+import type { OpenPayment, SupplierDebt } from '@/api/types';
+import { dueTone } from './due';
 
 const PARTS = ['owed', 'late_15', 'late_30', 'late_more', 'soon', 'later'] as const;
 /** How old a debt is. */
@@ -16,4 +17,15 @@ export function whomFirst(debts: SupplierDebt[]): SupplierDebt[] {
     owed > 0 ? late_since ?? next?.due_date ?? '' : supplier?.is_active ? 'nothing' : 'off';
   const name = ({ supplier }: SupplierDebt) => supplier?.name ?? '';
   return [...debts].sort((a, b) => (place(a) < place(b) ? -1 : place(a) > place(b) ? 1 : name(a).localeCompare(name(b))));
+}
+
+export type When = 'all' | 'late' | 'soon' | 'later';
+
+/** The single payments that have this text in the invoice number or the name of the supplier, and when they are due. */
+export function paymentsOf(payments: OpenPayment[], search: string, today?: string): Record<When, OpenPayment[]> {
+  const text = search.trim().toLowerCase();
+  const all = payments.filter(({ supplier, invoice_reference, purchase_number }) =>
+    [supplier, invoice_reference, purchase_number].some((value) => (value ?? '').toLowerCase().includes(text)));
+  const due = (when: Exclude<When, 'all'>) => all.filter((payment) => dueTone(payment.due, payment.alert_days_before, today) === when);
+  return { all, late: due('late'), soon: due('soon'), later: due('later') };
 }

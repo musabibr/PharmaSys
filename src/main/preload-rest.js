@@ -22,7 +22,7 @@ let serverId = argument('server-id') || '';
 /** The highest turn seen of it (identity.ts). The computer that was replaced has a lower one: nobody goes back to it. */
 let serverTurn = Number(argument('server-turn')) || 0;
 /** The same as PROTOCOL in src/transport/identity.ts. */
-const PROTOCOL = 4;
+const PROTOCOL = 5;
 
 // ─── Token Management ───────────────────────────────────────────────────────
 
@@ -695,6 +695,7 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     update:  async (id, data)        => put(`/api/v1/purchases/suppliers/${id}`, data),
     delete:  async (id)              => del(`/api/v1/purchases/suppliers/${id}`),
     getDebts:        async ()                        => get('/api/v1/purchases/suppliers/debts'),
+    getDuePayments:  async ()                        => get('/api/v1/purchases/suppliers/due-payments'),
     getOpenInvoices: async (supplierId)              => get(`/api/v1/purchases/suppliers/${supplierId ?? 'none'}/open-invoices`),
     getPayments:     async (supplierId, page, limit) => get(`/api/v1/purchases/suppliers/${supplierId ?? 'none'}/payments${qs({ page, limit })}`),
     getDrawers:      async ()                        => get('/api/v1/purchases/suppliers/drawers'),

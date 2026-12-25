@@ -11,6 +11,7 @@ import { cn, formatAmount, isolated } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Choice } from '@/components/ui/choice';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -18,6 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { DebtAges } from './DebtAges';
 import { DueDay } from './DueDay';
+import { DuePayments } from './DuePayments';
 import { SupplierDialog } from './SupplierDialog';
 import { SupplierForm } from './SupplierForm';
 import { addUp, lateOf, whomFirst } from './debts';
@@ -32,12 +34,15 @@ interface SuppliersTabProps {
   onOpen: (id: number | null | undefined) => void;
   onInvoices: (supplierId: number) => void;
   onOpenInvoice: (id: number) => void;
-  onPay?: (supplierId: number | null) => void;
+  onPay?: (supplierId: number | null, invoiceId?: number) => void;
+  /** Every single payment, instead of the suppliers. */
+  byPayment: boolean;
+  onByPayment: (byPayment: boolean) => void;
   onUndo?: (paymentId: number) => Promise<void>;
 }
 
 /** Every supplier with what is owed to him, whom to pay first on top. */
-export function SuppliersTab({ changes, openId, onOpen, onInvoices, onOpenInvoice, onPay, onUndo }: SuppliersTabProps) {
+export function SuppliersTab({ changes, openId, onOpen, onInvoices, onOpenInvoice, onPay, onUndo, byPayment, onByPayment }: SuppliersTabProps) {
   const { t } = useTranslation();
   const confirm = useConfirm();
   const mayManage = usePermission('purchases.suppliers.manage');
@@ -95,11 +100,15 @@ export function SuppliersTab({ changes, openId, onOpen, onInvoices, onOpenInvoic
     <div className="flex h-full flex-col gap-3 p-4">
       <DebtAges debt={addUp(debts)} />
       <div className="flex items-center gap-2">
+        <div role="group" aria-label={t('Show')} className="flex gap-1.5">
+          <Choice chosen={!byPayment} onClick={() => onByPayment(false)}>{t('Suppliers')}</Choice>
+          <Choice chosen={byPayment} onClick={() => onByPayment(true)}>{t('Payments due')}</Choice>
+        </div>
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute start-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input ref={searchField} className="px-8" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('Name or phone of a supplier')} aria-label={t('Search')}
+          <Input ref={searchField} className="px-8" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={byPayment ? t('Invoice number or supplier') : t('Name or phone of a supplier')} aria-label={t('Search')}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && shown.length === 1) {
+              if (e.key === 'Enter' && !byPayment && shown.length === 1) {
                 e.preventDefault(); // or the same Enter presses Pay in the opened supplier
                 onOpen(shown[0].supplier?.id ?? null);
               } else if (e.key === 'Escape' && search) { e.stopPropagation(); setSearch(''); }
@@ -109,9 +118,10 @@ export function SuppliersTab({ changes, openId, onOpen, onInvoices, onOpenInvoic
               aria-label={t('Clear')} onClick={() => { setSearch(''); searchField.current?.focus(); }}><X className="h-4 w-4" /></button>
           )}
         </div>
-        {mayManage && <Button className="gap-1.5" onClick={() => setForm({ supplier: null })}><Plus className="h-4 w-4" />{t('Add Supplier')}</Button>}
+        {mayManage && !byPayment && <Button className="gap-1.5" onClick={() => setForm({ supplier: null })}><Plus className="h-4 w-4" />{t('Add Supplier')}</Button>}
       </div>
 
+      {byPayment ? <DuePayments changes={changes} search={search} onOpenInvoice={onOpenInvoice} onPay={onPay} /> : (
       <div className="min-h-0 flex-1 overflow-auto rounded-md border [&>div]:overflow-visible">
         {shown.length === 0 ? (
           <div className="flex h-full min-h-48 flex-col items-center justify-center gap-3 text-muted-foreground">
@@ -129,7 +139,7 @@ export function SuppliersTab({ changes, openId, onOpen, onInvoices, onOpenInvoic
                 <TableHead className="text-end">{t('You owe')}</TableHead>
                 <TableHead className="text-end">{t('Late')}</TableHead>
                 <TableHead className="ps-8">{t('Next payment')}</TableHead>
-                <TableHead className="w-28" />
+                <TableHead className="w-36" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -154,6 +164,7 @@ export function SuppliersTab({ changes, openId, onOpen, onInvoices, onOpenInvoic
                     <TableCell onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1">
                         {onPay && owed > 0 && <Button size="sm" variant="outline" className="h-9 px-4" onClick={() => onPay(id)}>{t('Pay')}</Button>}
+                        {mayManage && supplier && <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={t('Edit')} title={t('Edit')} onClick={() => setForm({ supplier })}><Pencil className="h-4 w-4" /></Button>}
                         {supplier && (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -163,7 +174,6 @@ export function SuppliersTab({ changes, openId, onOpen, onInvoices, onOpenInvoic
                               <DropdownMenuItem onSelect={() => onInvoices(supplier.id)}><FileText className="h-4 w-4" />{t('Its invoices')}</DropdownMenuItem>
                               {mayManage && (
                                 <>
-                                  <DropdownMenuItem onSelect={() => setForm({ supplier })}><Pencil className="h-4 w-4" />{t('Edit')}</DropdownMenuItem>
                                   <DropdownMenuSeparator />
                                   {supplier.is_active
                                     ? <DropdownMenuItem onSelect={() => void setActive(supplier, 0)}><PowerOff className="h-4 w-4" />{t('Deactivate')}</DropdownMenuItem>
@@ -183,6 +193,7 @@ export function SuppliersTab({ changes, openId, onOpen, onInvoices, onOpenInvoic
           </Table>
         )}
       </div>
+      )}
 
       {opened && (
         <SupplierDialog

@@ -12,6 +12,8 @@ export interface Place {
   show?: Show;
   view?: InvoicesView;
   way?: InvoiceWay;
+  /** The last tab shows every single payment, instead of the suppliers. */
+  byPayment?: boolean;
 }
 
 /** What another screen can ask this page for, in `navigate('/purchases', { state })`. */
@@ -41,7 +43,7 @@ const PLACES = new Map<string | undefined, Place>([
   ['by-product', { tab: 'invoices', view: 'product' }],
   ['create', { tab: 'new', way: 'file' }],
   ['manual', { tab: 'new', way: 'typed' }],
-  ['aging', { tab: 'suppliers' }],
+  ['aging', { tab: 'suppliers', byPayment: true }],
   ['manage-suppliers', { tab: 'suppliers' }],
 ]);
 
