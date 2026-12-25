@@ -26,6 +26,7 @@ import { DashboardService }   from './dashboard.service';
 import { AuditService }       from './audit.service';
 import { SettingsService }    from './settings.service';
 import { BackupService }      from './backup.service';
+import { CopyService }        from './copy.service';
 import { PurchaseService }          from './purchase.service';
 import { RecurringExpenseService }  from './recurring-expense.service';
 import { OrderListService }         from './order-list.service';
@@ -54,6 +55,7 @@ export class ServiceContainer {
   private _audit?:      AuditService;
   private _settings?:   SettingsService;
   private _backup?:     BackupService;
+  private _copies?:     CopyService;
   private _purchase?:          PurchaseService;
   private _recurringExpense?:  RecurringExpenseService;
   private _orderList?:         OrderListService;
@@ -221,6 +223,10 @@ export class ServiceContainer {
       this.bus,
       () => new MigrationRepository(this.repos.base, this.dataPath).initialise(false)
     ));
+  }
+
+  get copies(): CopyService {
+    return (this._copies ??= new CopyService(this.repos.backup, this.repos.transaction, this.bus, this.dataPath));
   }
 
   get recurringExpense(): RecurringExpenseService {

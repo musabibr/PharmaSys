@@ -21,6 +21,12 @@ export function cartLine(productId: number, over: Partial<CartItem> = {}): CartI
 
 let counter = 0;
 
+/** As if the sale had been on another day. The date of the computer is right all the same: see ClockService. */
+export async function putOnDay(ctx: TestContext, saleId: number, at: string): Promise<void> {
+  await ctx.repos.base.run('UPDATE transactions SET created_at = ? WHERE id = ?', [at, saleId]);
+  await ctx.repos.settings.set('clock_confirmed_sale', String(saleId));
+}
+
 export function createTill(ctx: TestContext) {
   return {
     /** A new product with one batch per entry of `batches` (quantities in small units). */

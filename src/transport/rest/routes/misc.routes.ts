@@ -1,6 +1,9 @@
 /**
- * Misc routes: categories, held-sales, audit, settings, backup
+ * Misc routes: categories, held-sales, audit, settings, backup, copies
  */
+import * as fs from 'fs';
+import { pipeline } from 'stream/promises';
+import { createGzip } from 'zlib';
 import { Router } from 'express';
 import type { ServiceContainer } from '../../../core/services/index';
 import type { AuditLogFilters } from '../../../core/types/models';
@@ -101,6 +104,37 @@ export function savedRequestRoutes(services: ServiceContainer): Router {
 
   router.post('/:number/settle', requireAuth, handle(async (req, res) => {
     res.json({ data: await services.savedRequest.settle(String(req.params.number), req.user!.id) });
+  }));
+
+  return router;
+}
+
+/** The copies that other computers keep of the data. */
+export function copyRoutes(services: ServiceContainer): Router {
+  const router = Router();
+
+  router.get('/', requireAdmin, handle(async (_req, res) => {
+    res.json({ data: await services.copies.getPlaces() });
+  }));
+
+  router.post('/', requireAdmin, handle(async (req, res) => {
+    res.json({ data: await services.copies.add(req.body.name, req.body.keyHash, req.user!.id) });
+  }));
+
+  // For a computer, not for a person: it has a key of its own.
+  router.get('/newest', handle(async (req, res) => {
+    const copy = await services.copies.fetch(req.get('x-copy-key') ?? '', String(req.query.have ?? ''));
+    if (!copy) { res.status(204).end(); return; }
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream', 'Content-Encoding': 'gzip', 'Cache-Control': 'no-store',
+      'x-copy-name': copy.filename, 'x-copy-sha256': copy.sha256,
+    });
+    await pipeline(fs.createReadStream(copy.path), createGzip({ level: 1 }), res);
+  }));
+
+  router.delete('/:id', requireAdmin, handle(async (req, res) => {
+    await services.copies.remove(String(req.params.id), req.user!.id);
+    res.json({ data: await services.copies.getPlaces() });
   }));
 
   return router;

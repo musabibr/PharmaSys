@@ -34,6 +34,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { ROLE_LABELS } from '@/lib/labels';
+import { CopyReminder } from './CopyReminder';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -237,6 +238,7 @@ export function DashboardPage() {
 
   return (
     <div className="db-page space-y-6">
+      <CopyReminder />
 
       {/* ═══════════════════════════════════════════════════════════════════════ */}
       {/*  HERO BANNER — Dramatic primary block with key metric                  */}

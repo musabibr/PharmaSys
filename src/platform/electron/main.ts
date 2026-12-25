@@ -25,17 +25,18 @@ import { recoverDatabase, type Recovery } from '../../core/repositories/sql/data
 import { markCorrectionSeen, unseenCorrection } from '../../core/repositories/sql/migrations/past-records-correction';
 import {
   backupFailedMessage, closingMessage, correctionFailedMessage, correctionMessage, firewallFailedMessage, firewallMessage,
-  notConnectedMessage, recoveryMessage, secondServerMessage, startFailedMessage,
+  notConnectedMessage, recoveryMessage, replacedMessage, secondServerMessage, startFailedMessage, tookOverMessage,
   type Message,
 } from './startup-messages';
 import { LanServer }            from './lan-server';
+import { CopyKeeper, readTookOver, type TookOver } from './copy-keeper';
 import { keepErrors }           from './error-log';
 import { createRepositories }   from '../../core/repositories/sql/index';
 import { ServiceContainer }     from '../../core/services/index';
 import { EventBus }             from '../../core/events/event-bus';
 import { registerAllHandlers, type WindowSession } from '../../transport/ipc/register';
 import { getLanIp, getAllLanIps } from '../../transport/rest/index';
-import { discoverServers }      from '../../transport/discovery';
+import { discoverServers, type ServerInfo } from '../../transport/discovery';
 
 // License system
 import { decodeKey }                                        from '../../license/activation-key';
@@ -53,6 +54,8 @@ interface DeviceConfig {
   serverPort: number;
   /** The main device this one belongs to, wherever it is. Empty until it has answered once. */
   serverId: string;
+  /** Its turn (identity.ts): the computer that it has replaced is not followed any more. */
+  serverTurn: number;
 }
 
 // ─── App State ────────────────────────────────────────────────────────────────
@@ -84,6 +87,7 @@ function deviceConfigFrom(raw: Partial<DeviceConfig> | null): DeviceConfig {
     serverHost: String(raw?.serverHost ?? '').trim(),
     serverPort: Number.isInteger(port) && port > 0 && port < 65536 ? port : 3001,
     serverId: String(raw?.serverId ?? ''),
+    serverTurn: Number(raw?.serverTurn) || 0,
   };
 }
 
@@ -122,6 +126,10 @@ let correctionError: string | null = null;
 
 const lanServer = new LanServer(dataPath);
 let lanError: unknown = null;
+let lanStart: Promise<void> = Promise.resolve(); // over when the others can connect, or never will
+let tookOver: TookOver | null = null;
+const copies = new CopyKeeper(dataPath, () => `http://${deviceConfig.serverHost}:${deviceConfig.serverPort}`);
+const LOOK_FOR_SUCCESSOR_MS = 5 * 60_000;
 let awake: number | null = null; // while others need this computer
 let mayClose = false;
 
@@ -165,7 +173,7 @@ function createWindow(): void {
     : path.join(projectRoot, 'src/main/preload.js');
 
   const additionalArguments = isClient
-    ? [`--server-url=http://${deviceConfig.serverHost}:${deviceConfig.serverPort}`, `--server-id=${deviceConfig.serverId}`, `--device-name=${os.hostname()}`]
+    ? [`--server-url=http://${deviceConfig.serverHost}:${deviceConfig.serverPort}`, `--server-id=${deviceConfig.serverId}`, `--server-turn=${deviceConfig.serverTurn}`, `--device-name=${os.hostname()}`]
     : [];
 
   // Fit the screen's usable area: on a 1366×768 laptop a fixed 800px minimum
@@ -419,6 +427,14 @@ async function startServices(): Promise<void> {
     }
   }
 
+  tookOver = readTookOver(dataPath);
+  if (tookOver) {
+    bus!.emit('entity:mutated', {
+      action: 'GO_ON_FROM_COPY', table: 'backups', recordId: null, userId: tookOver.user_id,
+      newValues: { copy_from: tookOver.from, broken_computer: tookOver.main },
+    });
+  }
+
   if (startupGeneratedCount > 0) {
     ipcMain.once('app:ready', () => {
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -508,6 +524,8 @@ async function startServices(): Promise<void> {
 /** Serve the shop's other computers if this is the main device, and nobody otherwise. */
 async function updateLanServer(): Promise<void> {
   lanError = null;
+  if (deviceMode === 'client') copies.resume();
+  else copies.pause();
   const local = isDev || process.argv.includes('--rest');
   const host = deviceMode === 'server' ? '0.0.0.0' : deviceMode === 'standalone' && local ? '127.0.0.1' : null;
   // A main computer that falls asleep stops every till of the shop.
@@ -533,8 +551,62 @@ function openMainWindow(): void {
 /** The app itself, once it is activated. */
 async function startApp(): Promise<void> {
   if (deviceMode !== 'client') await startServices();
-  await updateLanServer();
+  lanStart = stepAside().then((isReplaced) => (isReplaced ? undefined : updateLanServer()));
   openMainWindow();
+  setInterval(() => void stepAside(), LOOK_FOR_SUCCESSOR_MS).unref(); // the network may have been missing at first
+}
+
+/**
+ * Another computer may have gone on from a copy of the data here. With two main
+ * computers the shop would have two sets of books, so this one becomes a till.
+ */
+async function stepAside(): Promise<boolean> {
+  if (deviceMode !== 'server' || !services?.copies.isKeptElsewhere) return false;
+  const successor = await lanServer.findSuccessor();
+  if (!successor || deviceMode !== 'server') return false;
+  await lanServer.stop();
+  console.log(`[Device] ${successor.name} has taken over`);
+  if (await showMessage(replacedMessage(successor.name, await services.settings.get('language'))) === 0) await connectTo(successor);
+  else { mayClose = true; app.quit(); }
+  return true;
+}
+
+async function connectTo({ ip, port, id, turn }: ServerInfo): Promise<void> {
+  await changeDevice(deviceConfigFrom({ mode: 'client', serverHost: ip, serverPort: port, serverId: id, serverTurn: turn }));
+}
+
+/** From now on this computer is something else. Its window opens anew, because it keeps the bridge it was opened with. */
+async function changeDevice(next: DeviceConfig): Promise<void> {
+  saveDeviceConfig(next);
+  Object.assign(deviceConfig, next);
+  deviceMode = next.mode;
+  await updateLanServer();
+  // Once the window has its answer
+  setTimeout(() => {
+    isReconfiguringWindow = true;
+    mainWindow?.destroy();
+    session.login = null;
+    openMainWindow();
+    isReconfiguringWindow = false;
+  }, 100);
+}
+
+function restartApp(): void {
+  // With better-sqlite3, all data is already on disk: no flush needed.
+  try { baseRepo?.close(); } catch (err) { console.error('[Restart] Failed to close DB:', (err as Error).message); }
+  // electron-builder portable sets PORTABLE_EXECUTABLE_FILE to the outer
+  // wrapper exe. app.relaunch() only relaunches the inner electron.exe
+  // which doesn't work for portable apps. Spawn the correct executable.
+  const portableExe = process.env.PORTABLE_EXECUTABLE_FILE;
+  if (portableExe) {
+    require('child_process').spawn(portableExe, [], {
+      detached: true,
+      stdio: 'ignore',
+    }).unref();
+  } else {
+    app.relaunch();
+  }
+  app.exit(0);
 }
 
 /** Without this the app would only disappear again. */
@@ -577,6 +649,9 @@ async function checkNetwork(language: string | null): Promise<void> {
 async function showStartupMessages(): Promise<void> {
   if (!services || !baseRepo) return;
   const language = await services.settings.get('language');
+  await lanStart;
+  if (tookOver) await showMessage(tookOverMessage(tookOver, language));
+  tookOver = null;
   if (lanError) await showMessage(notConnectedMessage(lanError, lanPort(), language));
   else await checkNetwork(language);
   lanError = null;
@@ -659,7 +734,7 @@ app.whenReady().then(async () => {
     }));
 
     ipcMain.handle('device:saveConfig', async (_event, wanted: DeviceConfig) => {
-      const next = { ...deviceConfigFrom(wanted), serverId: '' }; // whichever answers there
+      const next = { ...deviceConfigFrom(wanted), serverId: '', serverTurn: 0 }; // whichever answers there
       if (next.mode === 'client' && !next.serverHost) {
         return { success: false, error: 'Server IP address is required for client mode' };
       }
@@ -668,24 +743,30 @@ app.whenReady().then(async () => {
       }
       try {
         if (next.mode !== 'client') await startServices(); // first, because it can fail
-        saveDeviceConfig(next);
+        await changeDevice(next);
       } catch (err) {
         console.error('[Device] Could not change the device mode:', err);
         return { success: false, error: (err as Error).message };
       }
-      Object.assign(deviceConfig, next);
-      deviceMode = next.mode;
-      await updateLanServer();
+      return { success: true };
+    });
 
-      // A window keeps the bridge it was opened with: to this computer's data or
-      // to the server. So open another, once this one has its answer.
-      setTimeout(() => {
-        isReconfiguringWindow = true;
-        mainWindow?.destroy();
-        session.login = null;
-        openMainWindow();
-        isReconfiguringWindow = false;
-      }, 100);
+    // ── The copy that this computer keeps of the data (on a client) ──────
+    ipcMain.handle('copy:here', () => copies.here());
+    ipcMain.handle('copy:prepare', () => copies.prepare());
+    ipcMain.handle('copy:start', (_event, id: string) => copies.start(id));
+    ipcMain.handle('copy:refresh', async () => { await copies.refresh(); return copies.here(); });
+    ipcMain.handle('copy:stop', async () => { await copies.stop(); return copies.here(); });
+    ipcMain.handle('copy:takeOver', async (_event, username: string, password: string) => {
+      if (deviceMode !== 'client') return { success: false, error: 'This is the main computer: its data is here already.' };
+      try {
+        await copies.takeOver(String(username), String(password));
+      } catch (err) {
+        console.error('[Copy] Could not take over:', (err as Error).message);
+        return { success: false, error: (err as Error).message };
+      }
+      saveDeviceConfig(deviceConfigFrom({ mode: 'server', serverPort: deviceConfig.serverPort }));
+      setTimeout(restartApp, 500);
       return { success: true };
     });
 
@@ -694,46 +775,22 @@ app.whenReady().then(async () => {
       return discoverServers(3000);
     });
 
-    ipcMain.handle('discovery:find', async (_event, id: string) => {
-      return (await discoverServers(3000, id)).find((server) => server.id === id) ?? null;
+    ipcMain.handle('discovery:find', async (_event, id: string, turn: number) => {
+      const isIt = (server: ServerInfo) => server.id === id && (server.turn ?? 0) >= turn;
+      return (await discoverServers(3000, isIt)).find(isIt) ?? null;
     });
 
     // A client met its main device, for the first time or at a new address.
-    ipcMain.handle('device:serverFound', (_event, found: { host: string; port: number; id: string }) => {
+    ipcMain.handle('device:serverFound', (_event, found: { host: string; port: number; id: string; turn: number }) => {
       if (deviceMode !== 'client') return;
-      const next = deviceConfigFrom({ mode: 'client', serverHost: found.host, serverPort: found.port, serverId: found.id });
+      const next = deviceConfigFrom({ mode: 'client', serverHost: found.host, serverPort: found.port, serverId: found.id, serverTurn: found.turn });
       if (!next.serverHost) return;
       Object.assign(deviceConfig, next);
       saveDeviceConfig(next);
       console.log(`[Device] Main device ${next.serverId} is at ${next.serverHost}:${next.serverPort}`);
     });
 
-    ipcMain.handle('app:restart', () => {
-      // Close database connection cleanly before exiting.
-      // With better-sqlite3, all data is already on disk — no flush needed.
-      try {
-        if (baseRepo) {
-          baseRepo.close();
-          console.log('[Restart] Database connection closed before exit');
-        }
-      } catch (err) {
-        console.error('[Restart] Failed to close DB:', (err as Error).message);
-      }
-
-      // electron-builder portable sets PORTABLE_EXECUTABLE_FILE to the outer
-      // wrapper exe. app.relaunch() only relaunches the inner electron.exe
-      // which doesn't work for portable apps. Spawn the correct executable.
-      const portableExe = process.env.PORTABLE_EXECUTABLE_FILE;
-      if (portableExe) {
-        require('child_process').spawn(portableExe, [], {
-          detached: true,
-          stdio: 'ignore',
-        }).unref();
-      } else {
-        app.relaunch();
-      }
-      app.exit(0);
-    });
+    ipcMain.handle('app:restart', restartApp);
 
     // ── License Gate ─────────────────────────────────────────────────────
     const skipLicense = isDev && process.argv.includes('--dev');

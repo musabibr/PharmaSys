@@ -423,5 +423,19 @@
   "Customer": "العميل",
   "The price of \"{{1}}\" was changed to {{2}} by somebody else in the meantime.": "غيّر شخص آخر سعر \"{{1}}\" إلى {{2}} في هذه الأثناء.",
   "The price of \"{{1}}\" was changed to {{2}} by somebody else in the meantime. Changed like this: {{3}} products.": "غيّر شخص آخر سعر \"{{1}}\" إلى {{2}} في هذه الأثناء. المنتجات التي تغيّرت هكذا: {{3}}.",
-  "The main computer says it is {{1}}, but the last sale was on {{2}}. Correct the date in Windows first.": "تاريخ الجهاز الرئيسي هو {{1}}، لكن آخر عملية بيع كانت في {{2}}. صحّح التاريخ في ويندوز أولًا."
+  "The main computer says it is {{1}}, but the last sale was on {{2}}. Correct the date in Windows first.": "تاريخ الجهاز الرئيسي هو {{1}}، لكن آخر عملية بيع كانت في {{2}}. صحّح التاريخ في ويندوز أولًا.",
+  "The main computer does not know this copy. Switch it on again.": "لا يعرف الجهاز الرئيسي هذه النسخة. شغّلها من جديد.",
+  "A different main computer answers. The copy here stays as it is.": "يجيب جهاز رئيسي آخر. تبقى النسخة هنا كما هي.",
+  "The copy could not be read.": "تعذّرت قراءة النسخة.",
+  "The copy arrived damaged.": "وصلت النسخة تالفة.",
+  "There is no copy on this computer.": "لا توجد نسخة على هذا الجهاز.",
+  "There is no copy on this computer that can be used.": "لا توجد على هذا الجهاز نسخة صالحة.",
+  "This is not the username and password of an administrator.": "هذا ليس اسم مستخدم وكلمة مرور لأحد المديرين.",
+  "This is the main computer: its data is here already.": "هذا هو الجهاز الرئيسي، وبياناته موجودة هنا أصلًا.",
+  "This can only be done on the main computer": "لا يمكن فعل ذلك إلا على الجهاز الرئيسي",
+  "Please try again.": "حاول مرة أخرى.",
+  "The file is damaged. Try another USB stick.": "الملف تالف. جرّب ذاكرة USB أخرى.",
+  "Copy not found": "النسخة غير موجودة",
+  "Invalid key": "مفتاح غير صالح",
+  "Copy": "النسخة"
 }

@@ -530,6 +530,30 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     },
 
     // ════════════════════════════════════════
+    //  COPIES OF THE DATA ON OTHER COMPUTERS AND DISKS
+    // ════════════════════════════════════════
+
+    copies: {
+        getPlaces: () =>
+            invoke('copies:getPlaces'),
+
+        remove: (id) =>
+            invoke('copies:remove', id),
+
+        saveOutside: () =>
+            invoke('copies:saveOutside'),
+
+        // The data itself is on this computer.
+        getHere: async () => null,
+        keepHere: () =>
+            Promise.reject(new Error('This is the main computer: its data is here already.')),
+        refreshHere: async () => null,
+        stopHere: async () => null,
+        takeOver: () =>
+            Promise.reject(new Error('This is the main computer: its data is here already.')),
+    },
+
+    // ════════════════════════════════════════
     //  SUPPLIERS
     // ════════════════════════════════════════
 

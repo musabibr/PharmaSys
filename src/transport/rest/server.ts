@@ -26,7 +26,7 @@ import { cashExchangeRoutes }        from './routes/cash-exchange.routes';
 import { reportRoutes }              from './routes/report.routes';
 import {
   categoryRoutes, heldSaleRoutes,
-  auditRoutes, settingsRoutes, backupRoutes, appInfoRoutes, savedRequestRoutes,
+  auditRoutes, settingsRoutes, backupRoutes, copyRoutes, appInfoRoutes, savedRequestRoutes,
 } from './routes/misc.routes';
 import { purchaseRoutes }           from './routes/purchase.routes';
 import { recurringExpenseRoutes }  from './routes/recurring-expense.routes';
@@ -110,6 +110,7 @@ export function createApp(services: ServiceContainer, dataPath?: string): Applic
   api.use('/audit',        auditRoutes(services));
   api.use('/settings',     settingsRoutes(services));
   api.use('/backups',      backupRoutes(services));
+  api.use('/copies',       copyRoutes(services));
   api.use('/purchases',             purchaseRoutes(services));
   api.use('/recurring-expenses',   recurringExpenseRoutes(services));
   api.use('/cycle-counts',         createCycleCountRoutes(services));

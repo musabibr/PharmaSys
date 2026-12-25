@@ -5,7 +5,7 @@ import { serverMessageInArabic } from '@/i18n/server-messages';
 import { serverMessages } from '../../helpers/server-messages';
 
 const LATIN = /[A-Za-z]{2,}/;
-const NAMES = /PharmaSys|PDF|PATH|Python|IP|\.backup-key/g; // written like this in Arabic too
+const NAMES = /PharmaSys|PDF|PATH|Python|IP|USB|\.backup-key/g; // written like this in Arabic too
 const { messages, fields, entities } = serverMessages();
 /** Messages with numbers in place of the values, so that any Latin letters left are untranslated text. */
 const filled = (text: string) => text.replace(/\{\{(\d+)\}\}/g, (_, n: string) => `70${n}`);

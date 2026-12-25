@@ -19,6 +19,8 @@ const argument = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?
 let serverUrl = argument('server-url') || 'http://localhost:3001';
 /** Which main device it is. Another one may have its old address. */
 let serverId = argument('server-id') || '';
+/** The highest turn seen of it (identity.ts). The computer that was replaced has a lower one: nobody goes back to it. */
+let serverTurn = Number(argument('server-turn')) || 0;
 /** The same as PROTOCOL in src/transport/identity.ts. */
 const PROTOCOL = 3;
 
@@ -70,38 +72,41 @@ async function whoIsAt(url) {
   }
 }
 
+const isOurs = (server) => server?.id === serverId && (server.turn ?? 0) >= serverTurn;
+
 /** Is it our main device that answers, and one we can work with? If not, `reason` says why. */
 async function isServerThere() {
   const server = await whoIsAt(serverUrl);
   if (!server) reason = 'silent';
-  else if (serverId && server.id && server.id !== serverId) reason = 'another';
+  else if (serverId && server.id && !isOurs(server)) reason = 'another';
   else if ((server.protocol ?? 1) < PROTOCOL) reason = 'server-old';
   else if (server.protocol > PROTOCOL) reason = 'client-old';
   else reason = null;
   if (reason) return false;
 
   clockOffset = server.offset;
-  if (server.id && !serverId) {
-    serverId = server.id;
-    await rememberServer();
-  }
+  if (server.id && (!serverId || server.turn > serverTurn)) await follow(serverUrl, server);
   return true;
 }
 
-async function rememberServer() {
-  const { hostname, port } = new URL(serverUrl);
-  await ipcRenderer.invoke('device:serverFound', { host: hostname, port: Number(port), id: serverId }).catch(() => {});
+/** From now on this is the main device, wherever it is, and also after a restart. */
+async function follow(url, { id, turn = 0 }) {
+  serverUrl = url;
+  serverId = id;
+  serverTurn = turn;
+  const { hostname, port } = new URL(url);
+  await ipcRenderer.invoke('device:serverFound', { host: hostname, port: Number(port), id: serverId, turn: serverTurn }).catch(() => {});
 }
 
 /** The router may have given it another address. */
 async function lookElsewhere() {
   if (!serverId) return;
-  const found = await ipcRenderer.invoke('discovery:find', serverId).catch(() => null);
+  const found = await ipcRenderer.invoke('discovery:find', serverId, serverTurn).catch(() => null);
   if (!found?.ip) return;
   const url = `http://${found.ip}:${found.port}`;
-  if (url === serverUrl || (await whoIsAt(url))?.id !== serverId) return;
-  serverUrl = url;
-  await rememberServer();
+  if (url === serverUrl) return;
+  const server = await whoIsAt(url);
+  if (isOurs(server)) await follow(url, server);
 }
 
 function tellAboutConnection() {
@@ -147,6 +152,13 @@ function apiError(message, code, statusCode) {
   return err;
 }
 
+/** The server doesn't know this login any more. Not if it is a late answer from before a logout. */
+function isLoggedOut({ code }, token) {
+  if (code !== 'SESSION_EXPIRED' || !token || token !== _token) return;
+  setToken(null);
+  sessionListeners.forEach((listener) => listener());
+}
+
 /**
  * Ask once. Throws on failure, exactly like invoke() in preload.js: the screens
  * are the same for both, so an answer that is only marked as failed would count
@@ -173,11 +185,7 @@ async function send(method, path, body, number) {
   }
 
   if (!res.ok) {
-    // Not if this is a late answer from before a logout.
-    if (json.code === 'SESSION_EXPIRED' && token && token === _token) {
-      setToken(null);
-      sessionListeners.forEach((listener) => listener());
-    }
+    isLoggedOut(json, token);
     throw apiError(json.error || 'Request failed', json.code || 'UNKNOWN', res.status);
   }
   return json.data;
@@ -239,13 +247,14 @@ async function listen() {
   while (changeListeners.size > 0) {
     if (stream.signal.aborted) stream = new AbortController();
     if (_token && !comingBack) {
-      const again = missed;
+      const [again, token] = [missed, _token];
       missed = true; // from now on, whenever it has to be opened another time
       try {
         const signal = AbortSignal.any([line.signal, stream.signal]);
         const name = encodeURIComponent(argument('device-name') || '');
         const res = await fetch(`${serverUrl}/api/v1/live?device=${name}`, { headers: authHeaders(), signal });
         if (res.ok) await readChanges(res.body.getReader(), again);
+        else isLoggedOut(await res.json(), token); // better now than when the customer wants to pay
       } catch { /* it is opened again */ }
     }
     await pause(1_000);
@@ -645,6 +654,32 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     restore: async (filename) => send('POST', '/api/v1/backups/restore', { filename }),
     saveAs:          onServerOnly('Backup files can only be saved elsewhere on the server device'),
     restoreFromFile: onServerOnly('A backup file can only be opened on the server device'),
+  },
+
+  // ════════════════════════════════════════
+  //  COPIES OF THE DATA ON OTHER COMPUTERS AND DISKS
+  // ════════════════════════════════════════
+
+  copies: {
+    getPlaces: async () => get('/api/v1/copies'),
+    remove: async (id) => del(`/api/v1/copies/${id}`),
+    saveOutside: onServerOnly('This can only be done on the main computer'),
+    /** The copy on this computer. It is kept by the main process, whoever is logged in (copy-keeper.ts). */
+    getHere: async () => ipcRenderer.invoke('copy:here'),
+    keepHere: async () => {
+      const { id } = await send('POST', '/api/v1/copies', await ipcRenderer.invoke('copy:prepare'));
+      return ipcRenderer.invoke('copy:start', id);
+    },
+    refreshHere: async () => ipcRenderer.invoke('copy:refresh'),
+    stopHere: async (id) => {
+      await del(`/api/v1/copies/${id}`).catch((err) => { if (err.statusCode !== 404) throw err; }); // only an administrator
+      return ipcRenderer.invoke('copy:stop');
+    },
+    /** Without the main computer: this one takes its place, and the app starts again. */
+    takeOver: async (username, password) => {
+      const result = await ipcRenderer.invoke('copy:takeOver', username, password);
+      if (!result.success) throw new Error(result.error);
+    },
   },
 
   // ════════════════════════════════════════

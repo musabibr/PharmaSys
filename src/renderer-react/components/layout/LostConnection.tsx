@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Loader2, WifiOff } from 'lucide-react';
 import { ServerList, useSaveDevice } from '@/components/setup/device-connection';
 import { api } from '@/api';
+import { TakeOver } from './TakeOver';
 import type { DiscoveredServer, LostReason } from '@/api/types';
 
 const SEARCH_EVERY_MS = 8_000;
@@ -67,6 +68,7 @@ export function LostConnection({ reason }: { reason: LostReason | null }) {
       <p className="rounded-md bg-muted px-3 py-2 text-sm">
         {t('Nothing is lost or saved twice. If you were just saving something, it goes on by itself.')}
       </p>
+      {!outdated && <TakeOver />}
       {others.length > 0 && (
         <div className="space-y-2 border-t pt-3">
           <p className="text-sm">{t('Was the main computer replaced? Then choose the new one. It must have the data of your shop:')}</p>

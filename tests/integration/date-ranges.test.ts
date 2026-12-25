@@ -3,7 +3,7 @@
  * second of the 12th, in every list and report.
  */
 import { createTestContext, type TestContext } from '../helpers/test-db';
-import { ADMIN, cartLine, createTill } from '../helpers/till';
+import { ADMIN, cartLine, createTill, putOnDay } from '../helpers/till';
 import { addDaysISO, todayLocalISO } from '@core/common/dates';
 
 let ctx: TestContext;
@@ -19,7 +19,7 @@ afterEach(() => ctx.destroy());
 /** A sale of `quantity` boxes at 1,000 each, moved to another time. */
 async function soldAt(at: string, productId: number, quantity = 1) {
   const { sale } = await till.sell([cartLine(productId, { unit_price: 1000, quantity })]);
-  await run('UPDATE transactions SET created_at = ? WHERE id = ?', at, sale.id);
+  await putOnDay(ctx, sale.id, at);
   return sale;
 }
 

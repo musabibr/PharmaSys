@@ -7,6 +7,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { IpcRouter } from '../../transport/ipc/ipc-router';
 import type { ServiceContainer } from '../../core/services/index';
+import { sha256 } from '../../core/repositories/sql/backup.repository';
+import { nowLocal } from '../../core/common/dates';
 import { BusinessRuleError, ValidationError } from '../../core/types/errors';
 
 const NAME = 'PharmaSys Backup';
@@ -19,6 +21,34 @@ function openWindow(): BrowserWindow {
 
 export function registerBackupDialogs(router: IpcRouter, services: ServiceContainer, dataPath: string): void {
   const folder = path.join(dataPath, 'backups');
+
+  // The way out of the house: a stick or another disk. The window opens where the last copy went.
+  router.handle('copies:saveOutside', async (user) => {
+    const win = openWindow();
+    const { outside } = await services.copies.getPlaces();
+    const name = `PharmaSys ${nowLocal().slice(0, 16).replace(':', '-')}.bak`;
+    const { filePath, canceled } = await dialog.showSaveDialog(win, {
+      title: 'Save Backup As',
+      defaultPath: outside && fs.existsSync(outside.folder) ? path.join(outside.folder, name) : name,
+      filters: [{ name: NAME, extensions: ['bak'] }],
+    });
+    win.webContents.focus();
+    if (canceled || !filePath) return { saved: null };
+
+    const target = path.dirname(filePath);
+    try {
+      const copy = await services.copies.make();
+      await fs.promises.copyFile(copy.path, filePath);
+      const file = await fs.promises.open(filePath, 'r+');
+      try { await file.sync(); } finally { await file.close(); } // before the stick is pulled out
+      if (await sha256(filePath) !== copy.sha256) throw new Error('The file is damaged. Try another USB stick.');
+    } catch (err) {
+      throw new BusinessRuleError(`Failed to save backup: ${(err as Error).message}`);
+    }
+    if ((await fs.promises.stat(target)).dev === (await fs.promises.stat(dataPath)).dev) return { saved: filePath, sameDisk: true };
+    await services.copies.savedOutside(target, user!.id);
+    return { saved: filePath };
+  }, { adminOnly: true });
 
   router.handle('backup:saveAs', async (_user, source: string) => {
     if (path.dirname(path.resolve(source)) !== path.resolve(folder)) throw new ValidationError('Invalid backup source path');

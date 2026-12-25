@@ -12,7 +12,7 @@ declare global {
 }
 
 /** Logins live outside the database, and a restored backup replaces it. */
-const NOT_IN_THE_DATABASE = /^\/(auth|backups)(\/|$)/;
+const NOT_IN_THE_DATABASE = /^\/(auth|backups|copies)(\/|$)/;
 
 /** Makes sure that a change a device sends again, because no answer arrived, is saved once. See handle(). */
 export function onlyOnce(services: ServiceContainer): RequestHandler {

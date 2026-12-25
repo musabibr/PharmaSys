@@ -70,6 +70,26 @@ it('says that something may have been missed when the line was cut', async () =>
   stop();
 });
 
+it('notices by itself that the login has ended', async () => {
+  let isKnown = true;
+  const line = new AbortController();
+  const { api, stop } = await till({
+    fetch: async (url: string, init: RequestInit) => {
+      if (!String(url).includes('/live?')) return fetch(url, init);
+      if (isKnown) return fetch(url, { ...init, signal: AbortSignal.any([init.signal!, line.signal]) });
+      return Response.json({ error: 'Your session has ended. Please log in again.', code: 'SESSION_EXPIRED' }, { status: 401 });
+    },
+  });
+  const ended = jest.fn();
+  api.auth.onSessionExpired(ended);
+  isKnown = false; // another computer is the main one now
+  line.abort();
+  await until(() => ended.mock.calls.length > 0);
+  await new Promise((r) => { setTimeout(r, 200); });
+  expect(ended).toHaveBeenCalledTimes(1);
+  stop();
+});
+
 it('is for those who are logged in, and the list of devices for administrators', async () => {
   const client = await openLanClient(ctx.services);
   open.push(client);

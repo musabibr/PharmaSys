@@ -3,6 +3,7 @@ import * as path from 'path';
 import type { CorrectionRecord } from '../../core/repositories/sql/migrations/past-records-correction';
 import type { Recovery } from '../../core/repositories/sql/database-file';
 import { backupTime } from '../../core/repositories/sql/backup.repository';
+import { dayText, timeText } from '../../core/common/dates';
 
 export interface Message {
   type: 'info' | 'warning' | 'error';
@@ -101,6 +102,35 @@ export function backupFailedMessage(error: string, language?: string | null): Me
       'Your work is not affected, but there is no new backup of it. Check that the disk is not full. If this appears again, ask for help before relying on this computer.',
       'لم يتأثر عملك، لكن لا توجد نسخة احتياطية جديدة منه. تأكد من أن القرص غير ممتلئ. إذا ظهرت هذه الرسالة مرة أخرى فاطلب المساعدة قبل الاعتماد على هذا الجهاز.')}`,
     buttons: [ok(say)],
+  };
+}
+
+/** The first start after this computer has taken the place of the broken one. */
+export function tookOverMessage({ from, main }: { from: string; main: string }, language?: string | null): Message {
+  const say = speak(language);
+  const when = `${dayText(from)} ${timeText(from)}`;
+  return {
+    type: 'info',
+    title: say('Main computer', 'الجهاز الرئيسي'),
+    message: say('This computer is the main one now.', 'هذا الجهاز هو الرئيسي الآن.'),
+    detail: say(
+      `The data is from ${when}. What was entered after that on ${main} is missing: check the last sales, purchases and expenses, and enter them again.\n\nThe other computers find this one by themselves; everybody logs in again. When ${main} is repaired, it connects to this computer.`,
+      `البيانات محفوظة حتى ${when}. ما أُدخل بعد ذلك على ${main} مفقود: راجع آخر المبيعات والمشتريات والمصروفات وأدخلها مرة أخرى.\n\nتجد الأجهزة الأخرى هذا الجهاز وحدها، وعلى الجميع تسجيل الدخول من جديد. وعند إصلاح ${main} يتصل بهذا الجهاز.`),
+    buttons: [say('I understand', 'فهمت')],
+  };
+}
+
+/** While this main computer was away, another has gone on from a copy of its data. */
+export function replacedMessage(successor: string, language?: string | null): Message {
+  const say = speak(language);
+  return {
+    type: 'warning',
+    title: say('Main computer', 'الجهاز الرئيسي'),
+    message: say(`${successor} is the main computer now.`, `أصبح ${successor} هو الجهاز الرئيسي الآن.`),
+    detail: say(
+      `While this computer was away, the shop went on there with a copy of the data. With two main computers the shop would have two separate sets of stock and sales, so this one connects to ${successor} from now on. Its own data stays on it, but is not used any more.`,
+      `أثناء غياب هذا الجهاز استمر العمل هناك بنسخة من البيانات. مع جهازين رئيسيين سيكون للصيدلية مخزون ومبيعات منفصلان، لذلك يتصل هذا الجهاز بـ ${successor} من الآن فصاعدًا. تبقى بياناته محفوظة عليه لكنها لا تُستخدم بعد الآن.`),
+    buttons: [say(`Connect to ${successor}`, `الاتصال بـ ${successor}`), say('Close PharmaSys', 'إغلاق PharmaSys')],
   };
 }
 

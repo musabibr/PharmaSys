@@ -353,6 +353,25 @@ export interface Shift {
   total_expenses?: number;
 }
 
+/** A computer that keeps a copy of the data. */
+export interface CopyKeeper {
+  id: string;
+  name: string;
+  since: string;
+  /** When the copy that it has was made; null until the first has arrived. */
+  last: string | null;
+}
+
+/** Where the data of the shop is. */
+export interface CopyPlaces {
+  main: string;
+  keepers: CopyKeeper[];
+  /** The last copy that was saved on another disk, such as a USB stick. */
+  outside: { at: string; folder: string } | null;
+  /** If this computer broke now, too much would be lost. */
+  due: boolean;
+}
+
 /** The date of the main computer and the day of the last sale, when the two can't both be right. */
 export interface ClockDoubt {
   now: string;

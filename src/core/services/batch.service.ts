@@ -850,8 +850,10 @@ export class BatchService {
     const now = new Map((await this.repo.getLatestBatchPricingPerProduct()).map((p) => [p.product_id, p]));
     const changed = items.map((i) => now.get(i.product_id)).filter((p, i) => p && items[i].before !== undefined && items[i].before !== p.current_sell);
     if (changed[0]) {
-      const text = `The price of "${changed[0].product_name}" was changed to ${changed[0].current_sell} by somebody else in the meantime.`;
-      throw new ConflictError(changed.length > 1 ? `${text} Changed like this: ${changed.length} products.` : text);
+      const { product_name: name, current_sell: price } = changed[0];
+      throw new ConflictError(changed.length > 1
+        ? `The price of "${name}" was changed to ${price} by somebody else in the meantime. Changed like this: ${changed.length} products.`
+        : `The price of "${name}" was changed to ${price} by somebody else in the meantime.`);
     }
 
     let updatedBatches = 0;

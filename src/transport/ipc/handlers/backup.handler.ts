@@ -16,4 +16,11 @@ export function registerBackupHandlers(router: IpcRouter, services: ServiceConta
     await services.backup.restore(payload.filename, user!.id);
     return { success: true, restartRequired: true };
   }, { adminOnly: true });
+
+  router.handle('copies:getPlaces', async () => await services.copies.getPlaces(), { adminOnly: true });
+
+  router.handle('copies:remove', async (user, id: string) => {
+    await services.copies.remove(id, user!.id);
+    return await services.copies.getPlaces();
+  }, { adminOnly: true });
 }

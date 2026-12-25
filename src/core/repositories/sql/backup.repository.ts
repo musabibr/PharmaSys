@@ -16,6 +16,9 @@ const KEEP_DAYS   = 30;
 
 const PREFIX = 'pharmasys-backup-';
 
+/** The folder for copies that other computers are about to fetch. */
+const OUTGOING = 'outgoing';
+
 // Magic bytes for format detection
 const PORTABLE_MAGIC   = 'PSBK';
 const PORTABLE_VERSION = 1;
@@ -27,7 +30,7 @@ export function backupTime(filename: string): Date | null {
   return m && new Date(`${m[1]}:${m[2]}:${m[3]}.${m[4]}`);
 }
 
-async function sha256(file: string): Promise<string> {
+export async function sha256(file: string): Promise<string> {
   const hash = crypto.createHash('sha256');
   await pipeline(fs.createReadStream(file), hash);
   return hash.digest('hex');
@@ -49,18 +52,39 @@ export class BackupRepository implements IBackupRepository {
 
   // ── Create ─────────────────────────────────────────────────────────────────
 
-  /** Copy the database while it stays in use. The copy only counts once it has been checked. */
   async create(label?: string): Promise<BackupEntry> {
-    await fsp.mkdir(this.backupDir, { recursive: true });
+    const entry = await this._write(this.backupDir, label);
+    this._makeRoom();
+    return entry;
+  }
+
+  /** A copy for the computers that keep one. Only the newest stays here; whoever receives it checks it. */
+  async createOutgoing(): Promise<BackupEntry & { sha256: string }> {
+    const folder = path.join(this.backupDir, OUTGOING);
+    const entry = await this._write(folder, 'copy', false);
+    for (const file of await fsp.readdir(folder)) {
+      if (!file.startsWith(entry.filename)) await fsp.rm(path.join(folder, file), { force: true }).catch(() => { /* still being sent; next time */ });
+    }
+    return { ...entry, sha256: (await fsp.readFile(`${entry.path}.sha256`, 'utf-8')).split(' ')[0] };
+  }
+
+  /** Changes whenever something is saved, until the database is opened anew. */
+  async changes(): Promise<number> {
+    return (await this.base.getOne<{ n: number }>('SELECT total_changes() AS n'))!.n;
+  }
+
+  /** Copy the database while it stays in use. The copy only counts once it has been checked. */
+  private async _write(folder: string, label?: string, check = true): Promise<BackupEntry> {
+    await fsp.mkdir(folder, { recursive: true });
     const created_at = new Date().toISOString();
     const suffix   = label ? `-${label.replace(/[^a-zA-Z0-9]/g, '_')}` : '';
     const filename = `${PREFIX}${created_at.replace(/[:.]/g, '-')}${suffix}.bak`;
-    const filePath = path.join(this.backupDir, filename);
+    const filePath = path.join(folder, filename);
 
     const unfinished = `${filePath}.tmp`;
     try {
       await this.base.db.backup(unfinished);
-      await verifyCopy(unfinished);
+      if (check) await verifyCopy(unfinished);
       await fsp.writeFile(`${filePath}.sha256`, `${await sha256(unfinished)}  ${filename}\n`);
       await fsp.rename(unfinished, filePath);
     } catch (err) {
@@ -68,7 +92,6 @@ export class BackupRepository implements IBackupRepository {
       if (err instanceof AppError) throw err;
       throw new BusinessRuleError(`The backup could not be made: ${(err as Error).message}`);
     }
-    this._makeRoom();
     return { filename, path: filePath, size: (await fsp.stat(filePath)).size, created_at };
   }
 

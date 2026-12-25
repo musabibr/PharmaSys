@@ -89,10 +89,11 @@ export function todayLocalISO(): string {
   return toLocalISODate(new Date());
 }
 
-/** Now, as SQLite's datetime('now','localtime') writes it into every table. */
+/** A moment as SQLite's datetime('now','localtime') writes it into every table. */
+export const localTimestamp = (d: Date): string => `${toLocalISODate(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+
 export function nowLocal(): string {
-  const d = new Date();
-  return `${toLocalISODate(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+  return localTimestamp(new Date());
 }
 
 /** 2026-12-24 as it is read here: 24/12/2026. Slashes, because hyphens turn a date around in Arabic text. */

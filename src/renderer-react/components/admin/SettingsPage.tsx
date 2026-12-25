@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   Building2,
@@ -27,6 +28,7 @@ import { api } from '@/api';
 import { followShop } from '@/lib/language';
 import { SECURITY_QUESTIONS } from '@/lib/security-questions';
 import { useSettingsStore } from '@/stores/settings.store';
+import { DataPlaces } from './DataPlaces';
 import { useAuthStore } from '@/stores/auth.store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -159,6 +161,7 @@ function SettingsSkeleton() {
 export function SettingsPage() {
   const { t } = useTranslation();
   const confirm = useConfirm();
+  const location = useLocation();
   const loadSettings = useSettingsStore((s) => s.loadSettings);
   const currentUser = useAuthStore((s) => s.currentUser);
   const { getAvailableTours, startTour, isCompleted, resetAllTours } = useTourContext();
@@ -657,7 +660,7 @@ export function SettingsPage() {
   }
 
   const isAdmin = currentUser?.role === 'admin';
-  const defaultTab = isAdmin ? 'general' : 'security';
+  const defaultTab = isAdmin ? (location.state as { tab?: string } | null)?.tab ?? 'general' : 'security';
 
   if (initialLoading) {
     return <SettingsSkeleton />;
@@ -1042,6 +1045,8 @@ export function SettingsPage() {
         {isAdmin && (
           <TabsContent value="backup" className="flex-1 overflow-hidden">
             <div className="h-full overflow-y-auto p-4 space-y-4">
+              <DataPlaces />
+              <h2 className="border-t pt-4 text-base font-semibold">{t('Backups on the main computer')}</h2>
               <div className="flex items-center gap-3">
                 <Button
                   onClick={handleCreateBackup}

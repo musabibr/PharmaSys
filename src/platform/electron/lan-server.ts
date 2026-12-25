@@ -50,6 +50,13 @@ export class LanServer {
     return (await discoverServers(3000)).find((server) => server.id !== id && !own.has(server.ip));
   }
 
+  /** The computer that has gone on from a copy of the data here, while this one was away. */
+  async findSuccessor(): Promise<ServerInfo | undefined> {
+    const { id, turn } = identityOf(this.dataPath);
+    const isLater = (server: ServerInfo) => server.id === id && (server.turn ?? 0) > turn;
+    return (await discoverServers(3000, isLater)).find(isLater);
+  }
+
   async stop(): Promise<void> {
     if (!this.running) return;
     const { server, discovery } = this.running;

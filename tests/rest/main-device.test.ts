@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type { AddressInfo } from 'net';
 import type { Server } from 'http';
-import { PROTOCOL, identityOf } from '@transport/identity';
+import { PROTOCOL, becomeIdentity, identityOf } from '@transport/identity';
 import { createApp } from '@transport/rest/server';
 import type { LostReason, PharmaSysApi } from '@/api/types';
 import { createTestContext, type TestContext } from '../helpers/test-db';
@@ -27,13 +27,13 @@ const close = (server: Server) => new Promise<void>((resolve) => { server.close(
 
 /** A till with the network search of its main process. `seen`: what its screens are told. */
 function till(serverUrl: string, serverId = '', options: Parameters<typeof loadBridge>[1] = {}) {
-  const network: Array<{ id: string; ip: string; port: number }> = [];
+  const network: Array<{ id: string; ip: string; port: number; turn?: number }> = [];
   const remembered: unknown[] = [];
   const seen: Array<[boolean, LostReason | null]> = [];
   const { api } = loadBridge('preload-rest.js', {
     serverUrl, serverId, hurry: 50, ...options,
-    invoke: async (channel, arg) => {
-      if (channel === 'discovery:find') return network.find(({ id }) => id === arg) ?? null;
+    invoke: async (channel, arg, turn) => {
+      if (channel === 'discovery:find') return network.find((found) => found.id === arg && (found.turn ?? 0) >= Number(turn)) ?? null;
       if (channel === 'device:serverFound') remembered.push(arg);
       return undefined;
     },
@@ -45,7 +45,7 @@ const until = async (condition: () => boolean) => { for (let i = 0; i < 200 && !
 
 it('keeps its identity', () => {
   const { id, name } = identityOf(folder);
-  expect(identityOf(folder)).toEqual({ id, name });
+  expect(identityOf(folder)).toEqual({ id, name, turn: 0 });
   expect(fs.readFileSync(path.join(__dirname, '../../src/main/preload-rest.js'), 'utf8')).toContain(`const PROTOCOL = ${PROTOCOL};`);
 });
 
@@ -63,7 +63,36 @@ it('is followed to a new address, and everybody is still logged in', async () =>
 
   expect((await products).length).toBeGreaterThan(0);
   expect(seen).toEqual([[true, null], [false, 'silent'], [true, null]]);
-  expect(remembered).toEqual([{ host: '127.0.0.1', port: moved.port, id }]);
+  expect(remembered).toEqual([{ host: '127.0.0.1', port: moved.port, id, turn: 0 }]);
+  stop();
+});
+
+it('is not followed any more once another computer has taken its place', async () => {
+  const old = await start();
+  const { id, name } = identityOf(folder);
+  const { api, network, remembered, seen, stop } = till(old.url, id);
+  await api.auth.login('admin', 'admin123');
+
+  const copy = path.join(folder, 'copy');
+  fs.mkdirSync(copy);
+  becomeIdentity(copy, { id, name, turn: 0 });
+  const successor = await start(copy);
+  network.push({ id, ip: '127.0.0.1', port: successor.port, turn: 1 });
+  await close(old.server);
+  void api.products.getAll().catch(() => {}); // the login ended with the old one
+  await until(() => remembered.length > 0);
+  expect(remembered).toEqual([{ host: '127.0.0.1', port: successor.port, id, turn: 1 }]);
+
+  // The next morning the repaired computer is switched on first, at an address that is known.
+  await close(successor.server);
+  const repaired = await start(folder, successor.port);
+  void api.products.getAll().catch(() => {});
+  await until(() => seen[seen.length - 1][1] === 'another');
+  await close(repaired.server);
+  const back = await start(copy);
+  network.splice(0, 1, { id, ip: '127.0.0.1', port: old.port }, { id, ip: '127.0.0.1', port: back.port, turn: 1 });
+  await until(() => seen[seen.length - 1][0]);
+  expect(remembered[remembered.length - 1]).toEqual({ host: '127.0.0.1', port: back.port, id, turn: 1 });
   stop();
 });
 
@@ -71,7 +100,7 @@ it('is remembered when a till meets it for the first time', async () => {
   const main = await start();
   const { api, remembered, stop } = till(main.url);
   await api.auth.login('admin', 'admin123');
-  expect(remembered).toEqual([{ host: '127.0.0.1', port: main.port, id: identityOf(folder).id }]);
+  expect(remembered).toEqual([{ host: '127.0.0.1', port: main.port, id: identityOf(folder).id, turn: 0 }]);
   stop();
 });
 

@@ -18,6 +18,7 @@ export interface ServerInfo {
   app: 'pharmasys';
   /** Missing from versions before December 2026. */
   id?: string;
+  turn?: number;
   ip: string;
   port: number;
   name: string;
@@ -33,7 +34,7 @@ export interface ServerInfo {
  */
 export function startDiscoveryResponder(
   serverPort: number,
-  { id, name }: Identity,
+  { id, name, turn }: Identity,
 ): dgram.Socket {
   const { version } = require('../../package.json') as { version: string };
   const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
@@ -45,6 +46,7 @@ export function startDiscoveryResponder(
     const response: ServerInfo = {
       app: 'pharmasys',
       id,
+      turn,
       ip: getLanIp(),
       port: serverPort,
       name,
@@ -72,9 +74,9 @@ export function startDiscoveryResponder(
 /**
  * Broadcast a discovery request and collect server responses.
  * Returns an array of discovered servers (may be empty if none found).
- * With `wanted` it ends as soon as the server with this ID has answered.
+ * With `isWanted` it ends as soon as such a server has answered.
  */
-export function discoverServers(timeoutMs: number = 3000, wanted?: string): Promise<ServerInfo[]> {
+export function discoverServers(timeoutMs: number = 3000, isWanted?: (server: ServerInfo) => boolean): Promise<ServerInfo[]> {
   return new Promise((resolve) => {
     const found: ServerInfo[] = [];
     const seen = new Set<string>(); // deduplicate by ip:port
@@ -102,7 +104,7 @@ export function discoverServers(timeoutMs: number = 3000, wanted?: string): Prom
         if (seen.has(key)) return;
         seen.add(key);
         found.push(info);
-        if (wanted && info.id === wanted) {
+        if (isWanted?.(info)) {
           clearTimeout(timer);
           cleanup();
           resolve(found);

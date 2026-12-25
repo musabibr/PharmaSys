@@ -3,7 +3,7 @@
  * first one. The administrator goes through the sales that look like it.
  */
 import { createTestContext, type TestContext } from '../helpers/test-db';
-import { ADMIN, cartLine, createTill } from '../helpers/till';
+import { ADMIN, cartLine, createTill, putOnDay } from '../helpers/till';
 import type { Transaction } from '@core/types/models';
 
 let ctx: TestContext;
@@ -11,13 +11,14 @@ let till: ReturnType<typeof createTill>;
 beforeEach(async () => { ctx = await createTestContext(); till = createTill(ctx); });
 afterEach(() => ctx.destroy());
 
+const afterTen = (second: number) => new Date(Date.UTC(2026, 0, 5, 10, 0, second)).toISOString().slice(0, 19).replace('T', ' ');
+
 /** Sales at these seconds after ten o'clock. */
 async function sales(productId: number, seconds: number[], over: object = {}): Promise<Transaction[]> {
   const made: Transaction[] = [];
   for (const second of seconds) {
     const { sale } = await till.sell([cartLine(productId, { quantity: 2, ...over })]);
-    const time = new Date(Date.UTC(2026, 0, 5, 10, 0, second)).toISOString().slice(0, 19).replace('T', ' ');
-    await ctx.repos.base.run('UPDATE transactions SET created_at = ? WHERE id = ?', [time, sale.id]);
+    await putOnDay(ctx, sale.id, afterTen(second));
     made.push(sale);
   }
   return made;
@@ -98,7 +99,7 @@ it('puts pairs first that nothing else explains', async () => {
   const three = [a, b, c].map(({ product }) => cartLine(product.id));
   for (const second of [100, 130]) {
     const { sale } = await till.sell(three);
-    await ctx.repos.base.run(`UPDATE transactions SET created_at = datetime('2026-01-05 10:00:00', ? || ' seconds') WHERE id = ?`, [second, sale.id]);
+    await putOnDay(ctx, sale.id, afterTen(second));
   }
   await sales(d.product.id, [200, 203]);
   expect((await list()).map((pair) => [pair.seconds, pair.likely])).toEqual([[3, true], [30, true], [20, false]]);
@@ -164,7 +165,9 @@ it('searches old sales only once, and still finds new ones', async () => {
      SELECT 'OLD-' || i, 'sale', 1, 5000 + i, 'cash', '2026-01-05 09:00:00' FROM n`, []
   );
   expect(await list()).toEqual([]);
-  expect(Number(await ctx.services.settings.get('doubled_sales_searched'))).toBeGreaterThan(old.id);
+  const searched = await ctx.services.settings.get('doubled_sales_searched');
+  expect(Number(searched)).toBeGreaterThan(old.id);
+  await ctx.repos.settings.set('clock_confirmed_sale', searched!);
   const [first, second] = await sales(product.id, [200, 201]);
   expect(await pairs()).toEqual([[first.id, second.id]]);
   expect(await pairs()).toEqual([[first.id, second.id]]); // still open, so still listed

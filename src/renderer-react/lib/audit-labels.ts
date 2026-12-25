@@ -124,6 +124,10 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
 
   UPDATE_SETTING:           'Setting Updated',
   CONFIRM_CLOCK:            'Date Confirmed',
+  KEEP_COPY:                'Copy on a Second Computer Switched On',
+  STOP_COPY:                'Copy on a Second Computer Switched Off',
+  SAVE_COPY_OUTSIDE:        'Copy Saved on Another Disk',
+  GO_ON_FROM_COPY:          'Went on From a Copy',
   MANUAL_BACKUP:            'Backup Created',
   AUTO_BACKUP:              'Automatic Backup Created',
   RESTORE_BACKUP:           'Backup Restored',
@@ -189,6 +193,7 @@ export const FIELD_LABELS: Record<string, string> = {
   cash_amount: 'Cash Amount', bank_amount: 'Bank Amount', bank_name: 'Bank Name', reference_number: 'Reference Number',
   payment: 'Payment Method', payment_method: 'Payment Method', item_count: 'Number of Items', differences: 'Differences', adjusted: 'Stock Adjusted', left_out: 'Left Out', counted_at: 'Counted At',
   order_by: 'Counting Order', part_size: 'Products per Part', count_again: 'To Be Counted Again',
+  computer: 'Computer', folder: 'Folder', copy_from: 'Copy From', broken_computer: 'Computer Before',
   computer_date: 'Date of the Computer', last_sale: 'Last Sale',
   opening_amount: 'Opening Amount', expected_cash: 'Expected Cash', actual_cash: 'Actual Cash', variance: 'Variance', variance_type: 'Result',
 

@@ -4,9 +4,9 @@ import type {
   Batch, BulkCreateProductInput, CorrectedCount, CountableProduct, CountEntry, CountPart, CountPartDetails, CountRound, CountRoundDetails,
   CountRoundInput, CountRoundSummary, CreateBatchInput, CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry, FinishCount, ImportedRow,
   LookAlikePair, LookAlikeProduct, MergeOptions, MissingProduct, ProductMerge, UpdateBatchInput,
-  ArrivedItem, ClockDoubt, LowProduct, NeededItem, NeededItemInput, NeededUnit, TransferUse, HeldCart,
+  ArrivedItem, ClockDoubt, CopyPlaces, LowProduct, NeededItem, NeededItemInput, NeededUnit, TransferUse, HeldCart,
 } from '../../core/types/models';
-export type { ArrivedItem, Batch, BulkCreateProductInput, ClockDoubt, ImportedRow, LowProduct, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge, TransferUse };
+export type { ArrivedItem, Batch, BulkCreateProductInput, ClockDoubt, CopyPlaces, ImportedRow, LowProduct, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge, TransferUse };
 
 // ─── Domain types (public-facing subset from core/types/models.ts) ──────────
 // These are duplicated from the backend to decouple the Vite build pipeline.
@@ -1246,6 +1246,23 @@ export interface PharmaSysApi {
     restoreFromFile(): Promise<{ success: boolean; restartRequired?: boolean; error?: string }>;
   };
 
+  copies: {
+    /** Where the data is. Administrators only, like everything else here but the last. */
+    getPlaces(): Promise<CopyPlaces>;
+    /** That computer gets no more copies. */
+    remove(id: string): Promise<CopyPlaces>;
+    /** On a USB stick or another disk, chosen in a window of Windows. Only on the main computer. */
+    saveOutside(): Promise<{ saved: string | null; sameDisk?: boolean }>;
+    /** The copy that this computer keeps. Null on the main computer. */
+    getHere(): Promise<CopyHere | null>;
+    keepHere(): Promise<CopyHere>;
+    refreshHere(): Promise<CopyHere | null>;
+    /** Also deletes what is here. */
+    stopHere(id: string): Promise<CopyHere | null>;
+    /** The main computer is broken: go on with the copy here. The app starts again, as the main computer. */
+    takeOver(username: string, password: string): Promise<void>;
+  };
+
   suppliers: {
     getAll(includeInactive?: boolean): Promise<Supplier[]>;
     getById(id: number): Promise<Supplier>;
@@ -1425,6 +1442,14 @@ export interface PharmaSysApi {
   notifyReady(): void;
   onStartupRecurringGenerated(callback: (data: { count: number }) => void): void;
 
+}
+
+/** As in platform/electron/copy-keeper.ts */
+export interface CopyHere {
+  id: string | null;
+  /** The moment the copy is from. */
+  from: string | null;
+  problem: string | null;
 }
 
 /** `silent`: no answer. `another`: a different main device has its address. `…-old`: its version or this one has to be updated. */
