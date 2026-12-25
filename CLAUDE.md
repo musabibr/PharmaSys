@@ -97,6 +97,8 @@ Words that mean something specific:
 - `inventory_adjustments.quantity_base > 0` means stock was **removed**.
 - **Stock count**: an entry is compared with the records of the moment it was counted, not with those of the start or the end. Finishing books the difference, so sales in between stay deducted. A product is in one open count at a time.
 - **Order list** (`needed_items`): one list for the whole shop of what is needed, without a supplier. An invoice line ticks its product off (`OrderListService.arrived`); what is still missing stays only if the user keeps it. Purchase orders are from earlier versions and can only be read.
+- **Entries** (`stock_entries`): what came in without an invoice. Every batch has either an invoice line or an entry, so everything that ever moved adds up to the stock. `earlier`, `changed` and `unknown` were worked out once for the time before.
+- **Paying a supplier** (`supplier_payments`): one record per payment, its instalments point to it. `shift_id` is the drawer it was taken out of, and only that shift expects less cash. Paying isn't an expense: the profit doesn't change.
 - **Expiry** is stored as the last day of the month, `2099-12-31` means never. Expired is *before* today.
 
 Services receive the acting user as `userId`, and `role` or the whole user where a rule depends on it.
@@ -112,16 +114,29 @@ Use these, don't write them again. Everything in `core/common` is pure and works
 | Rule | Where |
 |------|-------|
 | Line totals, discounts, splitting a line over batches, refunds | `core/common/sale-math.ts` |
+| What of a sale can come back, and in which units | `core/common/goods-back.ts` |
+| The number that is scanned from a receipt | `core/common/receipt-code.ts`, its bars: `renderer-react/lib/barcode.ts` |
 | Totals of invoice lines | `core/common/purchase-lines.ts` |
+| What is owed to a supplier, how late it is, which instalments an amount pays | `core/common/supplier-debts.ts` |
 | Price and cost of a batch, price from a markup | `core/common/batch-prices.ts`, in SQL `repositories/sql/price-sql.ts` |
 | Rounding prices to shelf endings | `core/common/price-rounding.ts` |
+| What the first page asks somebody to do | `components/dashboard/to-do.ts`, from `DashboardService` |
+| Which days a period is compared with | `core/common/periods.ts` |
+| What counts as sold, cost, lost and spent, in SQL | `repositories/sql/report.repository.ts` |
+| The day as a message, the sums of the profit page | `components/reports/day-message.ts`, `components/reports/profit.ts` |
 | An invoice line meets a product: units, quantity, cost, price | `core/common/purchase-match.ts` |
-| Local days, typed dates | `core/common/dates.ts` |
+| Local days, typed dates and times | `core/common/dates.ts` |
+| Dates and times on the screen, always 25/12/2026 and 24 hours | `renderer-react/lib/when.ts`; a test refuses other ways |
 | Expiry dates | `core/common/expiry.ts` |
 | Settings that are numbers: default and limits | `core/common/number-settings.ts` |
 | Permission keys and what they include | `core/common/permissions.ts`, and `*-permissions.ts` for what one service call allows |
+| What somebody may do in plain sentences, and what a cashier, a pharmacist or a deputy usually may | `core/common/rights.ts`. Every new permission needs its sentence there |
+| The pages of the menu, and who may open them | `renderer-react/lib/menu.ts`, used by `Sidebar`, the routes and `ProtectedRoute` |
 | "All records" and "own records" permissions | `transport/own-records.ts` |
+| What to buy, how fast something sells, how long the stock lasts | `core/common/to-buy.ts`, asked through `OrderListService` |
+| Whose delivery is left of a batch, when goods go back to a supplier | `core/common/give-back.ts` |
 | Dividing the stock into parts to count | `core/common/count-parts.ts` |
+| What is still missing of what counts found, and the reasons the program gives to corrections | `core/common/stock-check.ts` |
 | Products with nearly the same name | `core/common/product-names.ts`, merging: `product-merge.ts` |
 | What was changed in a form, and conflicts | `core/common/edits.ts` |
 | Text typed with the other keyboard layout | `core/common/keyboard.ts` |
@@ -130,12 +145,21 @@ Use these, don't write them again. Everything in `core/common` is pure and works
 | SQLite constraint errors in plain words | `core/common/sql-errors.ts` |
 | Next receipt, purchase or order number | `repositories/sql/next-number.ts` |
 | Text search, "since / until this day" in SQL | `repositories/sql/search.ts` |
-| Printing (escapes everything), receipts | `renderer-react/lib/print.ts`, `lib/receipt.ts` |
+| Printing (escapes everything), receipts | `renderer-react/lib/print.ts`, `lib/receipt.ts`. Receipts go through `lib/print-receipt.ts`: the printer of this computer, or the print window |
 | Reading and writing Excel and CSV files | `renderer-react/lib/spreadsheet.ts` |
 | Typing in number boxes that show 0 | `components/ui/number-typing.ts`, used by `Input` |
+| New prices for many products at once | `components/inventory/price-rows.ts` |
+| What is typed in a long form and isn't saved yet | `renderer-react/hooks/useKept.ts` |
 | The cart that survives a restart | `renderer-react/lib/kept-cart.ts` |
 | An invoice typed by hand: lines, prices, what is still wrong | `components/purchases/fast-invoice.ts` |
 | Finding products while typing, the order list as a message and on paper | `components/purchases/order-list.ts` |
+| A payment to a supplier on the screen: what it pays, what is still missing | `components/purchases/pay-supplier.ts` |
+| When an invoice is due, in words | `components/purchases/due.ts` |
+| Old and new names of the purchase tabs, for links from other screens | `components/purchases/places.ts` |
+| The tabs of the Stock page, their earlier names, and who may open them | `components/inventory/places.ts` |
+| Which filter and page the product list begins with | `components/inventory/products/view.ts` |
+| Why something has to be bought, in words | `components/inventory/buy/buy.ts`, `lib/pace.ts` |
+| The message to a supplier about goods that expire soon | `components/inventory/batches/returns.ts` |
 | Suggested batch numbers | `renderer-react/lib/batch-number.ts` |
 | Quantities in packs and small units, typed or scanned into a count | `components/inventory/stock-count/quantities.ts` |
 | Which entries of a count are questioned, and what is asked | `components/inventory/stock-count/doubts.ts` |
@@ -153,11 +177,14 @@ Use these, don't write them again. Everything in `core/common` is pure and works
 | `src/core/services/index.ts` | `ServiceContainer` |
 | `src/core/services/transaction.service.ts` | Sale (FIFO), return, void |
 | `src/core/services/purchase.service.ts` | Invoices, instalments, parked lines, merging |
+| `src/core/services/supplier-payment.service.ts` | One payment for several invoices, out of a drawer, the bank or a pocket, and taking it back |
 | `src/core/services/order-list.service.ts` | What the shop needs, and what arrived of it |
 | `src/core/services/batch.service.ts` | Goods in, prices of all batches, damage, adjustments |
 | `src/core/services/batch-undo.ts` | Takes back what was done on the batches screen |
 | `src/core/services/cycle-count.service.ts` | Stock counts |
+| `src/core/services/stock-check.service.ts` | Is the stock right: what moved each product, and what is missing |
 | `src/core/services/count-round.service.ts` | Full counts in parts, over several days |
+| `src/core/services/copy.service.ts` | Who keeps a copy of the data. Not in the database: that would travel with it |
 | `src/core/events/live-updates.ts` | Tells all screens what others changed. A new table needs its topic here |
 
 ### Transport and platform
@@ -169,12 +196,14 @@ Use these, don't write them again. Everything in `core/common` is pure and works
 | `src/transport/rest/server.ts` | `createApp()`: mounts all routes, limits strangers and wrong passwords |
 | `src/transport/rest/sessions.ts` | Who is logged in on the LAN |
 | `src/transport/middleware/` | `auth.middleware.ts`, `route-helpers.ts` (`handle`, `filtersFrom`), `error-handler.ts` |
-| `src/transport/identity.ts` | ID of the main computer, and `PROTOCOL`: raise it (also in `preload-rest.js`) when old and new versions can't work together |
+| `src/transport/identity.ts` | ID and turn of the main computer (a computer that takes over keeps the ID and has the next turn), and `PROTOCOL`: raise it (also in `preload-rest.js`) when old and new versions can't work together |
 | `src/transport/limits.ts` | The largest request |
 | `src/transport/discovery.ts` | Finds the server on the network (UDP) |
-| `src/platform/electron/main.ts` | Starts everything: database, licence, window, timers, device mode |
-| `src/platform/electron/` | `window-bar.ts` (keys, zoom, colours of the window buttons), `lan-server.ts`, `firewall.ts`, `backup-dialogs.ts`, `pdf-file.ts`, `startup-messages.ts`, `error-log.ts` |
-| `src/license/` | Activation. Don't change without being asked: installed licences depend on it |
+| `src/platform/electron/start.ts` | The first file that runs. Decides between the next two, and never loads both |
+| `src/platform/electron/main.ts` | Starts the shop: database, licence, window, timers, device mode |
+| `src/platform/electron/practice.ts` | Practice mode: the same program as a process of its own (`practice-launcher.ts` starts and ends it), with its data in `<userData>/practice`. No network, no backups, no copies. Its rules and the invented pharmacy are in `src/core/practice/`; the marks on everything that leaves it in `renderer-react/lib/practice.ts` |
+| `src/platform/electron/` | `app-window.ts` (the window of both), `window-bar.ts` (keys, zoom, colours of the window buttons), `lan-server.ts`, `copy-keeper.ts` (a till keeps a copy, and takes over), `windows-command.ts` (asks Windows, without a window), `firewall.ts`, `backup-dialogs.ts`, `hidden-page.ts` (a page nobody sees, for the next two), `pdf-file.ts`, `receipt-printer.ts` (prints without a window, one receipt after the other), `startup-messages.ts`, `error-log.ts` |
+| `src/license/` | Activation, and the number of the computer; `tests/unit/license/machine-id.test.ts` goes through every case. Don't change without being asked: installed licences depend on it |
 
 ### Renderer (`src/renderer-react/`)
 
@@ -187,12 +216,13 @@ React 18, Vite 5, Tailwind CSS 3, Shadcn/ui, Zustand, react-i18next, Recharts.
 | `api/index.ts` | `api`: `window.api` with its error messages in the user's language |
 | `stores/` | `auth`, `cart`, `products` (cached list), `settings`, `shift`, `ui` |
 | `hooks/` | `usePermission`, `useAnyPermission`, `useDebounce`, `useStable` (for memoized rows), `useLiveRefresh` (shared screens), `useIdleLock`, … |
-| `components/ui/` | Shadcn/ui plus our own: `useConfirm`, `usePrompt`, `DateField`, `ExpiryInput`, `QtyInput`, `DataPagination`, `FileDropZone` |
+| `components/ui/` | Shadcn/ui plus our own: `useConfirm`, `usePrompt`, `DateField`, `ExpiryInput`, `QtyInput`, `Choice`, `DataPagination`, `FileDropZone` |
 | `components/layout/` | `WindowBar` (top edge of the window, on Windows only: `h-screen` already leaves room for it), shell, menu, `PageBoundary` (a page that fails keeps the menu and the cart) |
-| `components/pos/` | Till. `lib/checkout.ts` builds the sale that is sent |
-| `components/inventory/` | Tabs, forms, import. `stock-count/` is the stock count, `batches/` the screen for batches and expiry |
-| `components/purchases/` | Invoices. `OrderListTab` is the order list, `FastInvoiceTab` the invoice typed by hand. `CreatePurchaseFlow` (from a file) and `AddItemsDialog` share `ReviewStep`, `MatchStep` and `useInvoiceLines` |
-| `components/finance/`, `reports/`, `admin/`, `setup/`, `auth/`, `dashboard/` | The other pages and their dialogs |
+| `components/pos/` | Till. `useTill` is everything that happens between two customers, `selling.ts` what a scan puts into the cart, `pay.ts` how a sale is paid, `scanner.ts` tells a scanner from a person. `lib/checkout.ts` builds the sale that is sent |
+| `components/receipt-printer/` | The button Print of a receipt, and the choice of the printer |
+| `components/inventory/` | Tabs, forms, import. `products/` belongs to the product list, `buy/` is what to buy, `stock-count/` the stock count, `stock-check/` whether the stock is right, `batches/` the screen for batches and expiry |
+| `components/purchases/` | Four tabs: `InvoicesTab`, `NewInvoiceTab`, `OrderListTab`, `SuppliersTab`. `PaySupplierDialog` is the only place to pay. `OrderListTab` is the order list, `FastInvoiceTab` the invoice typed by hand. `CreatePurchaseFlow` (from a file) and `AddItemsDialog` share `ReviewStep`, `MatchStep` and `useInvoiceLines` |
+| `components/finance/`, `reports/`, `admin/`, `setup/`, `auth/`, `dashboard/` | The other pages and their dialogs. `finance/goods-back/` finds a sale and takes goods back |
 | `tours/` | Guided tours, remembered per user |
 
 Where a screen has rules of its own, they are in a plain `.ts` file next to it (`lines.ts`, `match.ts`, `import-rows.ts`, `count.ts`, `price-entry.ts`) and tested in `tests/unit/renderer`.
@@ -201,7 +231,7 @@ Where a screen has rules of its own, they are in a plain `.ts` file next to it (
 
 | Path | Purpose |
 |------|---------|
-| `tests/helpers/better-sqlite3-node.ts` | Stands in for better-sqlite3, which is built for Electron, on Node's own SQLite. Needs Node 22.16 or later |
+| `tests/helpers/better-sqlite3-node.ts` | Stands in for better-sqlite3, on Node's own SQLite. Needs Node 22.16 or later |
 | `tests/helpers/test-db.ts` | `createTestContext()`: the real services on an in-memory database |
 | `tests/helpers/till.ts` | `createTill(ctx)`: stock, sell and give back through the real cart |
 | `tests/helpers/mocks.ts` | Mock repositories and event bus, sample records |
@@ -386,12 +416,12 @@ What was found and fixed, and what was left on purpose, is in `issues.md`. Still
 
 | Item | Note |
 |------|------|
-| Electron 28 | No longer gets security updates. An upgrade needs testing on Windows |
+| Electron 45 | Gets security updates until the end of April 2027. Then the next version is due |
 | `xlsx` 0.18.5 | Known vulnerabilities in reading files; the fixed version isn't on npm |
-| `ValuationTab`, `DiagnosticsTab` | Exist, but no menu opens them |
+| `ValuationTab` | Exists, but no menu opens it |
 | PostgreSQL | `repositories/pg` is a start only |
 | `must_change_password` | Asked for by the screens, not enforced by the server |
-| Device ID | Read with `wmic`, which new Windows 11 versions no longer have. A change would invalidate activated licences |
+| Device ID | From `wmic`, or from PowerShell where that is missing. Never change how it is made: it would invalidate activated licences |
 
 ---
 
