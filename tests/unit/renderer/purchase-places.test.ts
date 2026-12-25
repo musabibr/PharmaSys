@@ -1,6 +1,6 @@
 /** The purchases page: where a call of it leads, what its list asks for, and when money is due in words. */
 import { placeOf } from '@/components/purchases/places';
-import { ALL_INVOICES, askedFor } from '@/components/purchases/invoice-list';
+import { ALL_INVOICES, askedFor, notesText } from '@/components/purchases/invoice-list';
 import { dueTone, dueWords } from '@/components/purchases/due';
 import { addUp, whomFirst } from '@/components/purchases/debts';
 import type { SupplierDebt } from '@/api/types';
@@ -88,4 +88,11 @@ describe('when money is due', () => {
     expect(dueTone('2026-12-31', 7, today)).toBe('soon');
     expect(dueTone('2027-01-01', 7, today)).toBe('later');
   });
+});
+
+it('says in words how far the total of an invoice is from its lines', () => {
+  const t = (text: string, { amount }: { amount: string }) => text.replace('{{amount}}', amount);
+  expect(notesText('Paid late\n[Delta: -15,000 SDG]', t)).toBe('Paid late\nThe total is 15,000 less than the lines together.');
+  expect(notesText('[Delta: +500]', t)).toBe('The total is 500 more than the lines together.');
+  expect(notesText('Nothing', t)).toBe('Nothing');
 });

@@ -2815,5 +2815,7 @@
   "Proof of payment": "إيصال دفع",
   "Received by (name and signature)": "المستلم (الاسم والتوقيع)",
   "Payments": "الدفعات",
-  "entered by {{name}}": "أدخلها {{name}}"
+  "entered by {{name}}": "أدخلها {{name}}",
+  "The total is {{amount}} more than the lines together.": "المجموع أكثر من مجموع العناصر بمقدار {{amount}}.",
+  "The total is {{amount}} less than the lines together.": "المجموع أقل من مجموع العناصر بمقدار {{amount}}."
 }

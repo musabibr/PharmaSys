@@ -29,3 +29,11 @@ export function askedFor({ search, show, supplierId, days }: InvoiceFilters): Pu
     ...(days.end && { end_date: days.end }),
   };
 }
+
+/** Notes for reading. The server writes down there, in short, how far the total of an invoice is from its lines. */
+export const notesText = (notes: string, t: (text: string, values: { amount: string }) => string): string => notes.replace(
+  /\[Delta: ([+-])([\d,.]+)(?: SDG)?\]/g,
+  (_, sign: string, amount: string) => (sign === '+'
+    ? t('The total is {{amount}} more than the lines together.', { amount })
+    : t('The total is {{amount}} less than the lines together.', { amount })),
+);

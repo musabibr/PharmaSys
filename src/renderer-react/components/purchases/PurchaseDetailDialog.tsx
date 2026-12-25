@@ -19,6 +19,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { DueDay } from './DueDay';
 import { EditPurchaseDialog } from './EditPurchaseDialog';
 import { quantityOf, useInvoiceActions } from './invoice-actions';
+import { notesText } from './invoice-list';
 
 const LINES_PER_PAGE = 20;
 
@@ -196,7 +197,7 @@ export function PurchaseDetailDialog({ id, changes, onClose, onChanged, onPay }:
                 {purchase.notes && (
                   <section>
                     <h3 className="mb-1 text-sm font-semibold">{t('Notes')}</h3>
-                    <p className="whitespace-pre-line text-sm"><bdi>{purchase.notes}</bdi></p>
+                    <p className="whitespace-pre-line text-sm"><bdi>{notesText(purchase.notes, t)}</bdi></p>
                   </section>
                 )}
               </div>
