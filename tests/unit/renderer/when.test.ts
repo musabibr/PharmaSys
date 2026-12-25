@@ -47,6 +47,7 @@ it('is the only way in which the screens write dates and amounts', () => {
   const own = (fs.readdirSync(root, { recursive: true }) as string[]).filter((file) => /\.tsx?$/.test(file) && !allowed.includes(file)).flatMap((file) => (
     fs.readFileSync(path.join(root, file), 'utf8').split('\n')
       .map((line, i) => `${file}:${i + 1} ${line.trim()}`)
-      .filter((line) => /toLocale(Date|Time)String|toLocaleString\((\)|\[|undefined)|type="(date|time|month|datetime-local)"/.test(line))));
+      // Also as it is stored: {item.last_generated_date}
+      .filter((line) => /toLocale(Date|Time)String|toLocaleString\((\)|\[|undefined)|type="(date|time|month|datetime-local)"|(^|[>}( ])\$?\{[\w.?!]+_(date|at)( *(\?\?|\|\|)[^}]*)?\}/.test(line))));
   expect(own).toEqual([]);
 });

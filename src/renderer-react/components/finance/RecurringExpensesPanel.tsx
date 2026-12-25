@@ -45,6 +45,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { dayText } from '@/lib/when';
 import { Combobox } from '@/components/ui/combobox';
 import { addDaysISO, todayLocalISO } from '../../../core/common/dates';
 
@@ -88,7 +89,7 @@ function getItemStatus(item: RecurringExpense): {
 
 /** Compute the next due date for display */
 function computeNextDue(item: RecurringExpense): string {
-  if (!item.is_active) return '—';
+  if (!item.is_active) return '';
 
   const today = todayLocalISO();
 
@@ -356,10 +357,10 @@ export function RecurringExpensesPanel({
                         {item.payment_method === 'bank_transfer' ? t('Bank Transfer') : t('Cash')}
                       </TableCell>
                       <TableCell className="hidden lg:table-cell text-sm text-muted-foreground">
-                        {item.last_generated_date ?? t('Never')}
+                        {dayText(item.last_generated_date) || t('Never')}
                       </TableCell>
                       <TableCell className="hidden lg:table-cell text-sm tabular-nums">
-                        {nextDue}
+                        {dayText(nextDue) || '–'}
                       </TableCell>
                       <TableCell>
                         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_CLASSES[status.color]}`}>
