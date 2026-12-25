@@ -18,6 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { DayMessageButton } from '@/components/reports/DayMessage';
 import { DataPagination } from '@/components/ui/data-pagination';
 import {
   Table,
@@ -1439,20 +1440,24 @@ export function ShiftsPage() {
 
   // A shift that another page leads to, once: not again on the way back.
   useEffect(() => {
-    const shiftId = (location.state as { shiftId?: number } | null)?.shiftId;
-    if (!shiftId) return;
+    const { shiftId, dayMessage } = (location.state ?? {}) as { shiftId?: number; dayMessage?: boolean };
+    if (!shiftId && !dayMessage) return;
     navigate(location.pathname, { replace: true, state: null });
+    if (!shiftId) return;
     api.shifts.getReport(shiftId).then(({ shift }) => { if (shift) handleSelectShift(shift); }, (err: Error) => { toast.error(err.message); });
   }, [location.state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">{t('Shifts')}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t('Manage shift operations, cash withdrawals, and review shift history.')}
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">{t('Shifts')}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t('Manage shift operations, cash withdrawals, and review shift history.')}
+          </p>
+        </div>
+        <DayMessageButton isAsked={!!location.state?.dayMessage} />
       </div>
 
       {/* Current Shift Card */}

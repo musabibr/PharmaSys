@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
+import { usePermission } from '@/hooks/usePermission';
 import { toast } from 'sonner';
 import { useShiftStore } from '@/stores/shift.store';
 import { api } from '@/api';
@@ -163,6 +165,9 @@ export function CloseShiftDialog({ open, onOpenChange, onComplete }: CloseShiftD
   const varianceInfo = varianceLabel(variance, t);
   const notesRequired = hasVariance && actualValid;
 
+  const navigate = useNavigate();
+  const maySendDay = usePermission('reports.dashboard');
+
   // ---- Submit handler ----
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -177,7 +182,8 @@ export function CloseShiftDialog({ open, onOpenChange, onComplete }: CloseShiftD
         parsedActual,
         notes.trim() || undefined
       );
-      toast.success(t('Shift closed successfully'));
+      toast.success(t('Shift closed successfully'), maySendDay
+        ? { duration: 10_000, action: { label: t('Send the day'), onClick: () => navigate('/shifts', { state: { dayMessage: true } }) } } : undefined);
       onOpenChange(false);
       onComplete();
     } catch (err: unknown) {

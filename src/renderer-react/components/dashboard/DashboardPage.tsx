@@ -9,11 +9,13 @@ import { readKept, writeKept } from '@/hooks/useKept';
 import { refreshWhileUsed } from '@/hooks/useLiveRefresh';
 import { useStable } from '@/hooks/useStable';
 import { hasAnyPermission, resolvePermissions } from '@/lib/permissions';
-import { cn, formatAmount, isolated } from '@/lib/utils';
+import { cn, isolated } from '@/lib/utils';
 import { weekdayText } from '@/lib/when';
 import { useAuthStore } from '@/stores/auth.store';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { DayMessageButton } from '@/components/reports/DayMessage';
+import { BestSellers, Figures, LastDays } from './Figures';
 import { linesOf, type Line } from './to-do';
 
 const REFRESH_SECONDS = 120;
@@ -21,7 +23,7 @@ const NEWS_KEPT = 200;
 
 const DOT: Record<Line['tone'], string> = { red: 'bg-destructive', amber: 'bg-amber-500', grey: 'bg-muted-foreground/50' };
 
-/** What somebody should do today, the most important first. What is done is gone. */
+/** How the shop is doing, and what somebody should do today: the most important first, and what is done is gone. */
 export function DashboardPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -63,20 +65,15 @@ export function DashboardPage() {
   const lines = today && linesOf(today.todo, { t, seen: new Set(seen), may: (...keys) => hasAnyPermission(user.role, permissions, keys) });
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
-      <header data-tour="home-day" className="flex flex-wrap items-end justify-between gap-4">
+    <div className={cn('mx-auto flex w-full flex-col gap-5', today?.sold ? 'max-w-6xl' : 'max-w-4xl')}>
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">
             {hour < 12 ? t('Good morning, {{name}}', { name }) : hour < 17 ? t('Good afternoon, {{name}}', { name }) : t('Good evening, {{name}}', { name })}
           </h1>
           <p className="mt-0.5 text-sm text-muted-foreground">{weekdayText(new Date(), i18n.language)}</p>
         </div>
-        {today?.sold && (
-          <div className="text-end">
-            <p className="text-sm text-muted-foreground">{t('Sold today')}</p>
-            <p className="text-3xl font-bold leading-tight tabular-nums">{formatAmount(today.sold.today)}</p>
-          </div>
-        )}
+        <DayMessageButton />
       </header>
 
       {error && (
@@ -86,8 +83,11 @@ export function DashboardPage() {
         </p>
       )}
 
+      {today && <Figures today={today} />}
+
+      <div className="flex flex-wrap items-start gap-5">
       {!lines ? !error && <Skeleton className="h-80 w-full" /> : (
-        <section data-tour="home-todo" className="overflow-hidden rounded-lg border bg-card">
+        <section data-tour="home-todo" className="min-w-[26rem] flex-[3] overflow-hidden rounded-lg border bg-card">
           {lines.length === 0 ? (
             <div className="flex flex-col items-center gap-1 px-6 py-14 text-center">
               <CircleCheck className="mb-2 h-11 w-11 text-success" strokeWidth={1.75} aria-hidden />
@@ -118,20 +118,14 @@ export function DashboardPage() {
           )}
         </section>
       )}
+        {today?.sold && (
+          <div className="flex min-w-72 flex-[2] flex-col gap-5">
+            <LastDays days={today.sold.days} />
+            <BestSellers best={today.sold.best} />
+          </div>
+        )}
+      </div>
 
-      {(today?.sold || today?.stock) && (
-        <dl data-tour="home-figures" className="flex flex-wrap gap-x-8 gap-y-2 px-1 text-sm">
-          {[
-            ...(today.sold ? [[t('Sales today'), today.sold.sales], [t('Sold this month'), today.sold.month]] as const : []),
-            ...(today.stock ? [[t('Goods in stock, what they cost'), today.stock.cost], [t('Goods in stock, what they sell for'), today.stock.retail]] as const : []),
-          ].map(([label, amount]) => (
-            <div key={label}>
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className="text-base font-semibold tabular-nums">{formatAmount(amount)}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
     </div>
   );
 }

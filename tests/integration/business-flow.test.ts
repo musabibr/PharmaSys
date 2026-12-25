@@ -301,12 +301,6 @@ describe('Settings', () => {
 // ─── Reports ─────────────────────────────────────────────────────────────────
 
 describe('Reports', () => {
-  it('cash flow report works', async () => {
-    const today = todayLocalISO();
-    const report = await ctx.services.report.getCashFlow(today, today);
-    expect(report).toBeDefined();
-  });
-
   it('reorder recommendations return array', async () => {
     const recs = await ctx.services.report.getReorderRecommendations();
     expect(Array.isArray(recs)).toBe(true);

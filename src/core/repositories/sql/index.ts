@@ -31,6 +31,7 @@ import { ProductPurchaseHistoryRepository } from './product-purchase-history.rep
 import { SavedRequestRepository }       from './saved-request.repository';
 import { DoubledSaleRepository }        from './doubled-sale.repository';
 import { DashboardRepository }          from './dashboard.repository';
+import { DayRepository }                from './day.repository';
 
 export interface Repositories {
   base:        BaseRepository;
@@ -58,6 +59,7 @@ export interface Repositories {
   savedRequest:       SavedRequestRepository;
   doubledSale:        DoubledSaleRepository;
   dashboard:          DashboardRepository;
+  day:                DayRepository;
   purchaseOrder:      PurchaseOrderRepository;
   neededItem:         NeededItemRepository;
   productPurchaseHistory: ProductPurchaseHistoryRepository;
@@ -100,6 +102,7 @@ export function createRepositories(
     savedRequest:     new SavedRequestRepository(base),
     doubledSale:      new DoubledSaleRepository(base),
     dashboard:        new DashboardRepository(base),
+    day:              new DayRepository(base),
     purchaseOrder:    new PurchaseOrderRepository(base),
     neededItem:       new NeededItemRepository(base),
     productPurchaseHistory: new ProductPurchaseHistoryRepository(base),
@@ -133,4 +136,5 @@ export {
   SavedRequestRepository,
   DoubledSaleRepository,
   DashboardRepository,
+  DayRepository,
 };

@@ -3,27 +3,28 @@ import type { CycleCountRepository }  from '../repositories/sql/cycle-count.repo
 import type { DashboardRepository }   from '../repositories/sql/dashboard.repository';
 import type { ReportRepository }      from '../repositories/sql/report.repository';
 import type { SettingsRepository }    from '../repositories/sql/settings.repository';
+import type { ShiftRepository }       from '../repositories/sql/shift.repository';
 import type { CopyService }           from './copy.service';
 import type { CountRoundService }     from './count-round.service';
+import { bestOf, type DayService }    from './day.service';
 import type { DoubledSaleService }    from './doubled-sale.service';
 import type { OrderListService }      from './order-list.service';
 import type { SupplierPaymentService } from './supplier-payment.service';
-import type { DueDebt, SupplierDebt, ToDo, Today, UserPublic } from '../types/models';
+import type { ToDo, Today, UserPublic } from '../types/models';
 import { stockCost }                  from '../common/batch-prices';
 import { addDaysISO, todayLocalISO }  from '../common/dates';
+import { PAGINATION }                 from '../common/constants';
 import { numberSetting }              from '../common/number-settings';
+import { periodBefore }               from '../common/periods';
 import { STOCK_COUNT_PERMISSIONS, hasAnyPermission, resolvePermissions, type PermissionKey } from '../common/permissions';
 
 /** A drawer that was wrong, or goods that were found: news for so many days, today included. */
 const NEWS_DAYS = 3;
 
-/** What a supplier can ask for by tomorrow. */
-function dueSoon({ supplier, late_15, late_30, late_more, late_since, next }: SupplierDebt, tomorrow: string): DueDebt[] {
-  const isNext = next !== null && next.due_date <= tomorrow;
-  const due = late_since ?? (isNext ? next.due_date : null);
-  if (!due) return [];
-  return [{ supplier_id: supplier?.id ?? null, supplier: supplier?.name ?? null, due, amount: late_15 + late_30 + late_more + (isNext ? next.amount : 0) }];
-}
+/** The days of the small chart. */
+const CHART_DAYS = 14;
+
+const firstOfMonth = (day: string): string => `${day.slice(0, 8)}01`;
 
 /** The first page: how the day goes, and what somebody should do. */
 export class DashboardService {
@@ -38,6 +39,8 @@ export class DashboardService {
     private readonly orderList:        OrderListService,
     private readonly doubledSales:     DoubledSaleService,
     private readonly copies:           CopyService,
+    private readonly day:              DayService,
+    private readonly shifts:           ShiftRepository,
   ) {}
 
   /** Only what this user may see, and where they can do something about it. */
@@ -45,14 +48,15 @@ export class DashboardService {
     const permissions = resolvePermissions(user);
     const may = (...keys: PermissionKey[]) => hasAnyPermission(user.role, permissions, keys);
     const today = todayLocalISO();
-    const [sold, month] = may('finance.view_totals')
-      ? [await this.repo.getSold(today, today), await this.repo.getSold(`${today.slice(0, 8)}01`, today)] : [];
     return {
-      ...(sold && month && { sold: { today: sold.amount, sales: sold.sales, month: month.amount } }),
+      ...(may('finance.view_totals') && { sold: await this._sold(today) }),
+      ...(may('reports.profit_loss', 'reports.cash_flow') && { left: await this._left(today) }),
+      ...(may('finance.shifts.view') && { drawers: await this._drawers() }),
+      ...(may('purchases.view', 'purchases.manage') && { owed: (await this.supplierPayments.getDebts()).reduce((sum, { owed }) => sum + owed, 0) }),
       ...(may('inventory.view_costs') && { stock: await this.reports.getStockWorth() }),
       todo: {
         ...(may('inventory.batches.view', 'inventory.expiry_alerts') && await this._expired(may('inventory.view_costs'))),
-        ...(may('purchases.view', 'purchases.manage') && { debts: await this._debts(addDaysISO(today, 1)) }),
+        ...(may('purchases.view', 'purchases.manage') && { debts: await this.supplierPayments.getDue(addDaysISO(today, 1)) }),
         ...(may('finance.shifts.view') && {
           drawers: await this.repo.getWrongDrawers(addDaysISO(today, 1 - NEWS_DAYS)), forgotten_shifts: await this.repo.getForgottenShifts(),
         }),
@@ -69,16 +73,38 @@ export class DashboardService {
     };
   }
 
+  private async _sold(today: string): Promise<NonNullable<Today['sold']>> {
+    const { amount, sales } = await this.repo.getSold(today, today);
+    const from = firstOfMonth(today);
+    const before = periodBefore({ from, to: today });
+    const earlier = await this.repo.getSold(before.from, before.to);
+    const perDay = new Map((await this.repo.getSoldPerDay(addDaysISO(today, 1 - CHART_DAYS), today)).map((day) => [day.date, day.amount]));
+    const products = await this.reports.getProfitProducts(addDaysISO(today, -6), today);
+    return {
+      today: amount, sales, usual: await this.day.getUsual(today),
+      month: (await this.repo.getSold(from, today)).amount,
+      month_before: earlier.sales > 0 ? { ...before, amount: earlier.amount } : null,
+      days: Array.from({ length: CHART_DAYS }, (_, i) => addDaysISO(today, i + 1 - CHART_DAYS)).map((date) => ({ date, amount: perDay.get(date) ?? 0 })),
+      best: bestOf(products, 5),
+    };
+  }
+
+  private async _left(today: string): Promise<NonNullable<Today['left']>> {
+    const days = await this.reports.getProfitDays(firstOfMonth(today), today);
+    return { today: days.find(({ date }) => date === today)?.left ?? 0, month: days.reduce((sum, { left }) => sum + left, 0) };
+  }
+
+  private async _drawers(): Promise<NonNullable<Today['drawers']>> {
+    const { data } = await this.shifts.getAll({ status: 'open', limit: PAGINATION.MAX_LIMIT });
+    let cash = 0;
+    for (const { id } of data) cash += (await this.shifts.getExpectedCash(id)).expected_cash;
+    return { cash, open: data.length };
+  }
+
   private async _expired(withCosts: boolean): Promise<Pick<ToDo, 'expired'>> {
     const batches = await this.batches.getExpired();
     const worth = Math.round(batches.reduce((sum, b) => sum + stockCost(b, b.conversion_factor ?? 1), 0));
     return { expired: { batches: batches.length, ...(withCosts && { worth }) } };
-  }
-
-  /** Who waits longest comes first. */
-  private async _debts(tomorrow: string): Promise<DueDebt[]> {
-    return (await this.supplierPayments.getDebts()).flatMap((debt) => dueSoon(debt, tomorrow))
-      .sort((a, b) => a.due.localeCompare(b.due) || b.amount - a.amount);
   }
 
   private async _runningOut(): Promise<Pick<ToDo, 'running_out'>> {

@@ -174,9 +174,10 @@ describe('money out of the drawer', () => {
     const store = await supplier();
     await invoice(store, [1, 80_000]);
     await ctx.services.shift.open(ADMIN, 50_000);
-    const [profit, expenses] = [await ctx.services.report.getProfitLoss(today, today), await rows('expenses')];
+    const left = async () => (await ctx.services.report.getProfit(today, today, await ctx.services.user.getById(ADMIN))).left;
+    const [profit, expenses] = [await left(), await rows('expenses')];
     await pay(store, 30_000, drawer);
-    expect(await ctx.services.report.getProfitLoss(today, today)).toEqual(profit);
+    expect(await left()).toBe(profit);
     expect(await rows('expenses')).toEqual(expenses);
   });
 

@@ -440,11 +440,11 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     // ════════════════════════════════════════
 
     reports: {
-        cashFlow: (startDate, endDate) =>
-            invoke('reports:cashFlow', { startDate, endDate }),
+        getProfit: (from, to) =>
+            invoke('reports:getProfit', from, to),
 
-        profitLoss: (startDate, endDate) =>
-            invoke('reports:profitLoss', { startDate, endDate }),
+        getDay: (date) =>
+            invoke('reports:getDay', date),
 
         reorderRecommendations: () =>
             invoke('reports:reorderRecommendations'),
@@ -738,6 +738,8 @@ contextBridge.exposeInMainWorld('api', answersFailures({
             invoke('pdf:parsePython', buffer),
         save: (html, name) =>
             invoke('pdf:save', html, name),
+        openWhatsApp: () =>
+            invoke('whatsapp:open'),
     },
 
     // ════════════════════════════════════════

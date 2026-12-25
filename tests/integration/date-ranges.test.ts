@@ -67,17 +67,13 @@ describe('between two days', () => {
     expect(at((await audit.getAll({ ...range })).data)).toEqual(expected);
   });
 
-  it('cash flow and profit & loss', async () => {
-    const cashFlow = await ctx.services.report.getCashFlow(START, END);
-    expect(cashFlow).toMatchObject({
-      total_sales: 6000, cost_of_goods_sold: 3600, sales_by_payment: [{ payment_method: 'cash', total: 6000, count: 2 }],
+  it('the profit', async () => {
+    const profit = await ctx.services.report.getProfit(START, END, await ctx.services.user.getById(ADMIN));
+    expect(profit).toMatchObject({
+      sales: 6000, cost: 3600, left: 2400, payments: [{ payment_method: 'cash', amount: 6000, count: 2 }],
+      days: [{ date: START, sales: 2000, left: 800 }, { date: END, sales: 4000, left: 1600 }],
+      products: [{ sold_base: 6, sales: 6000, cost: 3600 }],
     });
-    const { dailyData, topProducts } = await ctx.services.report.getProfitLoss(START, END);
-    expect(dailyData).toEqual([
-      { date: START, sales: 2000, returns: 0, profit: 800 },
-      { date: END,   sales: 4000, returns: 0, profit: 1600 },
-    ]);
-    expect(topProducts).toMatchObject([{ total_sold: 6, revenue: 6000, profit: 2400 }]);
   });
 });
 
@@ -89,7 +85,7 @@ it('the first page counts today from midnight and the month from its first day',
   await soldAt(`${first} 00:00:00`, product.id, 2);
   await soldAt(`${today} 00:00:00`, product.id, 4);
   const { sold } = await ctx.services.dashboard.getToday(await ctx.services.user.getById(ADMIN));
-  expect(sold).toEqual({ today: today === first ? 6000 : 4000, sales: today === first ? 2 : 1, month: 6000 });
+  expect(sold).toMatchObject({ today: today === first ? 6000 : 4000, sales: today === first ? 2 : 1, month: 6000 });
 });
 
 describe('dead capital', () => {

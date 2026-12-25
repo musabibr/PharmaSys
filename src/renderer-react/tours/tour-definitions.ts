@@ -59,10 +59,10 @@ export const TOURS: TourDefinition[] = [
         position: 'top',
       },
       {
-        id: 'home-day',
-        target: '[data-tour="home-day"]',
-        title: 'Sold today',
-        text: 'What was sold since midnight, without what came back.',
+        id: 'home-figures',
+        target: '[data-tour="home-figures"]',
+        title: 'How the shop is doing',
+        text: 'Click on a number to see what is behind it.',
         position: 'bottom',
       },
     ],
@@ -263,58 +263,32 @@ export const TOURS: TourDefinition[] = [
     ],
   },
 
-  // ─── 9. Cash Flow Report Tour ─────────────────────────────────────────────
-  {
-    id: 'cash-flow',
-    name: 'Cash Flow Report',
-    description: 'Understand your cash flow analysis',
-    route: '/cash-flow',
-    requiredPermission: 'reports.cash_flow',
-    steps: [
-      {
-        id: 'report-daterange',
-        target: '[data-tour="report-daterange"]',
-        title: 'Date Range',
-        text: 'Select the reporting period to analyze. Choose from presets or set a custom range.',
-        position: 'bottom',
-      },
-      {
-        id: 'report-summary',
-        target: '[data-tour="report-summary"]',
-        title: 'Cash Flow Summary',
-        text: 'Key figures: total revenue, expenses, and net cash flow for the selected period.',
-        position: 'bottom',
-      },
-      {
-        id: 'report-chart',
-        target: '[data-tour="report-chart"]',
-        title: 'Visual Breakdown',
-        text: 'The chart shows cash movement over time — helping you spot trends and patterns.',
-        position: 'top',
-      },
-    ],
-  },
-
-  // ─── 10. Profit & Loss Report Tour ────────────────────────────────────────
+  // ─── 9. Profit Tour ───────────────────────────────────────────────────────
   {
     id: 'profit-loss',
     name: 'Profit',
-    description: 'Analyze your profitability',
+    description: 'See what is left for you after everything is paid',
     route: '/profit',
-    requiredPermission: 'reports.profit_loss',
     steps: [
       {
-        id: 'pl-summary',
-        target: '[data-tour="pl-summary"]',
-        title: 'Profit Summary',
-        text: 'See gross profit, cost of goods sold, expenses, and net profit at a glance.',
+        id: 'profit-days',
+        target: '[data-tour="profit-days"]',
+        title: 'Which days?',
+        text: 'Choose the days, or one of the buttons such as this month.',
         position: 'bottom',
       },
       {
-        id: 'pl-chart',
-        target: '[data-tour="pl-chart"]',
-        title: 'Profit Trend',
-        text: 'The daily trend chart helps you understand how profitability changes over time.',
+        id: 'profit-sum',
+        target: '[data-tour="profit-sum"]',
+        title: 'What is left for you',
+        text: 'From the sales go off what the goods cost, what was broken or expired, and the expenses. The rest is your profit.',
+        position: 'bottom',
+      },
+      {
+        id: 'profit-parts',
+        target: '[data-tour="profit-parts"]',
+        title: 'Where it comes from',
+        text: 'Day by day, product by product, the expenses, and how cash and bank moved.',
         position: 'top',
       },
     ],

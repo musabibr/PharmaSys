@@ -348,8 +348,10 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
 
   // Reports
   await ask('dashboard.getToday');
-  await ask('reports.cashFlow', from, today);
-  await ask('reports.profitLoss', from, today);
+  await ask('reports.getProfit', from, today);
+  await ask('reports.getProfit', today, from);
+  await ask('reports.getDay');
+  await ask('reports.getDay', from);
   await ask('reports.reorderRecommendations');
   await ask('reports.deadCapital', 1);
   await ask('reports.deadCapital', 3000);

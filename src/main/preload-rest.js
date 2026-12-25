@@ -578,11 +578,11 @@ contextBridge.exposeInMainWorld('api', answersFailures({
   // ════════════════════════════════════════
 
   reports: {
-    cashFlow: async (startDate, endDate) =>
-      get(`/api/v1/reports/cash-flow?startDate=${startDate}&endDate=${endDate}`),
+    getProfit: async (from, to) =>
+      get(`/api/v1/reports/profit${qs({ from, to })}`),
 
-    profitLoss: async (startDate, endDate) =>
-      get(`/api/v1/reports/profit-loss?startDate=${startDate}&endDate=${endDate}`),
+    getDay: async (date) =>
+      get(`/api/v1/reports/day${qs({ date })}`),
 
     reorderRecommendations: async () =>
       get('/api/v1/reports/reorder'),
@@ -896,6 +896,7 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     parsePython: onServerOnly('PDF parsing is only available on the server device'),
     // This computer writes the file, not the server.
     save: async (html, name) => ipcRenderer.invoke('pdf:save', html, name),
+    openWhatsApp: async () => ipcRenderer.invoke('whatsapp:open'),
   },
 
   windowBar: {

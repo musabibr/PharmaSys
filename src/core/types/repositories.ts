@@ -13,7 +13,7 @@ import type {
   CashExchange, CashExchangeFilters, CreateCashExchangeInput,
   HeldCart, HeldSale, InventoryAdjustment, AdjustmentFilters, AdjustmentType,
   AuditLog, AuditLogFilters, Setting,
-  CashFlowReport, ProfitLossReport,
+  Profit, ProfitDay, ProfitProduct,
   ReorderRecommendation, DeadCapitalItem,
   InventoryValuationResult, InventoryValuationFilters,
   ReturnedQuantityMap,
@@ -287,8 +287,11 @@ export interface IHeldSaleRepository {
 // ─── Report ───
 
 export interface IReportRepository {
-  getCashFlow(startDate: string, endDate: string): Promise<CashFlowReport>;
-  getProfitLoss(startDate: string, endDate: string): Promise<ProfitLossReport>;
+  getProfitDays(from: string, to: string): Promise<ProfitDay[]>;
+  getProfitProducts(from: string, to: string): Promise<ProfitProduct[]>;
+  getExpenseKinds(from: string, to: string): Promise<NonNullable<Profit['expense_kinds']>>;
+  getMoneyMoved(from: string, to: string): Promise<NonNullable<Profit['money']>>;
+  getPaymentMethods(from: string, to: string): Promise<NonNullable<Profit['payments']>>;
   getReorderRecommendations(): Promise<ReorderRecommendation[]>;
   getDeadCapital(daysThreshold: number): Promise<DeadCapitalItem[]>;
   getInventoryValuation(filters: InventoryValuationFilters): Promise<InventoryValuationResult>;

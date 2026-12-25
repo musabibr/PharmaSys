@@ -720,6 +720,8 @@ app.whenReady().then(async () => {
 
     registerPdfSaving();
     registerWindowBar(isDev);
+    // The program, or in the browser where it isn't installed
+    ipcMain.handle('whatsapp:open', () => shell.openExternal(app.getApplicationNameForProtocol('whatsapp://') ? 'whatsapp://send' : 'https://web.whatsapp.com/'));
     ipcMain.handle('clock:open', () => shell.openExternal('ms-settings:dateandtime'));
 
     // ── IPC handler for device config (available in all modes) ───────────

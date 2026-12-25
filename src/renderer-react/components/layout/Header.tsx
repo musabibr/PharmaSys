@@ -41,7 +41,6 @@ const INNER_PAGES: Record<string, string> = {
   '/inventory/quick-entry': 'Quick Stock Entry',
   '/inventory/price-update': 'Change Prices',
   '/stock-ledger': 'Stock Ledger',
-  '/cash-flow': 'Cash Flow Report',
 };
 
 interface HeaderProps {

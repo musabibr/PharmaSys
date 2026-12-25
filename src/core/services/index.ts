@@ -22,6 +22,7 @@ import { CashExchangeService } from './cash-exchange.service';
 import { ClockService }            from './clock.service';
 import { HeldSaleService }    from './held-sale.service';
 import { ReportService }      from './report.service';
+import { DayService }         from './day.service';
 import { DashboardService }   from './dashboard.service';
 import { AuditService }       from './audit.service';
 import { SettingsService }    from './settings.service';
@@ -53,6 +54,7 @@ export class ServiceContainer {
   private _heldSale?:   HeldSaleService;
   private _report?:     ReportService;
   private _dashboard?:  DashboardService;
+  private _day?:        DayService;
   private _audit?:      AuditService;
   private _settings?:   SettingsService;
   private _backup?:     BackupService;
@@ -196,7 +198,8 @@ export class ServiceContainer {
 
   get report(): ReportService {
     return (this._report ??= new ReportService(
-      this.repos.report
+      this.repos.report,
+      this.repos.base,
     ));
   }
 
@@ -212,6 +215,17 @@ export class ServiceContainer {
       this.orderList,
       this.doubledSale,
       this.copies,
+      this.day,
+      this.repos.shift,
+    ));
+  }
+
+  get day(): DayService {
+    return (this._day ??= new DayService(
+      this.repos.day,
+      this.repos.dashboard,
+      this.repos.report,
+      this.supplierPayment,
     ));
   }
 

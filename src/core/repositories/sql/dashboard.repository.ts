@@ -15,6 +15,14 @@ export class DashboardRepository {
     ))!;
   }
 
+  /** The same for each day on which something was sold or came back. */
+  async getSoldPerDay(from: string, until: string): Promise<Array<{ date: string; amount: number }>> {
+    return await this.base.getAll(
+      `SELECT DATE(created_at) AS date, SUM(CASE transaction_type WHEN 'sale' THEN total_amount WHEN 'return' THEN -total_amount ELSE 0 END) AS amount
+       FROM transactions WHERE is_voided = 0 AND ${sinceDay('created_at')} AND ${untilDay('created_at')} GROUP BY 1 ORDER BY 1`, [from, until]
+    );
+  }
+
   /** Shifts closed since this day with more or less in the drawer than expected, the newest first. */
   async getWrongDrawers(since: string): Promise<WrongDrawer[]> {
     return await this.base.getAll<WrongDrawer>(

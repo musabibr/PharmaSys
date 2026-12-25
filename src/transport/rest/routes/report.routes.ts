@@ -11,16 +11,12 @@ export function reportRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.dashboard.getToday(req.user!) });
   }));
 
-  router.get('/cash-flow', requireMicroPerm('reports.cash_flow'), handle(async (req, res) => {
-    res.json({ data: await services.report.getCashFlow(
-      String(req.query.startDate ?? ''), String(req.query.endDate ?? '')
-    )});
+  router.get('/day', requireMicroPerm('reports.dashboard'), handle(async (req, res) => {
+    res.json({ data: await services.day.getDay(filtersFrom<{ date?: string }>(req).date, req.user!) });
   }));
 
-  router.get('/profit-loss', requireMicroPerm('reports.profit_loss'), handle(async (req, res) => {
-    res.json({ data: await services.report.getProfitLoss(
-      String(req.query.startDate ?? ''), String(req.query.endDate ?? '')
-    )});
+  router.get('/profit', requireAnyMicroPerm(['reports.profit_loss', 'reports.cash_flow']), handle(async (req, res) => {
+    res.json({ data: await services.report.getProfit(String(req.query.from ?? ''), String(req.query.to ?? ''), req.user!) });
   }));
 
   router.get('/reorder', requireAnyMicroPerm(['inventory.reorder', 'inventory.low_stock']), handle(async (_req, res) => {

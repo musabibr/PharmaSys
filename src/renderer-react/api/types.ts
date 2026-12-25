@@ -4,7 +4,7 @@ import type {
   Batch, BulkCreateProductInput, CorrectedCount, CountableProduct, CountEntry, CountPart, CountPartDetails, CountRound, CountRoundDetails,
   CountRoundInput, CountRoundSummary, CreateBatchInput, CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry, FinishCount, ImportedRow,
   LookAlikePair, LookAlikeProduct, MergeOptions, MissingProduct, ProductMerge, UpdateBatchInput,
-  ArrivedItem, ClockDoubt, CopyPlaces, LowProduct, ToDo, Today, WrongDrawer, NeededItem, NeededItemInput, NeededUnit, TransferUse, HeldCart,
+  ArrivedItem, ClockDoubt, CopyPlaces, LowProduct, DueDebt, ToDo, Today, WrongDrawer, NeededItem, NeededItemInput, NeededUnit, TransferUse, HeldCart,
   Drawer, OpenInvoice, PaidFrom, PaySupplierInput, SupplierDebt, SupplierPayment,
 } from '../../core/types/models';
 export type { ToDo, Today, WrongDrawer, ArrivedItem, Batch, BulkCreateProductInput, ClockDoubt, CopyPlaces, ImportedRow, LowProduct, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge, TransferUse };
@@ -449,34 +449,82 @@ export interface AuditEntry {
 
 // ─── Report types ───────────────────────────────────────────────────────────
 
-export interface CashFlowReport {
-  total_sales: number;
-  total_returns: number;
-  net_sales: number;
-  cost_of_goods_sold: number;
-  gross_profit: number;
-  gross_margin: number;
-  operational_expenses: number;
-  supplier_payments: number;
-  net_profit: number;
-  net_margin: number;
-  cash_sales: number;
-  bank_sales: number;
-  cash_returns: number;
-  cash_expenses: number;
-  bank_expenses: number;
-  sales_by_payment: Array<{ payment_method: string; total: number; count: number }>;
+/** What was earned, always the same four steps down to what is left. */
+export interface ProfitSums {
+  /** Without what came back. */
+  sales: number;
+  /** What the sold goods cost. */
+  cost: number;
+  /** What broken and expired goods had cost. */
+  losses: number;
+  /** Without deleted ones, and without payments to suppliers: those are in the cost of the goods. */
+  expenses: number;
+  /** sales − cost − losses − expenses */
+  left: number;
 }
 
-export interface ProfitLossReport {
-  dailyData: Array<{
-    date: string;
+export interface ProfitDay extends ProfitSums { date: string }
+
+export interface ProfitProduct {
+  product_id: number;
+  name: string;
+  parent_unit: string;
+  child_unit: string;
+  conversion_factor: number;
+  /** In small units, without what came back. */
+  sold_base: number;
+  sales: number;
+  cost: number;
+  /** What the sales below cost have lost. */
+  lost: number;
+}
+
+/** What came in, or went out when it is negative. */
+export interface MoneyMoved { cash: number; bank: number }
+
+export interface Profit extends ProfitSums {
+  from: string;
+  to: string;
+  /** The days before that it is compared with, or null if there was nothing yet. */
+  before: { from: string; to: string; sales: number; left: number } | null;
+  /** Only days on which something happened. With the right to see "Profit & Loss", like the next two. */
+  days?: ProfitDay[];
+  products?: ProfitProduct[];
+  expense_kinds?: Array<{ category: string; count: number; amount: number }>;
+  /** With the right to see "Cash Flow". */
+  money?: Record<'sales' | 'returns' | 'expenses' | 'suppliers' | 'exchanges', MoneyMoved>;
+  payments?: Array<{ payment_method: PaymentMethod; count: number; amount: number }>;
+}
+
+/** What is worth telling about a day. A part is missing if this user may not see it. */
+export interface DayReport {
+  date: string;
+  /** The time of now, while the day isn't over. */
+  until: string | null;
+  sold?: {
+    /** Without what came back, like the next two. */
+    amount: number;
+    cash: number;
+    banks: Array<{ name: string | null; amount: number }>;
     sales: number;
-    returns: number;
-    profit: number;
-  }>;
-  expensesByCategory: Array<{ category: string; total: number }>;
-  topProducts: Array<{ name: string; total_sold: number; revenue: number; profit: number }>;
+    came_back: number;
+    /** What is sold on such a weekday; null while the day isn't over, or if that isn't known yet. */
+    usual: number | null;
+    /** The three products that brought in most. */
+    best: Array<{ name: string; amount: number }>;
+  };
+  expenses?: Array<{ name: string; amount: number }>;
+  /** What is left of the day, as on the profit page. */
+  left?: number;
+  drawers?: Array<{ username: string; is_open: boolean; variance: number; notes: string | null }>;
+  below_cost?: Array<{ name: string; lost: number }>;
+  found?: Array<{ name: string; username: string }>;
+  thrown_away?: Array<{ name: string; type: 'damage' | 'expiry'; cost?: number }>;
+  /** These three only for today and yesterday. */
+  bills?: DueDebt[];
+  sold_out?: string[];
+  /** Can still be sold today, but not after this month. */
+  expiring?: string[];
 }
 
 export interface ProductSaleFilters {
@@ -1202,8 +1250,9 @@ export interface PharmaSysApi {
   };
 
   reports: {
-    cashFlow(startDate: string, endDate: string): Promise<CashFlowReport>;
-    profitLoss(startDate: string, endDate: string): Promise<ProfitLossReport>;
+    getProfit(from: string, to: string): Promise<Profit>;
+    /** Without a day: the last one on which something happened. */
+    getDay(date?: string): Promise<DayReport>;
     reorderRecommendations(): Promise<ReorderRecommendation[]>;
     deadCapital(days: number): Promise<DeadCapitalItem[]>;
     inventoryValuation(filters?: unknown): Promise<InventoryValuationResult>;
@@ -1391,6 +1440,8 @@ export interface PharmaSysApi {
     parsePython(buffer: ArrayBuffer): Promise<PythonPdfParsedRow[]>;
     /** Asks where to save the page. `saved` is false when the user changed their mind. */
     save(html: string, name: string): Promise<{ saved: boolean; path?: string }>;
+    /** Opens WhatsApp, or its page in the browser. The text has to be pasted there. */
+    openWhatsApp(): Promise<void>;
   };
 
   /** The window of this program, on this computer. */

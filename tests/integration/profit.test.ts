@@ -1,7 +1,7 @@
 /** Every report has to show the same profit for the same sales. */
 import { createTestContext, type TestContext } from '../helpers/test-db';
 import { ADMIN, cartLine, cash, createTill } from '../helpers/till';
-import { todayLocalISO } from '@core/common/dates';
+import { addDaysISO, todayLocalISO } from '@core/common/dates';
 
 let ctx: TestContext;
 let till: ReturnType<typeof createTill>;
@@ -13,16 +13,18 @@ beforeEach(async () => {
 });
 afterEach(() => ctx.destroy());
 
+const boss = async () => await ctx.services.user.getById(ADMIN);
+const profit = async (from = today, to = today) => await ctx.services.report.getProfit(from, to, await boss());
+
 async function profits() {
-  const cashFlow = await ctx.services.report.getCashFlow(today, today);
-  const pl = await ctx.services.report.getProfitLoss(today, today);
+  const { left, days, products } = await profit();
   return {
-    cashFlow: cashFlow.gross_profit,
-    daily: pl.dailyData.reduce((s, d) => s + d.profit, 0),
-    topProducts: pl.topProducts.reduce((s, p) => s + p.profit, 0),
+    left,
+    daily: days!.reduce((s, d) => s + d.left, 0),
+    products: products!.reduce((s, p) => s + p.sales - p.cost, 0),
   };
 }
-const all = (profit: number) => ({ cashFlow: profit, daily: profit, topProducts: profit });
+const all = (sum: number) => ({ left: sum, daily: sum, products: sum });
 
 it('takes a checkout discount off the profit everywhere', async () => {
   const { product } = await till.stock({ price: 5000, cost: 3500 });
@@ -35,7 +37,7 @@ it('counts the full cost of strips from a box whose cost does not divide evenly'
   const { product } = await till.stock({ price: 1500, cost: 1000, cf: 3 });
   await till.sell([cartLine(product.id, { unit_price: 500, quantity: 30, unit_type: 'child' })]);
   expect(await profits()).toEqual(all(5000));
-  expect((await ctx.services.report.getCashFlow(today, today)).cost_of_goods_sold).toBe(10_000);
+  expect((await profit()).cost).toBe(10_000);
 });
 
 it('gives back the profit of what is returned', async () => {
@@ -67,10 +69,10 @@ it('leaves out expenses that were deleted', async () => {
   const { data } = await ctx.services.expense.getAll({ start_date: today, end_date: today });
   await ctx.services.expense.delete(data.find((e) => e.id !== kept.id)!.id, ADMIN, 'admin', 'Booked by mistake');
 
-  const cashFlow = await ctx.services.report.getCashFlow(today, today);
-  expect(cashFlow).toMatchObject({ operational_expenses: 300, cash_expenses: 300 });
-  const pl = await ctx.services.report.getProfitLoss(today, today);
-  expect(pl.expensesByCategory).toEqual([{ category: category.name, total: 300 }]);
+  expect(await profit()).toMatchObject({
+    expenses: 300, left: -300, expense_kinds: [{ category: category.name, count: 1, amount: 300 }],
+    money: { expenses: { cash: -300, bank: 0 } },
+  });
 });
 
 it('counts the full cost of strips sold before decimals were kept', async () => {
@@ -83,4 +85,63 @@ it('counts the full cost of strips sold before decimals were kept', async () => 
   const back = await till.giveBack(sale.id, batchIds[0], 30);
   await ctx.repos.base.exec(`UPDATE transaction_items SET gross_profit = 9990 - 15000 WHERE transaction_id = ${back.id}`);
   expect(await profits()).toEqual(all(0));
+});
+
+it('takes off what broken and expired goods had cost, until that is taken back', async () => {
+  const { product, batchIds: [id] } = await till.stock({ price: 900, cost: 600, cf: 3, batches: [30] });
+  await till.sell([cartLine(product.id, { unit_price: 900 })]);
+  await ctx.services.batch.reportDamage(id, 4, 'Fell down', 'damage', ADMIN);
+  await ctx.services.batch.reportDamage(id, 2, 'Too old', 'expiry', ADMIN);
+  expect(await profit()).toMatchObject({ sales: 900, cost: 600, losses: 1200, expenses: 0, left: -900 });
+
+  const { data } = await ctx.services.batch.getAdjustments({ product_id: product.id });
+  await ctx.services.batch.reverseAdjustment(data.find((a) => a.type === 'damage')!.id, ADMIN);
+  expect(await profit()).toMatchObject({ losses: 400, left: -100 });
+});
+
+it('is not changed by a stock count, a voided sale, an exchange or paying a supplier', async () => {
+  const { product, batchIds: [id] } = await till.stock({ price: 900, cost: 600, batches: [30] });
+  await till.sell([cartLine(product.id, { unit_price: 900 })]);
+  const { sale } = await till.sell([cartLine(product.id, { unit_price: 900 })]);
+  await ctx.services.transaction.voidTransaction(sale.id, 'By mistake', ADMIN, true);
+  const batch = await ctx.services.batch.getById(id);
+  await ctx.services.batch.update(id, { quantity_base: 20, version: batch.version, reason: 'Counted' } as any, ADMIN);
+  await ctx.repos.base.run("INSERT INTO cash_exchanges (user_id, bank_name, reference_number, bank_amount, cash_amount) VALUES (?, 'Bank', 'R', 550, 500)", [ADMIN]);
+  await ctx.repos.base.run("INSERT INTO purchases (purchase_number, purchase_date, total_amount, total_paid, payment_status, user_id) VALUES ('P-1', ?, 700, 700, 'paid', ?)", [today, ADMIN]);
+  const { id: purchase } = (await ctx.repos.base.getOne<{ id: number }>("SELECT id FROM purchases WHERE purchase_number = 'P-1'"))!;
+  await ctx.repos.base.run("INSERT INTO purchase_payments (purchase_id, due_date, amount, is_paid, paid_date, paid_amount, payment_method) VALUES (?, ?, 700, 1, ?, 700, 'bank_transfer')", [purchase, today, today]);
+
+  expect(await profit()).toMatchObject({
+    sales: 900, cost: 600, losses: 0, expenses: 0, left: 300,
+    money: { sales: { cash: 900, bank: 0 }, returns: { cash: 0, bank: 0 }, expenses: { cash: 0, bank: 0 }, suppliers: { cash: 0, bank: -700 }, exchanges: { cash: -500, bank: 550 } },
+    payments: [{ payment_method: 'cash', count: 1, amount: 900 }],
+  });
+});
+
+it('says which products were sold below cost, but not for a pound of rounding', async () => {
+  const cheap = await till.stock({ price: 1000, cost: 600 });
+  const strips = await till.stock({ price: 1000, cost: 1000, cf: 3 }); // 333 for a strip that cost 333.333
+  await till.sell([cartLine(cheap.product.id, { unit_price: 1000, quantity: 2, discount_percent: 50 })]);
+  await till.sell([cartLine(strips.product.id, { unit_price: 333, quantity: 3, unit_type: 'child' })]);
+  const lost = Object.fromEntries((await profit()).products!.map((p) => [p.product_id, p.lost]));
+  expect(lost).toEqual({ [cheap.product.id]: 200, [strips.product.id]: 0 });
+});
+
+it('compares with the days before, if there were any', async () => {
+  const { product } = await till.stock({ price: 1000, cost: 600 });
+  const { sale } = await till.sell([cartLine(product.id, { unit_price: 1000, quantity: 2 })]);
+  expect((await profit()).before).toBeNull();
+  await ctx.repos.base.run('UPDATE transactions SET created_at = ? WHERE id = ?', [`${addDaysISO(today, -7)} 12:00:00`, sale.id]);
+  expect((await profit()).before).toEqual({ from: addDaysISO(today, -7), to: addDaysISO(today, -7), sales: 2000, left: 800 });
+  await expect(profit(today, addDaysISO(today, -1))).rejects.toMatchObject({ statusCode: 400 });
+  await expect(profit('x', today)).rejects.toMatchObject({ statusCode: 400 });
+});
+
+it('shows each part to those who could see it on the old pages', async () => {
+  const parts = async (permission: string) => {
+    const { id } = await ctx.services.user.create({ username: permission.slice(8), full_name: 'Mona', password: 'secret-123', role: 'pharmacist', permissions: [permission] } as any, ADMIN);
+    return Object.keys(await ctx.services.report.getProfit(today, today, await ctx.services.user.getById(id))).slice(8);
+  };
+  expect(await parts('reports.profit_loss')).toEqual(['days', 'products', 'expense_kinds']);
+  expect(await parts('reports.cash_flow')).toEqual(['money', 'payments']);
 });

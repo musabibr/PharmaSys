@@ -3,13 +3,13 @@ import type { ServiceContainer } from '../../../core/services/index';
 import type { InventoryValuationFilters, PurchaseReportFilters } from '../../../core/types/models';
 
 export function registerReportHandlers(router: IpcRouter, services: ServiceContainer): void {
-  router.handle('reports:cashFlow', async (_user, payload: { startDate: string; endDate: string }) => {
-    return await services.report.getCashFlow(payload.startDate, payload.endDate);
-  }, { permission: 'reports.cash_flow' });
+  router.handle('reports:getDay', async (user, date?: string) => {
+    return await services.day.getDay(date, user!);
+  }, { permission: 'reports.dashboard' });
 
-  router.handle('reports:profitLoss', async (_user, payload: { startDate: string; endDate: string }) => {
-    return await services.report.getProfitLoss(payload.startDate, payload.endDate);
-  }, { permission: 'reports.profit_loss' });
+  router.handle('reports:getProfit', async (user, from: string, to: string) => {
+    return await services.report.getProfit(from, to, user!);
+  }, { anyPermission: ['reports.profit_loss', 'reports.cash_flow'] });
 
   router.handle('reports:reorderRecommendations', async (_user) => {
     return await services.report.getReorderRecommendations();

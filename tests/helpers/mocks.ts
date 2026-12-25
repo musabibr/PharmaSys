@@ -257,8 +257,6 @@ export function createMockHeldSaleRepo() {
 
 export function createMockReportRepo() {
   return {
-    getCashFlow: jest.fn().mockResolvedValue(undefined),
-    getProfitLoss: jest.fn().mockResolvedValue(undefined),
     getReorderRecommendations: jest.fn().mockResolvedValue([]),
     getDeadCapital: jest.fn().mockResolvedValue([]),
     getInventoryValuation: jest.fn().mockResolvedValue(undefined),

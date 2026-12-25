@@ -3,7 +3,7 @@ import { addDaysISO, todayLocalISO } from '../../common/dates';
 import { containsText, sinceDay, untilDay } from './search';
 import type { IReportRepository } from '../../types/repositories';
 import type {
-  CashFlowReport, ProfitLossReport, ReorderRecommendation,
+  MoneyMoved, Profit, ProfitDay, ProfitProduct, ReorderRecommendation,
   DeadCapitalItem, InventoryValuationResult, InventoryValuationFilters,
   PurchaseReport, PurchaseReportFilters,
 } from '../../types/models';
@@ -13,7 +13,7 @@ import { TODAY_SQL } from '../../common/expiry';
  * Consistent cost-per-child SQL fragment.
  * Priority: override (if > 0) → pre-calculated child → parent / cf fallback.
  */
-const COST_PER_CHILD_SQL = `COALESCE(
+export const COST_PER_CHILD_SQL = `COALESCE(
   NULLIF(b.cost_per_child_override, 0),
   b.cost_per_child,
   CASE WHEN p.conversion_factor > 0
@@ -50,10 +50,10 @@ const RECEIVED_BASE = 'ROUND(pi.quantity_received * COALESCE(NULLIF(pi.conversio
 
 /**
  * What a line adds to net sales and to the cost of goods; a return takes both
- * back. Every report builds profit from these two, so they all show the same one.
+ * back. Everything about profit is built from these two, so it is the same everywhere.
  */
-const SIGN_SQL = `(CASE t.transaction_type WHEN 'return' THEN -1 ELSE 1 END)`;
-const LINE_NET_SQL = `(${SIGN_SQL} * (ti.line_total - COALESCE(ti.checkout_discount_allocation, 0)))`;
+export const SIGN_SQL = `(CASE t.transaction_type WHEN 'return' THEN -1 ELSE 1 END)`;
+export const LINE_NET_SQL = `(${SIGN_SQL} * (ti.line_total - COALESCE(ti.checkout_discount_allocation, 0)))`;
 /**
  * The cost booked with the line: line_total − gross_profit for a sale, line_total
  * + gross_profit for a return (stored as cost − refund). Until December 2026 the
@@ -61,17 +61,30 @@ const LINE_NET_SQL = `(${SIGN_SQL} * (ti.line_total - COALESCE(ti.checkout_disco
  * 333.333 booked as 9,990), so there the unit cost itself is used.
  */
 const BOOKED_COST_SQL = `(ti.line_total - ${SIGN_SQL} * ti.gross_profit)`;
-const LINE_COST_SQL = `(${SIGN_SQL} * CASE
+export const LINE_COST_SQL = `(${SIGN_SQL} * CASE
   WHEN ti.unit_type = 'child' AND ABS(ti.cost_price * ti.quantity_base - ${BOOKED_COST_SQL}) >= 2
   THEN ROUND(ti.cost_price * ti.quantity_base)
   ELSE ${BOOKED_COST_SQL} END)`;
 
+/** Sales and returns that count. */
+export const COUNTED_SALE_SQL = `t.is_voided = 0 AND t.transaction_type IN ('sale', 'return')`;
+
+/** The part of a sale or a return that went through the bank. */
+export const BANK_PART_SQL = `(CASE t.payment_method WHEN 'bank_transfer' THEN t.total_amount WHEN 'mixed' THEN t.total_amount - t.cash_tendered ELSE 0 END)`;
+
+/** A sale for less than the goods cost. The price of a small unit is rounded down, so up to a pound for each is no loss. */
+export const BELOW_COST_SQL = `(t.transaction_type = 'sale' AND ${LINE_COST_SQL} - ${LINE_NET_SQL} > ti.quantity_base)`;
+
+/** Goods that were thrown away because they were broken or expired, unless that was taken back. */
+export const LOST_GOODS_SQL = `ia.type IN ('damage', 'expiry')
+  AND NOT EXISTS (SELECT 1 FROM inventory_adjustments back WHERE back.reverses_adjustment_id = ia.id)`;
+
 /** Expenses that count: not deleted ones, nor payments to suppliers, which are already in the cost of goods. */
-const COUNTED_EXPENSE_SQL = `e.is_revoked = 0
+export const COUNTED_EXPENSE_SQL = `e.is_revoked = 0
   AND e.id NOT IN (SELECT expense_id FROM purchase_payments WHERE expense_id IS NOT NULL)`;
 
 /** Made between two days, both included. Takes the two days as parameters. */
-const madeBetween = (column: string): string => `${sinceDay(column)} AND ${untilDay(column)}`;
+export const madeBetween = (column: string): string => `${sinceDay(column)} AND ${untilDay(column)}`;
 
 /**
  * Everything that ever moved the stock of each product, in small units, and
@@ -227,140 +240,92 @@ export class ReportRepository implements IReportRepository {
     return { purchases, sales, adjustments };
   }
 
-  async getCashFlow(startDate: string, endDate: string): Promise<CashFlowReport> {
-    // CTE 1: Transaction totals (from transactions table only — no JOIN inflation)
-    // CTE 2: cost of goods, from the lines
-    const txn = await this.base.getOne<{
-      sale_total: number; return_total: number; cash_sales: number;
-      cash_returns: number; bank_sales: number; cogs: number;
-    }>(
-      `WITH txn_totals AS (
-        SELECT
-          COALESCE(SUM(CASE WHEN transaction_type='sale' THEN total_amount ELSE 0 END), 0) as sale_total,
-          COALESCE(SUM(CASE WHEN transaction_type='return' THEN total_amount ELSE 0 END), 0) as return_total,
-          COALESCE(SUM(CASE WHEN transaction_type='sale' THEN cash_tendered ELSE 0 END), 0) as cash_sales,
-          COALESCE(SUM(CASE WHEN transaction_type='return' THEN cash_tendered ELSE 0 END), 0) as cash_returns,
-          COALESCE(SUM(CASE WHEN transaction_type='sale' AND payment_method='bank_transfer' THEN total_amount
-                        WHEN transaction_type='sale' AND payment_method='mixed' THEN total_amount - COALESCE(cash_tendered, 0)
-                        ELSE 0 END), 0) as bank_sales
-        FROM transactions
-        WHERE is_voided = 0
-          AND ${madeBetween('created_at')}
-      ),
-      cogs_totals AS (
-        SELECT COALESCE(SUM(${LINE_COST_SQL}), 0) as cogs
-        FROM transaction_items ti
-        JOIN transactions t ON ti.transaction_id = t.id
-        WHERE t.is_voided = 0
-          AND ${madeBetween('t.created_at')}
-      )
-      SELECT * FROM txn_totals, cogs_totals`,
-      [startDate, endDate, startDate, endDate]
+  /**
+   * What every day brought in and cost, only days on which something happened.
+   * All sums of the profit page are added up from these, so they always agree.
+   */
+  async getProfitDays(from: string, to: string): Promise<ProfitDay[]> {
+    return await this.base.getAll<ProfitDay>(
+      `SELECT date, SUM(sales) AS sales, SUM(cost) AS cost, SUM(losses) AS losses, SUM(expenses) AS expenses,
+              SUM(sales) - SUM(cost) - SUM(losses) - SUM(expenses) AS left
+       FROM (
+         SELECT DATE(t.created_at) AS date, SUM(${SIGN_SQL} * t.total_amount) AS sales, 0 AS cost, 0 AS losses, 0 AS expenses
+         FROM transactions t WHERE ${COUNTED_SALE_SQL} AND ${madeBetween('t.created_at')} GROUP BY 1
+         UNION ALL
+         SELECT DATE(t.created_at), 0, SUM(${LINE_COST_SQL}), 0, 0
+         FROM transaction_items ti JOIN transactions t ON t.id = ti.transaction_id
+         WHERE ${COUNTED_SALE_SQL} AND ${madeBetween('t.created_at')} GROUP BY 1
+         UNION ALL
+         SELECT DATE(ia.created_at), 0, 0, SUM(ROUND(ia.quantity_base * ${COST_PER_CHILD_SQL})), 0
+         FROM inventory_adjustments ia JOIN batches b ON b.id = ia.batch_id JOIN products p ON p.id = ia.product_id
+         WHERE ${LOST_GOODS_SQL} AND ${madeBetween('ia.created_at')} GROUP BY 1
+         UNION ALL
+         SELECT e.expense_date, 0, 0, 0, SUM(e.amount)
+         FROM expenses e WHERE ${COUNTED_EXPENSE_SQL} AND e.expense_date BETWEEN ? AND ? GROUP BY 1
+       ) GROUP BY date ORDER BY date`,
+      [from, to, from, to, from, to, from, to]
     );
-
-    const exp = await this.base.getOne<{
-      total_expenses: number; cash_expenses: number; bank_expenses: number;
-    }>(
-      `SELECT
-        COALESCE(SUM(e.amount), 0) as total_expenses,
-        COALESCE(SUM(CASE WHEN e.payment_method = 'cash' OR e.payment_method IS NULL THEN e.amount ELSE 0 END), 0) as cash_expenses,
-        COALESCE(SUM(CASE WHEN e.payment_method = 'bank_transfer' THEN e.amount ELSE 0 END), 0) as bank_expenses
-       FROM expenses e
-       WHERE e.expense_date BETWEEN ? AND ?
-         AND ${COUNTED_EXPENSE_SQL}`,
-      [startDate, endDate]
-    );
-
-    // Sales by payment method (GROUP BY — must be separate)
-    const salesByPayment = await this.base.getAll<{ payment_method: string; total: number; count: number }>(
-      `SELECT payment_method, COALESCE(SUM(total_amount), 0) as total, COUNT(*) as count
-       FROM transactions
-       WHERE ${madeBetween('created_at')} AND is_voided = 0 AND transaction_type = 'sale'
-       GROUP BY payment_method ORDER BY total DESC, payment_method`,
-      [startDate, endDate]
-    );
-
-    const totalSales      = Math.round(txn?.sale_total   ?? 0);
-    const totalReturns    = Math.round(txn?.return_total  ?? 0);
-    const netSales        = Math.round(totalSales - totalReturns);
-    const totalCogs       = Math.round(txn?.cogs ?? 0);
-    const grossProfit     = Math.round(netSales - totalCogs);
-    const totalExp        = Math.round(exp?.total_expenses ?? 0);
-    const netProfit       = Math.round(grossProfit - totalExp);
-
-    return {
-      total_sales:          totalSales,
-      total_returns:        totalReturns,
-      net_sales:            netSales,
-      cost_of_goods_sold:   totalCogs,
-      gross_profit:         grossProfit,
-      gross_margin:         netSales > 0 ? Math.round((grossProfit / netSales) * 100) : 0,
-      operational_expenses: totalExp,
-      supplier_payments:    0, // Already included in COGS via batch cost_per_parent
-      net_profit:           netProfit,
-      net_margin:           netSales > 0 ? Math.round((netProfit / netSales) * 100) : 0,
-      cash_sales:           Math.round(txn?.cash_sales   ?? 0),
-      bank_sales:           Math.round(txn?.bank_sales   ?? 0),
-      cash_returns:         Math.round(txn?.cash_returns  ?? 0),
-      cash_expenses:        Math.round(exp?.cash_expenses ?? 0),
-      bank_expenses:        Math.round(exp?.bank_expenses ?? 0),
-      sales_by_payment:     salesByPayment,
-    };
   }
 
-  async getProfitLoss(startDate: string, endDate: string): Promise<ProfitLossReport> {
-    // Sales and returns come from the transactions (one row each), the cost of
-    // goods from their lines; joining the two directly would count totals twice.
-    const dailyData = await this.base.getAll<{
-      date: string; sales: number; returns: number; profit: number;
-    }>(
-      `SELECT txn.date, txn.sales, txn.returns,
-              txn.sales - txn.returns - COALESCE(cost.cogs, 0) as profit
-       FROM (
-         SELECT DATE(created_at) as date,
-           SUM(CASE WHEN transaction_type='sale' THEN total_amount ELSE 0 END) as sales,
-           SUM(CASE WHEN transaction_type='return' THEN total_amount ELSE 0 END) as returns
-         FROM transactions
-         WHERE is_voided = 0 AND ${madeBetween('created_at')}
-         GROUP BY DATE(created_at)
-       ) txn
-       LEFT JOIN (
-         SELECT DATE(t.created_at) as date, SUM(${LINE_COST_SQL}) as cogs
-         FROM transaction_items ti
-         JOIN transactions t ON ti.transaction_id = t.id
-         WHERE t.is_voided = 0 AND ${madeBetween('t.created_at')}
-         GROUP BY DATE(t.created_at)
-       ) cost ON cost.date = txn.date
-       ORDER BY txn.date`,
-      [startDate, endDate, startDate, endDate]
-    );
-
-    const expensesByCategory = await this.base.getAll<{ category: string; total: number }>(
-      `SELECT ec.name as category, SUM(e.amount) as total
-       FROM expenses e JOIN expense_categories ec ON e.category_id = ec.id
-       WHERE e.expense_date BETWEEN ? AND ?
-         AND ${COUNTED_EXPENSE_SQL}
-       GROUP BY e.category_id ORDER BY total DESC, e.category_id`,
-      [startDate, endDate]
-    );
-
-    // E4: the discount on the whole sale is taken off each line's share, and
-    // what was returned is taken off again — or a product that mostly sells in
-    // discounted baskets, or comes back, looks better than it is.
-    const topProducts = await this.base.getAll<{ name: string; total_sold: number; revenue: number; profit: number }>(
-      `SELECT p.name,
-              SUM(CASE t.transaction_type WHEN 'return' THEN -ti.quantity_base ELSE ti.quantity_base END) as total_sold,
-              SUM(${LINE_NET_SQL}) as revenue,
-              SUM(${LINE_NET_SQL} - ${LINE_COST_SQL}) as profit
+  /** Every product that was sold, or came back, what it brought in most first. */
+  async getProfitProducts(from: string, to: string): Promise<ProfitProduct[]> {
+    return await this.base.getAll<ProfitProduct>(
+      `SELECT p.id AS product_id, p.name, p.parent_unit, p.child_unit, p.conversion_factor,
+              SUM(${SIGN_SQL} * ti.quantity_base) AS sold_base, SUM(${LINE_NET_SQL}) AS sales, SUM(${LINE_COST_SQL}) AS cost,
+              SUM(CASE WHEN ${BELOW_COST_SQL} THEN ${LINE_COST_SQL} - ${LINE_NET_SQL} ELSE 0 END) AS lost
        FROM transaction_items ti
-       JOIN products p ON ti.product_id = p.id
-       JOIN transactions t ON ti.transaction_id = t.id
-       WHERE ${madeBetween('t.created_at')} AND t.is_voided = 0
-       GROUP BY ti.product_id ORDER BY revenue DESC, ti.product_id LIMIT 20`,
-      [startDate, endDate]
+       JOIN transactions t ON t.id = ti.transaction_id
+       JOIN products p ON p.id = ti.product_id
+       WHERE ${COUNTED_SALE_SQL} AND ${madeBetween('t.created_at')}
+       GROUP BY p.id ORDER BY sales - cost DESC, p.name, p.id`,
+      [from, to]
     );
+  }
 
-    return { dailyData, expensesByCategory, topProducts };
+  async getExpenseKinds(from: string, to: string): Promise<NonNullable<Profit['expense_kinds']>> {
+    return await this.base.getAll(
+      `SELECT ec.name AS category, COUNT(*) AS count, SUM(e.amount) AS amount
+       FROM expenses e JOIN expense_categories ec ON ec.id = e.category_id
+       WHERE ${COUNTED_EXPENSE_SQL} AND e.expense_date BETWEEN ? AND ?
+       GROUP BY ec.id ORDER BY amount DESC, ec.id`,
+      [from, to]
+    );
+  }
+
+  /** The money itself, which is not the profit: goods are paid when the supplier gets his money, not when they are sold. */
+  async getMoneyMoved(from: string, to: string): Promise<NonNullable<Profit['money']>> {
+    const byBank = (method: string, amount: string) => `CASE ${method} WHEN 'bank_transfer' THEN ${amount} ELSE 0 END`;
+    const paid = 'COALESCE(pp.paid_amount, pp.amount)';
+    const rows = await this.base.getAll<MoneyMoved & { what: keyof NonNullable<Profit['money']>; total: number }>(
+      `SELECT CASE t.transaction_type WHEN 'sale' THEN 'sales' ELSE 'returns' END AS what,
+              SUM(${SIGN_SQL} * t.total_amount) AS total, SUM(${SIGN_SQL} * ${BANK_PART_SQL}) AS bank
+       FROM transactions t WHERE ${COUNTED_SALE_SQL} AND ${madeBetween('t.created_at')} GROUP BY 1
+       UNION ALL
+       SELECT 'expenses', -SUM(e.amount), -SUM(${byBank('e.payment_method', 'e.amount')})
+       FROM expenses e WHERE ${COUNTED_EXPENSE_SQL} AND e.expense_date BETWEEN ? AND ?
+       UNION ALL
+       SELECT 'suppliers', -SUM(${paid}), -SUM(${byBank('pp.payment_method', paid)})
+       FROM purchase_payments pp WHERE pp.is_paid = 1 AND ${madeBetween('pp.paid_date')}
+       UNION ALL
+       SELECT 'exchanges', SUM(ce.bank_amount - ce.cash_amount), SUM(ce.bank_amount)
+       FROM cash_exchanges ce WHERE ${madeBetween('ce.created_at')}`,
+      [from, to, from, to, from, to, from, to]
+    );
+    const moved = (what: string): MoneyMoved => {
+      const { total, bank } = rows.find((row) => row.what === what) ?? {};
+      return { cash: (total ?? 0) - (bank ?? 0), bank: bank ?? 0 };
+    };
+    return { sales: moved('sales'), returns: moved('returns'), expenses: moved('expenses'), suppliers: moved('suppliers'), exchanges: moved('exchanges') };
+  }
+
+  /** How the customers have paid. */
+  async getPaymentMethods(from: string, to: string): Promise<NonNullable<Profit['payments']>> {
+    return await this.base.getAll(
+      `SELECT t.payment_method, COUNT(*) AS count, SUM(t.total_amount) AS amount
+       FROM transactions t WHERE t.is_voided = 0 AND t.transaction_type = 'sale' AND ${madeBetween('t.created_at')}
+       GROUP BY t.payment_method ORDER BY amount DESC, t.payment_method`,
+      [from, to]
+    );
   }
 
   async getReorderRecommendations(): Promise<ReorderRecommendation[]> {

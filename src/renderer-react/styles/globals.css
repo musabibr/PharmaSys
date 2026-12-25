@@ -47,6 +47,8 @@
 
     --success: 152 55% 42%;
     --success-foreground: 152 60% 6%;
+    --chart-1: 217 65% 50%;
+    --chart-2: 152 55% 42%;
 
     --warning: 45 95% 55%;
     --warning-foreground: 220 18% 7%;
@@ -93,6 +95,8 @@
 
     --success: 152 60% 28%;
     --success-foreground: 0 0% 100%;
+    --chart-1: 213 68% 50%;
+    --chart-2: 151 63% 33%;
 
     --warning: 45 95% 55%;
     --warning-foreground: 220 30% 10%;

@@ -451,5 +451,7 @@
   "The shift is closed: its cash was counted without this money.": "الوردية مغلقة: عُدّ نقدها بدون هذا المبلغ.",
   "Invoice {{1}} was paid or changed since.": "دُفعت الفاتورة {{1}} أو تغيّرت بعد ذلك.",
   "Transfer number": "رقم العملية",
-  "This installment was paid together with another one. Correct that one instead.": "دُفع هذا القسط مع قسط آخر. صحّح ذلك القسط بدلاً منه."
+  "This installment was paid together with another one. Correct that one instead.": "دُفع هذا القسط مع قسط آخر. صحّح ذلك القسط بدلاً منه.",
+  "The first day is after the last one": "اليوم الأول بعد اليوم الأخير",
+  "Date": "التاريخ"
 }
