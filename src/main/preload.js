@@ -198,6 +198,9 @@ contextBridge.exposeInMainWorld('api', answersFailures({
         undo: (undoId) =>
             invoke('batches:undo', undoId),
 
+        addFound: (productId, units, expiry) =>
+            invoke('batches:addFound', { productId, units, expiry }),
+
         getExpiring: (days) =>
             invoke('batches:getExpiring', days),
 

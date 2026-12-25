@@ -3,6 +3,7 @@ import type { ServiceContainer } from '../../../core/services/index';
 import type { AdjustmentFilters, BatchFilters } from '../../../core/types/models';
 import { requireMicroPerm, requireAnyMicroPerm, requireAdmin } from '../../middleware/auth.middleware';
 import { filtersFrom, handle } from '../../middleware/route-helpers';
+import { MAY_UNDO } from '../../own-records';
 
 export function batchRoutes(services: ServiceContainer): Router {
   const router = Router();
@@ -15,9 +16,15 @@ export function batchRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.batch.getOverview() });
   }));
 
-  router.post('/undo', requireAnyMicroPerm(['inventory.batches.manage', 'inventory.batches.damage', 'inventory.batches.adjust']), handle(async (req, res) => {
+  router.post('/undo', requireAnyMicroPerm(MAY_UNDO), handle(async (req, res) => {
     await services.batch.undo(req.body.undoId, req.user!.id);
     res.json({ data: { success: true } });
+  }));
+
+  // In the hand, although the records say that there is none
+  router.post('/found', requireMicroPerm('pos.found'), handle(async (req, res) => {
+    const { productId, units, expiry } = req.body;
+    res.status(201).json({ data: await services.batch.addFound(productId, units, expiry ?? null, req.user!.id) });
   }));
 
   router.post('/take-out', requireAnyMicroPerm(['inventory.batches.damage', 'inventory.batches.adjust']), handle(async (req, res) => {

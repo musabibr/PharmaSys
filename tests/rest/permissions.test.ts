@@ -79,6 +79,8 @@ describe('every method', () => {
     expect(onServer).toMatchObject({
       'settings.set': 'administrators',
       'transactions.getSalesByProduct': 'inventory.batches.view',
+      // The owner decides who may sell what the records say is not there.
+      'batches.addFound': 'pos.found',
       // The checkout asks before it hands back cash.
       'cashExchanges.validateCashAvailability': expect.stringContaining('pos.bank_transfer'),
       // The screens that these permissions open.

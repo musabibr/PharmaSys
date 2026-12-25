@@ -1,6 +1,7 @@
 import type { IpcRouter }        from '../ipc-router';
 import type { ServiceContainer } from '../../../core/services/index';
 import type { CreateBatchInput, UpdateBatchInput, AdjustmentFilters, AdjustmentType, BatchFilters, BulkPriceUpdateOptions, ManualPriceUpdateItem } from '../../../core/types/models';
+import { MAY_UNDO } from '../../own-records';
 
 export function registerBatchHandlers(router: IpcRouter, services: ServiceContainer): void {
   router.handle('batches:getByProduct', async (_user, productId: number) => {
@@ -60,7 +61,12 @@ export function registerBatchHandlers(router: IpcRouter, services: ServiceContai
   router.handle('batches:undo', async (user, undoId: string) => {
     await services.batch.undo(undoId, user!.id);
     return { success: true };
-  }, { anyPermission: ['inventory.batches.manage', 'inventory.batches.damage', 'inventory.batches.adjust'] });
+  }, { anyPermission: MAY_UNDO });
+
+  // In the hand, although the records say that there is none
+  router.handle('batches:addFound', async (user, payload: { productId: number; units: number; expiry?: string | null }) => {
+    return await services.batch.addFound(payload.productId, payload.units, payload.expiry ?? null, user!.id);
+  }, { permission: 'pos.found' });
 
   // Frontend uses inventory:getAdjustments (not batches:getAdjustments)
   router.handle('inventory:getAdjustments', async (_user, filters?: AdjustmentFilters) => {

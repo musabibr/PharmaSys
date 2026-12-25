@@ -2702,5 +2702,8 @@
   "Order List Changed": "تعديل قائمة النواقص",
   "Written on the Order List": "كتابة في قائمة النواقص",
   "Taken off the Order List": "إزالة من قائمة النواقص",
-  "Arrived (Order List)": "وصول (قائمة النواقص)"
+  "Arrived (Order List)": "وصول (قائمة النواقص)",
+  "Stock Found at the Till": "بضاعة وُجدت عند البيع",
+  "Sell What Is In The Hand": "بيع ما هو في اليد",
+  "Sell a box that is there although the program says it is sold out": "بيع عبوة موجودة مع أن البرنامج يقول إن الكمية نفدت"
 }

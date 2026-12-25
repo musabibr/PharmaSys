@@ -411,5 +411,10 @@
   "Item": "المنتج",
   "Item on the list": "السطر في القائمة",
   "Quantity of \"{{1}}\" that stays on the list": "الكمية المتبقية من «{{1}}» في القائمة",
-  "Moved to the list of what is needed": "نُقل إلى قائمة النواقص"
+  "Moved to the list of what is needed": "نُقل إلى قائمة النواقص",
+  "Found at the till": "وُجد عند البيع",
+  "\"{{1}}\" has no price yet. Add its first batch in Inventory.": "لا يوجد سعر لـ «{{1}}» بعد. أضف أول دفعة منه في المخزون.",
+  "\"{{1}}\" has expired. Do not sell it.": "«{{1}}» منتهي الصلاحية. لا تبعه.",
+  "The stock of \"{{1}}\" with this expiry date was put aside. Ask why before you sell it.": "الكمية من «{{1}}» بهذا التاريخ وُضعت جانباً. اسأل عن السبب قبل أن تبيعها.",
+  "Type the expiry date that is printed on it. There is stock that must not be sold.": "اكتب تاريخ الانتهاء المكتوب عليه. توجد كمية يجب ألا تُباع."
 }

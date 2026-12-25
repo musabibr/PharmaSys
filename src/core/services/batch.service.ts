@@ -11,10 +11,10 @@ import type {
 } from '../types/models';
 import { Validate }               from '../common/validation';
 import { diffValues }             from '../common/audit-diff';
-import { NotFoundError, ValidationError, ConflictError, BusinessRuleError } from '../types/errors';
+import { NotFoundError, ValidationError, ConflictError, BusinessRuleError, ExpiryNeededError } from '../types/errors';
 import { translateSqlError }     from '../common/sql-errors';
 import { Money }                  from '../common/money';
-import { editedPrices, packPrice, priceColumns, unitPrice } from '../common/batch-prices';
+import { editedPrices, packPrice, priceColumns, unitCost, unitPrice } from '../common/batch-prices';
 import { usualPrices }            from '../common/purchase-match';
 import { nowLocal }               from '../common/dates';
 import { numberSetting }          from '../common/number-settings';
@@ -268,6 +268,60 @@ export class BatchService {
     if (!batch) return change;
     if (change > 0) await move(batch, change);
     return 0;
+  }
+
+  /**
+   * The till has a box in the hand although the records say that there is none.
+   * It goes to the batch with the expiry printed on it, or without a date to the
+   * one that lasts longest. The date is asked for when the box could be one that
+   * has expired or was put aside.
+   */
+  async addFound(productId: number, units: number, expiry: string | null, userId: number): Promise<Undoable<Batch>> {
+    const quantity = Validate.positiveInteger(units, 'Quantity');
+    const product = await this.productRepo.getCurrent(Validate.id(productId, 'Product'));
+    if (!product?.is_active) throw new NotFoundError('Product', productId);
+    const { result, undo_id } = await this.undoing.record([product.id], userId, () => this._addFound(product, quantity, expiry, userId));
+    return { ...result, undo_id };
+  }
+
+  private async _addFound(product: Product, units: number, typed: string | null, userId: number): Promise<Batch> {
+    const batches = await this.repo.getByProduct(product.id); // earliest expiry first
+    if (batches.length === 0) throw new BusinessRuleError(`"${product.name}" has no price yet. Add its first batch in Inventory.`);
+    const expiry = typed?.trim() ? batchExpiry(typed, product.name) : null;
+    if (isExpired(expiry)) throw new BusinessRuleError(`"${product.name}" has expired. Do not sell it.`);
+
+    const isGood = (b: Batch) => b.status !== 'quarantine' && !isExpired(b.expiry_date);
+    const aside = batches.filter((b) => b.quantity_base > 0 && !isGood(b));
+    if (expiry && aside.some((b) => b.expiry_date === expiry)) {
+      throw new BusinessRuleError(`The stock of "${product.name}" with this expiry date was put aside. Ask why before you sell it.`);
+    }
+    const known = batches.filter((b) => isGood(b) && (!expiry || b.expiry_date === expiry)).pop();
+    if (!expiry && (aside.length > 0 || !known)) {
+      throw new ExpiryNeededError('Type the expiry date that is printed on it. There is stock that must not be sold.');
+    }
+
+    if (known) {
+      await this._setQuantity(known, known.quantity_base + units);
+      await this.repo.insertAdjustment({
+        product_id: product.id, batch_id: known.id, quantity_base: -units, reason: 'Found at the till', type: 'correction', user_id: userId,
+      });
+    }
+    const batch = await this.getById(known?.id ?? await this._addLike(product, batches, units, expiry!));
+    this.bus.emit('entity:mutated', {
+      action: 'FOUND_STOCK', table: 'batches', recordId: batch.id, userId,
+      newValues: { product_name: product.name, quantity: units, expiry: batch.expiry_date },
+    });
+    return batch;
+  }
+
+  /** A batch with another expiry, at the price of now and the cost of the last one. */
+  private async _addLike(product: Product, batches: Batch[], units: number, expiry: string): Promise<number> {
+    const last = batches.reduce((a, b) => (b.id > a.id ? b : a));
+    const prices = priceColumns({
+      cost: last.cost_per_parent, costPerUnit: unitCost(last),
+      price: product.selling_price ?? packPrice(last), pricePerUnit: product.selling_price_child ?? unitPrice(last),
+    }, product.conversion_factor || 1);
+    return (await this.repo.create({ product_id: product.id, expiry_date: expiry, quantity_base: units, ...prices, status: 'active' })).lastInsertRowid;
   }
 
   /**

@@ -59,6 +59,7 @@ export type PermissionKey =
   | 'pos.held_sales'
   | 'pos.discounts'
   | 'pos.bank_transfer'
+  | 'pos.found'
   // Purchases
   | 'purchases.view'
   | 'purchases.manage'
@@ -163,6 +164,7 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
       { key: 'pos.held_sales', label: 'Manage Held Sales', description: 'Park and recall held sales' },
       { key: 'pos.discounts',      label: 'Apply Discounts',   description: 'Apply line-item discounts during sales' },
       { key: 'pos.bank_transfer',  label: 'Bank Transfer',     description: 'Allow bank transfer payment method at POS' },
+      { key: 'pos.found',          label: 'Sell What Is In The Hand', description: 'Sell a box that is there although the program says it is sold out' },
     ],
   },
 ];

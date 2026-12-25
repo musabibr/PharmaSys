@@ -97,6 +97,9 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   const out = await ask('inventory.takeOut', [{ batch_id: batch.id, quantity_base: 5 }], 'broken', 'damage');
   await ask('batches.undo', out.undo_id);
   await ask('batches.undo', out.undo_id);
+  await ask('batches.addFound', other.id, 1); // never had a batch
+  const inHand = await ask('batches.addFound', product.id, 2);
+  await ask('batches.undo', inHand.undo_id);
   await ask('inventory.takeOut', [], 'nothing', 'damage');
   const adjustments = await ask('inventory.getAdjustments', { product_id: product.id, type: 'damage', page: 1, limit: 1 });
   await ask('inventory.reverseAdjustment', adjustments.data[0].id);

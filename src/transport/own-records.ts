@@ -82,6 +82,11 @@ export async function getExpectedCash(services: ServiceContainer, user: UserPubl
   return await services.shift.getExpectedCash(shiftId);
 }
 
+// ─── Stock ──────────────────────────────────────────────────────────────────
+/** Everybody takes back only what they did themselves: see BatchUndo. */
+export const MAY_UNDO: PermissionKey[] =
+  ['pos.found', 'inventory.batches.manage', 'inventory.batches.adjust', 'inventory.batches.damage'];
+
 // ─── Cash exchanges ─────────────────────────────────────────────────────────
 
 /** The checkout hands back cash too, when a bank transfer was more than the total. */

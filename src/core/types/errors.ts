@@ -26,6 +26,13 @@ export class ValidationError extends AppError {
   }
 }
 
+/** 400 — Goods could be ones that expired or were put aside. Ask for the date printed on them. */
+export class ExpiryNeededError extends AppError {
+  constructor(message: string) {
+    super(message, 400, 'EXPIRY_NEEDED');
+  }
+}
+
 /** 400 — An invoice's total is far from what its lines add up to. Can be confirmed (force_confirm_mismatch). */
 export class TotalMismatchError extends AppError {
   constructor(message: string) {

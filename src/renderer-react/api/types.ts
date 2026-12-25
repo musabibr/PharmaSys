@@ -1111,6 +1111,8 @@ export interface PharmaSysApi {
     getOverview(): Promise<StockOverviewRow[]>;
     /** Take back what the same user has just saved. */
     undo(undoId: string): Promise<{ success: boolean }>;
+    /** In the hand, although the records say that there is none. Fails with EXPIRY_NEEDED when the date on the box is needed. */
+    addFound(productId: number, units: number, expiry?: string | null): Promise<Batch & Undoable>;
     getExpiring(days: number): Promise<(Batch & { product_name: string; parent_unit: string; child_unit: string; conversion_factor: number })[]>;
     getExpired(): Promise<Batch[]>;
     updatePricesByProduct(data: { productId: number; sellingPriceParent: number; sellingPriceChild?: number }): Promise<{ updated: number } & Undoable>;

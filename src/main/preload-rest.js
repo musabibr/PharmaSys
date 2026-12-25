@@ -411,6 +411,7 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     update:                        async (id, data)  => put(`/api/v1/batches/${id}`, data),
     getOverview:                   async ()          => get('/api/v1/batches/overview'),
     undo:                          async (undoId)    => post('/api/v1/batches/undo', { undoId }),
+    addFound:                      async (productId, units, expiry) => post('/api/v1/batches/found', { productId, units, expiry }),
     getExpiring:                   async (days)      => get(`/api/v1/batches/expiring?days=${days}`),
     getExpired:                    async ()          => get('/api/v1/batches/expired'),
     updatePricesByProduct:         async (data)      => post('/api/v1/batches/update-prices', data),
