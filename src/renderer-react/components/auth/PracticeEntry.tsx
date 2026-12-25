@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { Crown, Pill, ShoppingCart, type LucideIcon } from 'lucide-react';
 import type { UserRole } from '@/api/types';
 import { useAuthStore } from '@/stores/auth.store';
@@ -13,6 +14,7 @@ const PEOPLE: Array<{ role: UserRole; Icon: LucideIcon; name: string; about: str
 /** The login page of practice mode: no names, no passwords. */
 export function PracticeEntry() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const practiseAs = useAuthStore((s) => s.practiseAs);
   const [entering, setEntering] = useState<UserRole | null>(null);
   const [error, setError] = useState('');
@@ -20,6 +22,7 @@ export function PracticeEntry() {
   async function enter(role: UserRole) {
     setEntering(role);
     setError('');
+    navigate('/'); // the page of the one before may not be open to this one
     try {
       await practiseAs(role);
     } catch (err) {
@@ -32,7 +35,7 @@ export function PracticeEntry() {
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-bold">{t('Whose work do you want to practise?')}</h1>
-        <p className="mt-1 text-muted-foreground">{t('The medicines, the customers and the money are invented. You can do nothing wrong here.')}</p>
+        <p className="mt-1 text-muted-foreground">{t('The medicines, the customers and the money are invented. You can\'t break anything here.')}</p>
       </div>
       <div className="space-y-3">
         {PEOPLE.map(({ role, Icon, name, about }) => (

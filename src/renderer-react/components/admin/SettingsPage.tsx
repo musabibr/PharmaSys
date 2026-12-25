@@ -300,7 +300,7 @@ export function SettingsPage() {
 
     (async () => {
       await fetchSettings();
-      if (!cancelled) {
+      if (!cancelled && !inPractice()) {
         await fetchBackups();
       }
       if (!cancelled) {

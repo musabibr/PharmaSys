@@ -23,8 +23,9 @@ function escaped(value: unknown): string {
   ));
 }
 
-/** On everything that leaves practice mode, so that nobody takes it for real. */
-export const practiceMark = (): Html | false => inPractice() && html`<div style="margin:0 0 4mm;padding:3mm;border:1mm solid #000;text-align:center;font-weight:800;font-size:18px;line-height:1.4">${i18n.t('PRACTICE. Nothing here is real.')}</div>`;
+/** So that nobody takes a page from practice mode for real: a box on top, and a large word across every page. */
+const practiceMark = (): Html | false => inPractice() && html`<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:110px;font-weight:800;opacity:0.1;transform:rotate(-30deg)">${i18n.t('PRACTICE')}</div>
+    <div style="margin:0 0 4mm;padding:3mm;border:1mm solid #000;text-align:center;font-weight:800;font-size:18px;line-height:1.4">${i18n.t('PRACTICE. Nothing here is real.')}</div>`;
 
 /** Every row of a list that is shown page by page: the server hands out at most 100 at a time. */
 export async function allPages<T>(
