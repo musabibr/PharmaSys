@@ -58,10 +58,7 @@ export function createPgRepositories(
   const base     = new PgBaseRepository(pool);
   const settings = new SettingsRepository(base as any);
   const audit    = new AuditRepository(base as any);
-  const report   = new ReportRepository(
-    base as any,
-    (key: string): Promise<string | null> => settings.get(key),
-  );
+  const report   = new ReportRepository(base as any);
   const backup   = new PgBackupRepository(connectionString, dataPath);
 
   return {

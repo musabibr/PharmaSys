@@ -110,18 +110,19 @@ describe('on the last day of its expiry date', () => {
     const { product, batchIds: [id] } = await till.stock({ price: 1000, batches: [5] });
     const set = (day: string) => ctx.repos.base.exec(`UPDATE batches SET expiry_date = '${day}' WHERE id = ${id}`);
     const seen = async () => {
-      const { expired_count, expiring_soon_count } = await ctx.services.dashboard.getStats();
-      return { expired_count, expiring_soon_count, listedExpired: (await ctx.services.batch.getExpired()).some((b) => b.id === id) };
+      const { todo } = await ctx.services.dashboard.getToday(await ctx.services.user.getById(ADMIN));
+      const listed = (batches: Array<{ id: number }>) => batches.some((b) => b.id === id);
+      return { expired: todo.expired!.batches, listedExpired: listed(await ctx.services.batch.getExpired()), listedSoon: listed(await ctx.services.batch.getExpiring(90)) };
     };
     const before = await seen(); // valid for years
 
     await set(todayLocalISO());
     expect(await ctx.services.batch.getAvailable(product.id)).toHaveLength(1);
-    expect(await seen()).toEqual({ ...before, expiring_soon_count: before.expiring_soon_count + 1 });
+    expect(await seen()).toEqual({ ...before, listedSoon: true });
 
     await set(addDaysISO(todayLocalISO(), -1));
     expect(await ctx.services.batch.getAvailable(product.id)).toHaveLength(0);
-    expect(await seen()).toEqual({ ...before, expired_count: before.expired_count + 1, listedExpired: true });
+    expect(await seen()).toEqual({ ...before, expired: before.expired + 1, listedExpired: true });
   });
 
   it('the list of what expires soon goes as far as the setting allows', async () => {

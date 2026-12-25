@@ -16,7 +16,7 @@ import type {
   CashFlowReport, ProfitLossReport,
   ReorderRecommendation, DeadCapitalItem,
   InventoryValuationResult, InventoryValuationFilters,
-  DashboardStats, ReturnedQuantityMap,
+  ReturnedQuantityMap,
   BatchFilters, ProductFilters, PaginatedResult,
   CreateUserInput, UpdateUserInput,
   CreateProductInput, UpdateProductInput,
@@ -292,7 +292,7 @@ export interface IReportRepository {
   getReorderRecommendations(): Promise<ReorderRecommendation[]>;
   getDeadCapital(daysThreshold: number): Promise<DeadCapitalItem[]>;
   getInventoryValuation(filters: InventoryValuationFilters): Promise<InventoryValuationResult>;
-  getDashboardStats(): Promise<DashboardStats>;
+  getStockWorth(): Promise<{ cost: number; retail: number }>;
 }
 
 // ─── Audit ───

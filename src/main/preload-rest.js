@@ -613,8 +613,8 @@ contextBridge.exposeInMainWorld('api', answersFailures({
   // ════════════════════════════════════════
 
   dashboard: {
-    stats: async () =>
-      get('/api/v1/reports/dashboard'),
+    getToday: async () =>
+      get('/api/v1/reports/today'),
   },
 
   // ════════════════════════════════════════

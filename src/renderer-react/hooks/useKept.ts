@@ -16,6 +16,9 @@ function keep(where: string, value: unknown): void {
   } catch { /* nothing can be stored here */ }
 }
 
+/** For what has to be kept at once, not after a while. */
+export const writeKept = (name: string, value: unknown): void => keep(key(name), value);
+
 /**
  * Keeps what is typed in a long form, so that a power cut, a crash or a click
  * on another page costs nothing. Null means that there is nothing to keep.

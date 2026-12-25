@@ -11,29 +11,25 @@ afterAll(() => {
   ctx.destroy();
 });
 
-// ─── GET /api/v1/reports/dashboard ───────────────────────────────────────────
+// ─── GET /api/v1/reports/today ───────────────────────────────────────────
 
-describe('GET /api/v1/reports/dashboard', () => {
-  it('returns dashboard stats', async () => {
+describe('GET /api/v1/reports/today', () => {
+  it('returns the first page', async () => {
     const res = await authRequest(ctx.app, ctx.tokens.admin)
-      .get('/api/v1/reports/dashboard')
+      .get('/api/v1/reports/today')
       .expect(200);
 
-    expect(res.body).toHaveProperty('data');
-    // Dashboard should have some stats from demo data
-    const stats = res.body.data;
-    expect(stats).toHaveProperty('today_sales');
-    expect(stats).toHaveProperty('today_transactions');
+    expect(res.body.data).toMatchObject({ sold: { today: 0 }, stock: { cost: expect.any(Number) }, todo: { expired: { batches: expect.any(Number) }, drawers: [] } });
   });
 
   it('rejects cashier without reports.dashboard permission', async () => {
     await authRequest(ctx.app, ctx.tokens.cashier)
-      .get('/api/v1/reports/dashboard')
+      .get('/api/v1/reports/today')
       .expect(403);
   });
 
   it('rejects without token', async () => {
-    await request(ctx.app).get('/api/v1/reports/dashboard').expect(401);
+    await request(ctx.app).get('/api/v1/reports/today').expect(401);
   });
 });
 

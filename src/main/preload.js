@@ -477,8 +477,8 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     // ════════════════════════════════════════
 
     dashboard: {
-        stats: () =>
-            invoke('dashboard:stats'),
+        getToday: () =>
+            invoke('dashboard:getToday'),
     },
 
     // ════════════════════════════════════════

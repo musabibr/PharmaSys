@@ -81,16 +81,15 @@ describe('between two days', () => {
   });
 });
 
-it('the dashboard counts today from midnight and the month from its first day', async () => {
+it('the first page counts today from midnight and the month from its first day', async () => {
   const { product } = await till.stock({ price: 1000 });
   const today = todayLocalISO();
   const first = `${today.slice(0, 7)}-01`;
   await soldAt(`${addDaysISO(first, -1)} 23:59:59`, product.id, 1);
   await soldAt(`${first} 00:00:00`, product.id, 2);
   await soldAt(`${today} 00:00:00`, product.id, 4);
-  expect(await ctx.services.dashboard.getStats()).toMatchObject({
-    today_sales: today === first ? 6000 : 4000, month_sales: 6000, month_transactions: 2,
-  });
+  const { sold } = await ctx.services.dashboard.getToday(await ctx.services.user.getById(ADMIN));
+  expect(sold).toEqual({ today: today === first ? 6000 : 4000, sales: today === first ? 2 : 1, month: 6000 });
 });
 
 describe('dead capital', () => {

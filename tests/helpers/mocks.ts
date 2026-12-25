@@ -262,7 +262,6 @@ export function createMockReportRepo() {
     getReorderRecommendations: jest.fn().mockResolvedValue([]),
     getDeadCapital: jest.fn().mockResolvedValue([]),
     getInventoryValuation: jest.fn().mockResolvedValue(undefined),
-    getDashboardStats: jest.fn().mockResolvedValue(undefined),
   };
 }
 

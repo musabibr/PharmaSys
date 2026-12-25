@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { api } from '@/api';
-import { todayLocalISO } from '../../../core/common/dates';
+import { addDaysISO, todayLocalISO } from '../../../core/common/dates';
 import type { AuditEntry, User } from '@/api/types';
 import { ACTION_FILTERS, actionLabel, actionBadgeVariant, formatDateTime, resolveEntryName, tableLabel } from '@/lib/audit';
 import { TABLE_LABELS } from '@/lib/audit-labels';
@@ -60,10 +61,13 @@ interface AuditFilters {
   tableName: string; // 'all' or table name
 }
 
-/** This month so far. */
-function createDefaultFilters(): AuditFilters {
+/** This month so far. Another page can ask for one kind of entry, and gets those of the last month. */
+function createDefaultFilters(action?: string): AuditFilters {
   const today = todayLocalISO();
-  return { startDate: `${today.slice(0, 8)}01`, endDate: today, userId: 'all', actions: [], tableName: 'all' };
+  return {
+    startDate: action ? addDaysISO(today, -30) : `${today.slice(0, 8)}01`, endDate: today, userId: 'all',
+    actions: ACTION_FILTERS.filter(({ codes }) => action && codes.includes(action)).map(({ label }) => label), tableName: 'all',
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -74,7 +78,8 @@ export function AuditPage() {
   const { t } = useTranslation();
 
   // ---- Filter state ----
-  const [filters, setFilters] = useState<AuditFilters>(createDefaultFilters);
+  const location = useLocation();
+  const [filters, setFilters] = useState(() => createDefaultFilters((location.state as { action?: string } | null)?.action));
 
   // ---- Data state ----
   const [entries, setEntries] = useState<AuditEntry[]>([]);

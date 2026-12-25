@@ -301,16 +301,6 @@ describe('Settings', () => {
 // ─── Reports ─────────────────────────────────────────────────────────────────
 
 describe('Reports', () => {
-  it('dashboard stats return without error', async () => {
-    const stats = await ctx.services.dashboard.getStats();
-    expect(stats).toBeDefined();
-    expect(typeof stats.today_net_sales).toBe('number');
-    expect(typeof stats.today_transactions).toBe('number');
-    expect(typeof stats.month_net_sales).toBe('number');
-    expect(typeof stats.inventory_cost_value).toBe('number');
-    expect(typeof stats.expired_count).toBe('number');
-  });
-
   it('cash flow report works', async () => {
     const today = todayLocalISO();
     const report = await ctx.services.report.getCashFlow(today, today);

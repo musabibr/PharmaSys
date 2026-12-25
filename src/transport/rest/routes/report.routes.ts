@@ -7,8 +7,8 @@ import { filtersFrom, handle } from '../../middleware/route-helpers';
 export function reportRoutes(services: ServiceContainer): Router {
   const router = Router();
 
-  router.get('/dashboard', requireMicroPerm('reports.dashboard'), handle(async (_req, res) => {
-    res.json({ data: await services.dashboard.getStats() });
+  router.get('/today', requireMicroPerm('reports.dashboard'), handle(async (req, res) => {
+    res.json({ data: await services.dashboard.getToday(req.user!) });
   }));
 
   router.get('/cash-flow', requireMicroPerm('reports.cash_flow'), handle(async (req, res) => {

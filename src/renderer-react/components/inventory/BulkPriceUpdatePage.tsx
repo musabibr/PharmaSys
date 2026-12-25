@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ArrowLeft, Check, Loader2, Search, Undo2 } from 'lucide-react';
 import { api } from '@/api';
@@ -60,6 +60,7 @@ export function BulkPriceUpdatePage() {
   const [category, setCategory] = useState(ALL_CATEGORIES);
   const [lowOnly, setLowOnly] = useState(false);
   const [changedOnly, setChangedOnly] = useState(false);
+  const [noPrice, setNoPrice] = useState(!!(useLocation().state as { noPrice?: boolean } | null)?.noPrice);
   const [page, setPage] = useState(1);
 
   const changed = useMemo(() => rows.filter(isChanged), [rows]);
@@ -87,13 +88,15 @@ export function BulkPriceUpdatePage() {
     const wanted = rows.filter((r) =>
       (category === ALL_CATEGORIES || r.category === category)
       && (!lowOnly || (markupOf(r.cost, r.sell) ?? usualMarkup) < usualMarkup)
-      && (!changedOnly || isChanged(r)));
+      && (!changedOnly || isChanged(r))
+      && (!noPrice || r.sell <= 0));
     return query.trim() ? searchProducts(wanted, query) : { products: wanted, how: 'all' };
-  }, [rows, query, category, lowOnly, changedOnly, usualMarkup]);
-  useEffect(() => { setPage(1); }, [query, category, lowOnly, changedOnly]);
+  }, [rows, query, category, lowOnly, changedOnly, noPrice, usualMarkup]);
+  useEffect(() => { setPage(1); }, [query, category, lowOnly, changedOnly, noPrice]);
 
   const totalPages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
   const first = (Math.min(page, totalPages) - 1) * PAGE_SIZE;
+  const unpriced = rows.filter((r) => r.sell <= 0).length;
   const belowCost = changed.filter((r) => r.newSell < r.cost).length;
   const meanwhile = rows.filter((r) => r.meanwhile !== undefined).length;
 
@@ -165,6 +168,7 @@ export function BulkPriceUpdatePage() {
         </div>
         <Combobox value={category} onValueChange={setCategory} options={categories.map((c) => ({ value: c, label: c }))}
           allOption={t('All Categories')} allValue={ALL_CATEGORIES} searchPlaceholder={t('Search categories...')} emptyText={t('No categories found')} className="w-44" />
+        {(unpriced > 0 || noPrice) && <label className="flex cursor-pointer select-none items-center gap-2 text-sm"><Switch checked={noPrice} onCheckedChange={setNoPrice} />{t('Without a price: {{count}}', { count: unpriced })}</label>}
         <label className="flex cursor-pointer select-none items-center gap-2 text-sm"><Switch checked={lowOnly} onCheckedChange={setLowOnly} />{t('Low margin only')}</label>
         <label className="flex cursor-pointer select-none items-center gap-2 text-sm"><Switch checked={changedOnly} onCheckedChange={setChangedOnly} />{t('Changed only')}</label>
       </div>
@@ -195,13 +199,13 @@ export function BulkPriceUpdatePage() {
       {meanwhile > 0 && (
         <p className="flex flex-wrap items-center gap-2 rounded-md bg-amber-500/10 px-3 py-2 text-sm">
           {t('Changed by somebody else while you were typing: {{count}}. Look at these again before you save.', { count: meanwhile })}
-          {!changedOnly && <Button size="sm" variant="outline" className="h-8" onClick={() => { setChangedOnly(true); setQuery(''); setCategory(ALL_CATEGORIES); setLowOnly(false); }}>{t('Show')}</Button>}
+          {!changedOnly && <Button size="sm" variant="outline" className="h-8" onClick={() => { setChangedOnly(true); setQuery(''); setCategory(ALL_CATEGORIES); setLowOnly(false); setNoPrice(false); }}>{t('Show')}</Button>}
         </p>
       )}
 
       <div className="min-h-0 flex-1 overflow-auto rounded-md border bg-card">
         {loading ? <div className="flex h-48 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
-          : shown.length === 0 ? <p className="flex h-32 items-center justify-center text-sm text-muted-foreground">{changedOnly ? t('Nothing changed yet. Type a new price.') : t('No products match the current filters')}</p> : (
+          : shown.length === 0 ? <p className="flex h-32 items-center justify-center text-sm text-muted-foreground">{changedOnly ? t('Nothing changed yet. Type a new price.') : noPrice && unpriced === 0 ? t('Everything on the shelf has a price.') : t('No products match the current filters')}</p> : (
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-card">
                 <TableRow>

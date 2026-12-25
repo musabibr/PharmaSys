@@ -370,6 +370,8 @@ export interface CopyPlaces {
   keepers: CopyKeeper[];
   /** The last copy that was saved on another disk, such as a USB stick. */
   outside: { at: string; folder: string } | null;
+  /** When the newest of all these copies was made. */
+  newest: string | null;
   /** If this computer broke now, too much would be lost. */
   due: boolean;
 }
@@ -1342,25 +1344,63 @@ export interface InventoryValuationResult {
   total_unsellable_retail: number;
 }
 
-export interface DashboardStats {
-  // Today
-  today_sales: number;
-  today_returns: number;
-  today_net_sales: number;
-  today_transactions: number;
-  // Past 30 days
-  month_sales: number;
-  month_returns: number;
-  month_net_sales: number;
-  month_transactions: number;
-  // Inventory
-  inventory_cost_value: number;
-  inventory_retail_value: number;
-  low_stock_count: number;
-  expiring_soon_count: number;
-  expired_count: number;
-  // Misc
-  open_shifts: number;
+/** The first page. What is missing isn't for the person who asks. */
+export interface Today {
+  /** Sales without what came back. */
+  sold?: { today: number; sales: number; month: number };
+  /** What the goods that can be sold have cost, and what they will bring in. */
+  stock?: { cost: number; retail: number };
+  todo: ToDo;
+}
+
+/** What somebody should do. It is there until it is done. */
+export interface ToDo {
+  /** Batches that still lie in stock, with what they cost. */
+  expired?: { batches: number; worth?: number };
+  /** Suppliers whose money is due by tomorrow or late, the longest wait first. */
+  debts?: DueDebt[];
+  drawers?: WrongDrawer[];
+  forgotten_shifts?: ForgottenShift[];
+  /** Products on the shelf that the till can't sell, because they have no price. */
+  no_price?: number;
+  /** Lines of invoices that are kept for later: not in stock yet. */
+  parked?: { lines: number; invoices: number };
+  /** Products that sell and end within a week, and that nobody has put on the order list. */
+  running_out?: { products: number; sold_out: number };
+  doubled_sales?: number;
+  full_count?: { name: string; counted: number; to_count: number };
+  /** Products of today's small count that are left. */
+  daily_count?: number;
+  /** Other counts that nobody has finished since yesterday or longer. */
+  forgotten_counts?: number;
+  /** How often the till had goods in the hand lately that the records didn't know, and the entry of the last time. */
+  found?: { times: number; last: number };
+  /** The newest copy on another computer or disk is too old, or there is none. */
+  old_copy?: { last: string | null };
+}
+
+export interface DueDebt {
+  /** Null for invoices that name none. */
+  supplier_id: number | null;
+  supplier: string | null;
+  /** The oldest day that was missed, or the next one. */
+  due: string;
+  amount: number;
+}
+
+/** A shift that was closed with more (or, below 0, less) in the drawer than expected. */
+export interface WrongDrawer {
+  shift_id: number;
+  username: string;
+  closed_at: string;
+  variance: number;
+  notes: string | null;
+}
+
+export interface ForgottenShift {
+  shift_id: number;
+  username: string;
+  opened_at: string;
 }
 
 export interface ShiftExpectedCash {

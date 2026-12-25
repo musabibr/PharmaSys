@@ -4,10 +4,10 @@ import type {
   Batch, BulkCreateProductInput, CorrectedCount, CountableProduct, CountEntry, CountPart, CountPartDetails, CountRound, CountRoundDetails,
   CountRoundInput, CountRoundSummary, CreateBatchInput, CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry, FinishCount, ImportedRow,
   LookAlikePair, LookAlikeProduct, MergeOptions, MissingProduct, ProductMerge, UpdateBatchInput,
-  ArrivedItem, ClockDoubt, CopyPlaces, LowProduct, NeededItem, NeededItemInput, NeededUnit, TransferUse, HeldCart,
+  ArrivedItem, ClockDoubt, CopyPlaces, LowProduct, ToDo, Today, WrongDrawer, NeededItem, NeededItemInput, NeededUnit, TransferUse, HeldCart,
   Drawer, OpenInvoice, PaidFrom, PaySupplierInput, SupplierDebt, SupplierPayment,
 } from '../../core/types/models';
-export type { ArrivedItem, Batch, BulkCreateProductInput, ClockDoubt, CopyPlaces, ImportedRow, LowProduct, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge, TransferUse };
+export type { ToDo, Today, WrongDrawer, ArrivedItem, Batch, BulkCreateProductInput, ClockDoubt, CopyPlaces, ImportedRow, LowProduct, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge, TransferUse };
 export type { Drawer, OpenInvoice, PaidFrom, PaySupplierInput, SupplierDebt, SupplierPayment };
 
 // ─── Domain types (public-facing subset from core/types/models.ts) ──────────
@@ -477,23 +477,6 @@ export interface ProfitLossReport {
   }>;
   expensesByCategory: Array<{ category: string; total: number }>;
   topProducts: Array<{ name: string; total_sold: number; revenue: number; profit: number }>;
-}
-
-export interface DashboardStats {
-  today_sales: number;
-  today_returns: number;
-  today_net_sales: number;
-  today_transactions: number;
-  month_sales: number;
-  month_returns: number;
-  month_net_sales: number;
-  month_transactions: number;
-  inventory_cost_value: number;
-  inventory_retail_value: number;
-  low_stock_count: number;
-  expiring_soon_count: number;
-  expired_count: number;
-  open_shifts: number;
 }
 
 export interface ProductSaleFilters {
@@ -1206,7 +1189,7 @@ export interface PharmaSysApi {
     getExpectedCash(shiftId: number): Promise<ShiftExpectedCash>;
     close(shiftId: number, actualCash: number, notes?: string): Promise<Shift & { success: boolean }>;
     getCurrent(): Promise<Shift | null>;
-    getReport(shiftId: number): Promise<unknown>;
+    getReport(shiftId: number): Promise<{ shift?: Shift }>;
     getAll(filters?: unknown): Promise<PaginatedResult<Shift>>;
     forceClose(shiftId: number, actualCash: number, notes?: string): Promise<Shift & { success: boolean }>;
     updateOpeningAmount(shiftId: number, openingAmount: number, reason?: string): Promise<Shift>;
@@ -1231,7 +1214,7 @@ export interface PharmaSysApi {
   };
 
   dashboard: {
-    stats(): Promise<DashboardStats>;
+    getToday(): Promise<Today>;
   };
 
   audit: {

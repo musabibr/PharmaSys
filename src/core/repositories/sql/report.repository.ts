@@ -5,10 +5,9 @@ import type { IReportRepository } from '../../types/repositories';
 import type {
   CashFlowReport, ProfitLossReport, ReorderRecommendation,
   DeadCapitalItem, InventoryValuationResult, InventoryValuationFilters,
-  DashboardStats, PurchaseReport, PurchaseReportFilters,
+  PurchaseReport, PurchaseReportFilters,
 } from '../../types/models';
 import { TODAY_SQL } from '../../common/expiry';
-import { numberSetting } from '../../common/number-settings';
 
 /**
  * Consistent cost-per-child SQL fragment.
@@ -133,10 +132,7 @@ interface LedgerRow {
 }
 
 export class ReportRepository implements IReportRepository {
-  constructor(
-    private readonly base: BaseRepository,
-    private readonly getSettingFn: (key: string) => Promise<string | null>
-  ) {}
+  constructor(private readonly base: BaseRepository) {}
 
   /**
    * The Stock Ledger, one page of it. `varianceCount` is about the whole
@@ -530,100 +526,14 @@ export class ReportRepository implements IReportRepository {
     };
   }
 
-  async getDashboardStats(): Promise<DashboardStats> {
-    const now = new Date();
-    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-    const expiryDays = numberSetting('expiry_warning_days', await this.getSettingFn('expiry_warning_days'));
-    const exp = new Date(now.getFullYear(), now.getMonth(), now.getDate() + expiryDays);
-    const expiryDate = `${exp.getFullYear()}-${String(exp.getMonth() + 1).padStart(2, '0')}-${String(exp.getDate()).padStart(2, '0')}`;
-
-    // CTE 1: All transaction aggregates (today + 30-day) in one query (replaces 4 queries)
-    const txn = await this.base.getOne<{
-      today_sales: number; today_returns: number; today_count: number;
-      month_sales: number; month_returns: number; month_count: number;
-    }>(
-      `WITH today_txn AS (
-        SELECT
-          COALESCE(SUM(CASE WHEN transaction_type='sale' THEN total_amount ELSE 0 END), 0) as today_sales,
-          COALESCE(SUM(CASE WHEN transaction_type='return' THEN total_amount ELSE 0 END), 0) as today_returns,
-          COUNT(CASE WHEN transaction_type='sale' THEN 1 END) as today_count
-        FROM transactions WHERE is_voided = 0
-          AND ${madeBetween('created_at')}
-      ),
-      month_txn AS (
-        SELECT
-          COALESCE(SUM(CASE WHEN transaction_type='sale' THEN total_amount ELSE 0 END), 0) as month_sales,
-          COALESCE(SUM(CASE WHEN transaction_type='return' THEN total_amount ELSE 0 END), 0) as month_returns,
-          COUNT(CASE WHEN transaction_type='sale' THEN 1 END) as month_count
-        FROM transactions WHERE is_voided = 0
-          AND ${madeBetween('created_at')}
-      )
-      SELECT * FROM today_txn, month_txn`,
-      [today, today, monthStart, today]
-    );
-
-    // CTE 2: All inventory/alert stats in one query (replaces 5 queries)
-    const inv = await this.base.getOne<{
-      inv_cost: number; inv_retail: number; low_stock_count: number;
-      expiring_count: number; expired_count: number; open_shifts: number;
-    }>(`
-      WITH inv_val AS (
-        SELECT
-          COALESCE(SUM(b.quantity_base * ${COST_PER_CHILD_SQL}), 0) as inv_cost,
-          COALESCE(SUM(b.quantity_base * ${SELL_PER_CHILD_SQL}), 0) as inv_retail
-        FROM batches b
-        JOIN products p ON b.product_id = p.id
-        WHERE b.quantity_base > 0 AND ${SELLABLE_BATCH_SQL} AND p.is_active = 1
-      ),
-      low_stock AS (
-        SELECT COUNT(*) as low_stock_count FROM (
-          SELECT p.id FROM products p
-          LEFT JOIN batches b ON p.id = b.product_id AND b.quantity_base > 0
-            AND ${SELLABLE_BATCH_SQL}
-          WHERE p.is_active = 1
-          GROUP BY p.id
-          HAVING COALESCE(SUM(b.quantity_base), 0) <= (p.min_stock_level * COALESCE(NULLIF(p.conversion_factor, 0), 1))
-             AND p.min_stock_level > 0
-        )
-      ),
-      expiring AS (
-        SELECT COUNT(*) as expiring_count FROM batches b JOIN products p ON b.product_id = p.id
-        WHERE b.quantity_base > 0 AND b.status IN ('active', 'quarantine')
-          AND b.expiry_date <= ? AND b.expiry_date >= ? AND p.is_active = 1
-      ),
-      expired AS (
-        SELECT COUNT(*) as expired_count FROM batches b JOIN products p ON b.product_id = p.id
-        WHERE b.quantity_base > 0 AND b.status IN ('active', 'quarantine')
-          AND b.expiry_date < ? AND p.is_active = 1
-      ),
-      open_shifts AS (
-        SELECT COUNT(*) as open_shifts FROM shifts WHERE status = 'open'
-      )
-      SELECT * FROM inv_val, low_stock, expiring, expired, open_shifts
-    `, [expiryDate, today, today]);
-
-    const tSales   = Math.round(txn?.today_sales ?? 0);
-    const tReturns = Math.round(txn?.today_returns ?? 0);
-    const mSales   = Math.round(txn?.month_sales ?? 0);
-    const mReturns = Math.round(txn?.month_returns ?? 0);
-
-    return {
-      today_sales:           tSales,
-      today_returns:         tReturns,
-      today_net_sales:       tSales - tReturns,
-      today_transactions:    txn?.today_count ?? 0,
-      month_sales:           mSales,
-      month_returns:         mReturns,
-      month_net_sales:       mSales - mReturns,
-      month_transactions:    txn?.month_count ?? 0,
-      inventory_cost_value:  Math.round(inv?.inv_cost ?? 0),
-      inventory_retail_value: Math.round(inv?.inv_retail ?? 0),
-      low_stock_count:       inv?.low_stock_count ?? 0,
-      expiring_soon_count:   inv?.expiring_count ?? 0,
-      expired_count:         inv?.expired_count ?? 0,
-      open_shifts:           inv?.open_shifts ?? 0,
-    };
+  /** What the goods that can be sold have cost, and what they will bring in. */
+  async getStockWorth(): Promise<{ cost: number; retail: number }> {
+    const { cost, retail } = (await this.base.getOne<{ cost: number; retail: number }>(
+      `SELECT COALESCE(SUM(b.quantity_base * ${COST_PER_CHILD_SQL}), 0) AS cost, COALESCE(SUM(b.quantity_base * ${SELL_PER_CHILD_SQL}), 0) AS retail
+       FROM batches b JOIN products p ON p.id = b.product_id
+       WHERE b.quantity_base > 0 AND ${SELLABLE_BATCH_SQL} AND p.is_active = 1`
+    ))!;
+    return { cost: Math.round(cost), retail: Math.round(retail) };
   }
 
   async getPurchaseReport(filters: PurchaseReportFilters): Promise<PurchaseReport> {

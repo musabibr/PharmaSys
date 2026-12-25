@@ -40,8 +40,7 @@ export function registerReportHandlers(router: IpcRouter, services: ServiceConta
     return await services.report.getProductMovements(productId);
   }, { anyPermission: ['inventory.stock_ledger', 'inventory.valuation'] });
 
-  // Frontend uses 'dashboard:stats' (not 'reports:dashboard')
-  router.handle('dashboard:stats', async (_user) => {
-    return await services.dashboard.getStats();
+  router.handle('dashboard:getToday', async (user) => {
+    return await services.dashboard.getToday(user!);
   }, { permission: 'reports.dashboard' });
 }

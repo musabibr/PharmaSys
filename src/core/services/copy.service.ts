@@ -51,12 +51,13 @@ export class CopyService {
 
   async getPlaces(): Promise<CopyPlaces> {
     const { keepers, outside } = this._read();
-    const newest = [...keepers.map((k) => k.last), outside?.at].filter(Boolean).sort().pop();
+    const newest = [...keepers.map((k) => k.last), outside?.at].filter(Boolean).sort().pop() ?? null;
     const old = !newest || Date.now() - new Date(newest.replace(' ', 'T')).getTime() > OLD_DAYS * 86_400_000;
     return {
       main: os.hostname(),
       keepers: keepers.map(({ key: _key, ...keeper }) => keeper),
       outside,
+      newest,
       due: old && ((await this.transactions.getLast())?.id ?? 0) >= SALES_WORTH_KEEPING,
     };
   }

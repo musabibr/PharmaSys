@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { api } from '@/api';
 import { useShiftStore } from '@/stores/shift.store';
@@ -1407,6 +1408,8 @@ function ShiftHistorySection({ onSelectShift, refreshKey }: ShiftHistorySectionP
 
 export function ShiftsPage() {
   const { t } = useTranslation();
+  const location = useLocation();
+  const navigate = useNavigate();
   const loadCurrentShift = useShiftStore((s) => s.loadCurrentShift);
 
   // Dialog/Sheet state
@@ -1433,6 +1436,14 @@ export function ShiftsPage() {
     setReportShift(shift);
     setReportOpen(true);
   }
+
+  // A shift that another page leads to, once: not again on the way back.
+  useEffect(() => {
+    const shiftId = (location.state as { shiftId?: number } | null)?.shiftId;
+    if (!shiftId) return;
+    navigate(location.pathname, { replace: true, state: null });
+    api.shifts.getReport(shiftId).then(({ shift }) => { if (shift) handleSelectShift(shift); }, (err: Error) => { toast.error(err.message); });
+  }, [location.state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="space-y-6">

@@ -10,6 +10,7 @@ import serverAr from '../../../src/renderer-react/i18n/server-ar.json';
 import * as auditLabels from '@/lib/audit-labels';
 import * as labels from '@/lib/labels';
 import { UNIT_NAMES } from '@/lib/utils';
+import { TOURS } from '@/tours/tour-definitions';
 import { PERMISSION_REGISTRY } from '@core/common/permissions';
 
 const RENDERER = path.resolve(__dirname, '../../../src/renderer-react');
@@ -72,6 +73,10 @@ it('of coded values and the audit log', () => {
   const names = [...Object.values(auditLabels), ...Object.values(labels)].flatMap((group) => Object.values<string>(group));
   expect(names.length).toBeGreaterThan(150);
   expect(missing(names)).toEqual([]);
+});
+
+it('of the tours', () => {
+  expect(missing(TOURS.flatMap((tour) => [tour.name, tour.description, ...tour.steps.flatMap((step) => [step.title, step.text])]))).toEqual([]);
 });
 
 it('of the permissions', () => {

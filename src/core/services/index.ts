@@ -202,7 +202,16 @@ export class ServiceContainer {
 
   get dashboard(): DashboardService {
     return (this._dashboard ??= new DashboardService(
-      this.repos.report
+      this.repos.dashboard,
+      this.repos.report,
+      this.repos.batch,
+      this.repos.cycleCount,
+      this.repos.settings,
+      this.countRound,
+      this.supplierPayment,
+      this.orderList,
+      this.doubledSale,
+      this.copies,
     ));
   }
 

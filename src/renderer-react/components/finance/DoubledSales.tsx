@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Copy, Loader2 } from 'lucide-react';
 import { api, localMessage } from '@/api';
@@ -21,8 +22,10 @@ const timeOf = (at: string) => at.slice(11, 19);
 /** For administrators: earlier versions could save a sale twice, and only the pharmacy knows which. */
 export function DoubledSales({ onChange }: { onChange: () => void }) {
   const { t } = useTranslation();
-  const [pairs, setPairs] = useState<DoubledSale[]>([]);
-  const [open, setOpen] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [pairs, setPairs] = useState<DoubledSale[]>();
+  const [open, setOpen] = useState(!!(location.state as { doubled?: boolean } | null)?.doubled);
 
   const load = useCallback(async () => {
     try {
@@ -32,8 +35,10 @@ export function DoubledSales({ onChange }: { onChange: () => void }) {
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  // Asked for once: on the way back to this page it stays closed.
+  useEffect(() => { if (open) navigate(location.pathname, { replace: true, state: null }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (pairs.length === 0 && !open) return null;
+  if (!pairs || (pairs.length === 0 && !open)) return null;
   return (
     <>
       <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm">
