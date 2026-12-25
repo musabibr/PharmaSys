@@ -1,15 +1,15 @@
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Merge, MoreVertical, Pencil, Trash2 } from 'lucide-react';
+import { Merge, Pencil, Trash2 } from 'lucide-react';
 import type { StockListRow } from '@/api/types';
 import { expiryTone, TONE_CLASS } from '@/lib/expiry-words';
 import { cn, formatAmount, formatQuantity, unitLabel } from '@/lib/utils';
-import { monthText } from '@/lib/when';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { dayText, monthText } from '@/lib/when';
+import { Button } from '@/components/ui/button';
 import { isNoExpiry } from '../../../../core/common/expiry';
 
 export const ROW = 56;
-export const GRID = 'grid grid-cols-[2.5rem_minmax(0,1fr)_8.5rem_12rem_5rem_2.25rem] items-center gap-3 px-3';
+export const GRID = 'grid grid-cols-[2.5rem_minmax(0,1fr)_9rem_8rem_11rem_4.5rem_6.75rem] items-center gap-3 px-3';
 
 export type RowAction = 'open' | 'edit' | 'merge' | 'delete';
 
@@ -18,6 +18,8 @@ interface StockRowProps {
   number: number;
   /** What a click does, or null if this user may do nothing with it. */
   click: 'open' | 'edit' | null;
+  /** The list is sorted by the day on which the products were entered. */
+  isByAge: boolean;
   canManage: boolean;
   canDelete: boolean;
   /** While products are chosen to be deleted: whether this one is. */
@@ -27,14 +29,19 @@ interface StockRowProps {
 }
 
 /** A product with its price, what is left of it, and when the first of it expires. */
-export const StockRow = memo(function StockRow({ product, number, click, canManage, canDelete, chosen, onDo, onChoose }: StockRowProps) {
+export const StockRow = memo(function StockRow({ product, number, click, isByAge, canManage, canDelete, chosen, onDo, onChoose }: StockRowProps) {
   const { t } = useTranslation();
   const { conversion_factor: cf, parent_unit, child_unit, next_expiry: expiry } = product;
   const stock = product.total_stock_base ?? 0;
   const choosing = chosen !== undefined;
   const isStuck = choosing && product.on_shelf > 0;
   const act = choosing ? () => onChoose(product) : click && (() => onDo(product, click));
-  const about = [product.generic_name, product.category_name].filter(Boolean).join(' · ');
+  const about = [product.generic_name, product.category_name, isByAge && t('entered on {{day}}', { day: dayText(product.created_at) })].filter(Boolean).join(' · ');
+
+  const actions = [
+    ...(canManage ? [{ action: 'edit', name: t('Edit'), icon: Pencil }, { action: 'merge', name: t('Merge with another product'), icon: Merge }] as const : []),
+    ...(canDelete ? [{ action: 'delete', name: t('Delete'), icon: Trash2 }] as const : []),
+  ];
 
   return (
     <div
@@ -49,6 +56,9 @@ export const StockRow = memo(function StockRow({ product, number, click, canMana
           ? <button type="button" className="line-clamp-2 rounded text-start font-semibold leading-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={product.name}>{product.name}</button>
           : <span className="line-clamp-2 font-semibold leading-tight" title={product.name}>{product.name}</span>}
         {about && <span className="truncate-name block text-xs text-muted-foreground" title={about}>{about}</span>}
+      </span>
+      <span className="text-xs leading-tight text-muted-foreground">
+        {cf > 1 ? t('1 {{pack}} = {{count}} {{unit}}', { pack: unitLabel(parent_unit), count: cf, unit: unitLabel(child_unit) }) : unitLabel(parent_unit)}
       </span>
       <span className="pe-5 text-end leading-tight tabular-nums">
         {product.selling_price ? (
@@ -65,17 +75,10 @@ export const StockRow = memo(function StockRow({ product, number, click, canMana
         {expiry && !isNoExpiry(expiry) ? monthText(expiry) : '–'}
       </span>
       {!choosing && (canManage || canDelete) && (
-        <span onClick={(e) => e.stopPropagation()}>
-          <DropdownMenu>
-            <DropdownMenuTrigger aria-label={t('More')} className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <MoreVertical className="h-4 w-4" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {canManage && <DropdownMenuItem className="min-h-10 gap-2" onSelect={() => onDo(product, 'edit')}><Pencil className="h-4 w-4" />{t('Edit')}</DropdownMenuItem>}
-              {canManage && <DropdownMenuItem className="min-h-10 gap-2" onSelect={() => onDo(product, 'merge')}><Merge className="h-4 w-4" />{t('Merge with another product')}</DropdownMenuItem>}
-              {canDelete && <DropdownMenuItem className="min-h-10 gap-2 text-destructive focus:text-destructive" onSelect={() => onDo(product, 'delete')}><Trash2 className="h-4 w-4" />{t('Delete')}</DropdownMenuItem>}
-            </DropdownMenuContent>
-          </DropdownMenu>
+        <span className="flex justify-end" onClick={(e) => e.stopPropagation()}>
+          {actions.map(({ action, name, icon: Icon }) => (
+            <Button key={action} variant="ghost" size="icon" className={cn('h-9 w-9', action === 'delete' && 'text-destructive hover:text-destructive')} title={name} aria-label={name} onClick={() => onDo(product, action)}><Icon className="h-4 w-4" /></Button>
+          ))}
         </span>
       )}
     </div>

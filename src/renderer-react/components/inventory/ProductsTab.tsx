@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowDownAZ, ChevronDown, ClockArrowDown, Copy, Download, PackagePlus, Plus, Search, Tags, Trash2, TrendingUp, Upload, X } from 'lucide-react';
+import { ArrowDownAZ, ClockArrowDown, Copy, Download, PackagePlus, Plus, Search, Tags, Trash2, TrendingUp, Upload, X } from 'lucide-react';
 import type { Category, Product, StockFilter, StockListPage, StockListRow } from '@/api/types';
 import { api, localMessage } from '@/api';
 import { useDebounce } from '@/hooks/useDebounce';
@@ -18,7 +18,6 @@ import { Choice } from '@/components/ui/choice';
 import { Combobox } from '@/components/ui/combobox';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { PageTurner } from '@/components/ui/data-pagination';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { BatchForm } from './BatchForm';
 import { LookAlikesDialog, useLookAlikes } from './LookAlikes';
@@ -155,21 +154,29 @@ export function ProductsTab({ startWith }: { startWith?: string }) {
     ];
     return all.filter(([name, , count]) => !counts || name === show || (count !== undefined && (name !== 'no-price' || count > 0)));
   }, [list?.counts, show, t]);
-  const more = [
+  const tools = [
     canImport && { icon: PackagePlus, name: t('Enter stock'), run: () => navigate('/inventory/quick-entry') },
     canPrice && { icon: TrendingUp, name: t('Change prices'), run: () => navigate('/inventory/price-update') },
     canImport && { icon: Upload, name: t('Import from Excel'), run: () => setOpen({ name: 'import' }) },
     canManage && { icon: Download, name: t('Export to Excel'), run: () => setOpen({ name: 'export' }) },
     canEditCategories && { icon: Tags, name: t('Categories'), run: () => setOpen({ name: 'categories' }) },
     canManage && { icon: Copy, name: twice > 0 ? t('Same product twice: {{count}}', { count: twice }) : t('Same product twice'), run: () => setOpen({ name: 'twice' }) },
-    canDelete && { icon: Trash2, name: t('Delete several'), run: () => setChosen(new Map()), isLast: true },
+    canDelete && { icon: Trash2, name: t('Delete several'), run: () => setChosen(new Map()), isDanger: true },
   ].filter((entry) => !!entry);
 
   const first = (page - 1) * rows;
   const isEmptyShop = list?.counts.all === 0 && !list.text && !category;
 
   return (
-    <div className="flex h-full flex-col gap-2.5 pt-2">
+    <div className="flex h-full flex-col gap-2 pt-2">
+      {tools.length > 0 && (
+        <div data-tour="inv-bulk-import" className="flex flex-wrap items-center gap-1.5">
+          {tools.map(({ icon: Icon, name, run, isDanger }) => (
+            <Button key={name} size="sm" variant="outline" className={cn('h-9 gap-1.5 px-2.5', isDanger && 'text-destructive hover:text-destructive')} onClick={run}><Icon className="h-4 w-4" />{name}</Button>
+          ))}
+        </div>
+      )}
+
       <div className="flex items-center gap-2">
         <div data-tour="inv-search" className="flex min-w-0 flex-1 items-center gap-2">
           <div className="relative min-w-0 flex-1">
@@ -191,21 +198,6 @@ export function ProductsTab({ startWith }: { startWith?: string }) {
             options={[{ value: ALL, label: t('All Categories') }, ...categories.map((c) => ({ value: String(c.id), label: c.name }))]}
           />
         </div>
-        {more.length > 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button data-tour="inv-bulk-import" variant="outline" className="h-11 gap-1.5">{t('More')}<ChevronDown className="h-4 w-4" /></Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-56">
-              {more.map(({ icon: Icon, name, run, isLast }) => (
-                <div key={name}>
-                  {isLast && more.length > 1 && <DropdownMenuSeparator />}
-                  <DropdownMenuItem className="min-h-10 gap-2.5" onSelect={run}><Icon className="h-4 w-4 text-muted-foreground" />{name}</DropdownMenuItem>
-                </div>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
         {canManage && <Button data-tour="inv-add-product" className="h-11 gap-1.5 px-5" onClick={() => setOpen({ name: 'form', product: null })}><Plus className="h-4 w-4" />{t('Product')}</Button>}
       </div>
 
@@ -231,11 +223,11 @@ export function ProductsTab({ startWith }: { startWith?: string }) {
           <button type="button" className="flex h-9 items-center gap-1.5 justify-self-start rounded hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => change({ newestFirst: !newestFirst })}>
             {newestFirst ? <ClockArrowDown className="h-4 w-4" /> : <ArrowDownAZ className="h-4 w-4" />}{newestFirst ? t('Product, the newest first') : show === 'soon' && !search ? t('Product, by expiry') : t('Product, by name')}
           </button>
-          <span className="pe-5 text-end">{t('Price in SDG')}</span><span>{t('In stock')}</span><span>{t('Expires')}</span>
+          <span>{t('Pack')}</span><span className="pe-5 text-end">{t('Price in SDG')}</span><span>{t('In stock')}</span><span>{t('Expires')}</span>{(canManage || canDelete) && <span className="text-end">{t('Actions')}</span>}
         </div>
         <div ref={box} className="min-h-0 flex-1 overflow-hidden rounded-b-md border border-t-0">
           {list?.data.slice(0, rows).map((product, i) => (
-            <StockRow key={product.id} product={product} number={first + i + 1} click={click} canManage={canManage} canDelete={canDelete}
+            <StockRow key={product.id} product={product} number={first + i + 1} click={click} isByAge={newestFirst} canManage={canManage} canDelete={canDelete}
               chosen={chosen ? chosen.has(product.id) : undefined} onDo={act} onChoose={choose} />
           ))}
           {list?.total === 0 && (

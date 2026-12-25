@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { ClipboardCheck, ClipboardList, Send } from 'lucide-react';
+import { ClipboardCheck, ClipboardList, Search, Send } from 'lucide-react';
 import { api } from '@/api';
 import type { ProductToBuy, ToBuyList } from '@/api/types';
 import { readKept, useKept } from '@/hooks/useKept';
@@ -9,7 +9,7 @@ import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { useAnyPermission, useIsAdmin } from '@/hooks/usePermission';
 import { useRowsThatFit } from '@/hooks/useRowsThatFit';
 import { useStable } from '@/hooks/useStable';
-import { cn, formatAmount, pageOf, unitLabel } from '@/lib/utils';
+import { cn, formatAmount, formatQuantity, pageOf, unitLabel } from '@/lib/utils';
 import { useNumberSetting, useSettingsStore } from '@/stores/settings.store';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -17,17 +17,18 @@ import { Choice } from '@/components/ui/choice';
 import { PageTurner } from '@/components/ui/data-pagination';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { daysInWords } from '@/components/purchases/due';
 import { Notice, type NoticeText } from '@/components/purchases/Notice';
 import { SendListDialog } from '@/components/purchases/SendListDialog';
 import { todayLocalISO } from '../../../../core/common/dates';
-import { chosenOf, emptyDraft, groupsOf, packsOf, whyText, type Draft, type Group } from './buy';
+import { chosenOf, emptyDraft, groupsOf, namedLike, packsOf, reasonText, type Draft, type Group } from './buy';
 
 const ROW = 52;
 const REFRESH_SECONDS = 60;
 const DAYS = [7, 14, 30, 60];
 /** As many as the server takes at once. */
 const AT_ONCE = 500;
-const GRID = 'grid grid-cols-[2rem_1.5rem_minmax(0,1fr)_minmax(0,13rem)_11rem] items-center gap-3 px-3';
+const GRID = 'grid grid-cols-[2rem_1.5rem_minmax(0,1fr)_7.5rem_6rem_6rem_minmax(0,10rem)_10rem] items-center gap-3 px-3';
 const DRAFT = 'to-buy';
 /** More is a barcode that was scanned into the box: the number goes back to what it was. */
 const MOST_PACKS = 99_999;
@@ -46,6 +47,7 @@ export function BuyTab() {
   const [list, setList] = useState<ToBuyList | null>(null);
   const [group, setGroup] = useState<Group>('all');
   const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
   const [notice, setNotice] = useState<NoticeText | null>(null);
   const [isSaving, setSaving] = useState(false);
   const [isSending, setSending] = useState(false);
@@ -73,7 +75,9 @@ export function BuyTab() {
 
   const groups = useMemo(() => groupsOf(list?.products ?? []), [list]);
   const current: Group = groups[group].length > 0 ? group : 'all';
-  const shown = pageOf(groups[current], page, rows);
+  /** Searching shows a part of the list. What is ticked stays what it is. */
+  const found = useMemo(() => namedLike(groups[current], search), [groups, current, search]);
+  const shown = pageOf(found, page, rows);
   const chosen = chosenOf(groups[current], draft);
   const off = useMemo(() => new Set(draft.off), [draft.off]);
 
@@ -141,7 +145,12 @@ export function BuyTab() {
           {DAYS.map((n) => <Choice key={n} className="min-w-11" chosen={days === n} onClick={() => chooseDays(n)}>{n}</Choice>)}
           <span className="text-sm text-muted-foreground">{t('days')}</span>
         </div>
-        <Button variant="outline" className="ms-auto gap-1.5" disabled={chosen.length === 0} onClick={() => setSending(true)}><Send className="h-4 w-4" />{t('Send or print the list')}</Button>
+        <div className="relative ms-auto w-60">
+          <Search className="pointer-events-none absolute start-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="h-9 ps-8" placeholder={t('Search products...')} aria-label={t('Search products...')}
+            onKeyDown={(e) => { if (e.key === 'Escape' && search) { e.stopPropagation(); setSearch(''); } }} />
+        </div>
+        <Button variant="outline" className="gap-1.5" disabled={chosen.length === 0} onClick={() => setSending(true)}><Send className="h-4 w-4" />{t('Send or print the list')}</Button>
       </div>
 
       <div className="flex min-h-9 flex-wrap items-center gap-1.5">
@@ -160,13 +169,14 @@ export function BuyTab() {
             <input type="checkbox" className="h-5 w-5 accent-primary" aria-label={t('Tick all')} checked={chosen.length > 0 && chosen.length === groups[current].length}
               ref={(field) => { if (field) field.indeterminate = chosen.length > 0 && chosen.length < groups[current].length; }} onChange={tickAll} />
           )}
-          <span>{t('Product, and why')}</span><span>{list.products.some((p) => p.last_bought) && t('Bought last from')}</span><span>{!isListed && t('How many to buy')}</span>
+          <span>{t('Product, and why')}</span><span>{t('In stock')}</span><span>{t('Minimum')}</span><span>{t('Enough for')}</span><span>{list.products.some((p) => p.last_bought) && t('Bought last from')}</span><span>{!isListed && t('How many to buy')}</span>
         </div>
         <div ref={box} className="min-h-0 flex-1 overflow-hidden rounded-b-md border border-t-0">
           {shown.rows.map((p, i) => (
-            <BuyRow key={p.product_id} product={p} number={shown.first + i + 1} why={whyText(p, i18n.language, t)}
+            <BuyRow key={p.product_id} product={p} number={shown.first + i + 1} why={reasonText(p, i18n.language, t)} enough={enoughOf(p, i18n.language)}
               isOff={off.has(p.product_id)} packs={packsOf(p, draft)} onTick={tick} onPacks={setPacks} onDone={goOn} />
           ))}
+          {found.length === 0 && groups[current].length > 0 && <p className="p-10 text-center text-sm text-muted-foreground">{t('No products match your search')}</p>}
           {groups[current].length === 0 && (
             <div className="flex h-full flex-col items-center justify-center gap-1 p-6 text-center">
               <ClipboardCheck className="mb-1 h-8 w-8 text-muted-foreground/50" />
@@ -197,10 +207,14 @@ export function BuyTab() {
   );
 }
 
+/** How long the stock lasts, in words. A dash where nothing is sold, or nothing is left. */
+const enoughOf = ({ lasts, last_day, daily }: ProductToBuy, language: string): string => (lasts === null || last_day || daily <= 0 ? '–' : daysInWords(Math.floor(lasts), language));
+
 interface BuyRowProps {
   product: ProductToBuy;
   number: number;
   why: string;
+  enough: string;
   isOff: boolean;
   packs: number;
   onTick: (id: number) => void;
@@ -208,10 +222,11 @@ interface BuyRowProps {
   onDone: (row: number) => void;
 }
 
-const BuyRow = memo(function BuyRow({ product: p, number, why, isOff, packs, onTick, onPacks, onDone }: BuyRowProps) {
+const BuyRow = memo(function BuyRow({ product: p, number, why, enough, isOff, packs, onTick, onPacks, onDone }: BuyRowProps) {
   const { t } = useTranslation();
   const [typed, setTyped] = useState<string | null>(null); // while it is being typed, it may be empty
   const isListed = p.needed_id !== null;
+  const quantity = (base: number) => formatQuantity(base, p.parent_unit, p.child_unit, p.conversion_factor);
   return (
     <div className={cn(GRID, 'border-b text-sm', isOff && !isListed && 'opacity-60')} style={{ height: ROW }}>
       <span className="tabular-nums text-muted-foreground">{number}</span>
@@ -220,6 +235,9 @@ const BuyRow = memo(function BuyRow({ product: p, number, why, isOff, packs, onT
         <span className="truncate-name block font-medium" title={p.name}>{p.name}</span>
         <span className={cn('block truncate text-xs text-muted-foreground', p.last_day && 'text-destructive')} title={why}>{why}</span>
       </span>
+      <span className={cn('text-xs leading-tight tabular-nums', p.stock_base <= 0 && 'font-medium text-destructive')}>{p.stock_base > 0 ? quantity(p.stock_base) : t('Sold out')}</span>
+      <span className="text-xs leading-tight tabular-nums text-muted-foreground">{p.min_stock_level > 0 ? quantity(p.min_stock_level * p.conversion_factor) : '–'}</span>
+      <span className="text-xs leading-tight tabular-nums text-muted-foreground">{enough}</span>
       <span className="min-w-0 text-xs text-muted-foreground">
         {p.last_bought && (
           <>

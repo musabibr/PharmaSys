@@ -18,20 +18,21 @@ export function groupsOf(products: ProductToBuy[]): Record<Group, ProductToBuy[]
   return { all: open, sold_out: why('sold_out'), runs_out: why('runs_out'), below_minimum: why('below_minimum'), listed: products.filter((p) => p.needed_id !== null) };
 }
 
-/** "16 Box left, enough for 5 days · sells 3 Box a day" */
-export function whyText(p: ProductToBuy, language: string, t: Translate, today = todayLocalISO()): string {
+/** Why something has to be bought. What is left, the minimum and how long it lasts have columns of their own: "sells 3 Box a day" */
+export function reasonText(p: ProductToBuy, language: string, t: Translate, today = todayLocalISO()): string {
   const amount = (base: number) => isolated(formatQuantity(base, p.parent_unit, p.child_unit, p.conversion_factor));
-  const minimum = amount(p.min_stock_level * p.conversion_factor);
   const pace = p.daily <= 0 ? '' : p.days < FEW_DAYS
     ? t('sold {{quantity}} in {{days}}', { quantity: amount(p.sold), days: daysInWords(p.days, language) })
     : paceText(p.daily, p, t);
-  const left = p.last_day
-    ? t('sold out {{when}}', { when: howFar(p.last_day, language, today) })
-    : p.why === 'below_minimum' ? t('{{quantity}} left', { quantity: amount(p.stock_base) })
-    : p.wasted > 0 ? t('{{quantity}} left, but {{part}} will expire before it is sold', { quantity: amount(p.stock_base), part: amount(p.wasted) })
-    : p.lasts! < 1 ? t('{{quantity}} left, not enough for today', { quantity: amount(p.stock_base) })
-    : t('{{quantity}} left, enough for {{days}}', { quantity: amount(p.stock_base), days: daysInWords(Math.floor(p.lasts!), language) });
-  return [left, p.why === 'below_minimum' && t('you want at least {{quantity}}', { quantity: minimum }), pace].filter(Boolean).join(' · ');
+  const more = p.last_day ? t('sold out {{when}}', { when: howFar(p.last_day, language, today) })
+    : p.wasted > 0 && t('{{part}} will expire before it is sold', { part: amount(p.wasted) });
+  return [more, pace].filter(Boolean).join(' · ') || t('Below your minimum');
+}
+
+/** The products with this text in their name. */
+export function namedLike<P extends { name: string }>(products: P[], search: string): P[] {
+  const words = search.trim().toLowerCase().split(/\s+/);
+  return products.filter(({ name }) => words.every((word) => name.toLowerCase().includes(word)));
 }
 
 /** What somebody has changed on the list before it goes to the order list. It counts for the day on which it was done. */
