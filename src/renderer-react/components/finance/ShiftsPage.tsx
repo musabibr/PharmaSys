@@ -889,11 +889,13 @@ function CashDropsCard({ refreshKey }: CashDropsCardProps) {
   const { t } = useTranslation();
   const currentShift = useShiftStore((s) => s.currentShift);
 
+  // Without this right the server refuses the list, and an empty one would say that nothing was taken out.
+  const maySee = usePermission('finance.cash_drops.view');
   const [drops, setDrops] = useState<CashDrop[]>([]);
   const [loading, setLoading] = useState(false);
 
   const fetchDrops = useCallback(async () => {
-    if (!currentShift) return;
+    if (!currentShift || !maySee) return;
     setLoading(true);
     try {
       const data = await api.cashDrops.getByShift(currentShift.id);
@@ -904,13 +906,13 @@ function CashDropsCard({ refreshKey }: CashDropsCardProps) {
     } finally {
       setLoading(false);
     }
-  }, [currentShift]);
+  }, [currentShift, maySee]);
 
   useEffect(() => {
     fetchDrops();
   }, [fetchDrops, refreshKey]);
 
-  if (!currentShift) return null;
+  if (!currentShift || !maySee) return null;
 
   const total = drops.reduce((sum, d) => sum + (d.amount || 0), 0);
 
