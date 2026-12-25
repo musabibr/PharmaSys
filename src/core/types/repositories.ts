@@ -16,7 +16,7 @@ import type {
   Profit, ProfitDay, ProfitProduct,
   ReorderRecommendation, DeadCapitalItem,
   InventoryValuationResult, InventoryValuationFilters,
-  ReturnedQuantityMap,
+  ReturnedQuantityMap, SoldSale,
   BatchFilters, ProductFilters, PaginatedResult,
   CreateUserInput, UpdateUserInput,
   CreateProductInput, UpdateProductInput,
@@ -213,12 +213,17 @@ export interface ITransactionItemInsertData {
   conversion_factor_snapshot: number;
 }
 
+/** Sales whose number ends like this, or those with one of the products or with this text at the customer. */
+export type SaleSearch = { user_id?: number; ending?: string; text?: string; product_ids?: number[] };
+
 export interface ITransactionRepository {
   getAll(filters: TransactionFilters): Promise<PaginatedResult<Transaction>>;
   getLast(): Promise<{ id: number; created_at: string } | undefined>;
   getById(id: number): Promise<Transaction | undefined>;
   getItems(transactionId: number): Promise<TransactionItem[]>;
   getIdByCart(cartId: string): Promise<number | undefined>;
+  findSale(number: string): Promise<{ id: number; user_id: number } | undefined>;
+  findSales(wanted: SaleSearch, limit: number): Promise<SoldSale[]>;
   insert(data: ITransactionInsertData): Promise<number>; // returns new transaction id
   insertItem(data: ITransactionItemInsertData): Promise<void>;
   markVoided(id: number, reason: string, voidedBy: number): Promise<void>;

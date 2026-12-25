@@ -36,22 +36,19 @@ export async function getTransaction(services: ServiceContainer, user: UserPubli
   return transaction;
 }
 
-export async function createReturn(services: ServiceContainer, user: UserPublic, data: CreateReturnInput) {
-  const only = limit(user, ['finance.transactions.return'], ['finance.transactions.return_own']);
-  if (only !== undefined) {
-    check(await services.transaction.getById(data.original_transaction_id), only, 'You can only return your own transactions.');
-  }
-  return await services.transaction.createReturn(data, user.id, user.role);
+/** Whose sales the goods may come from. */
+const returnable = (user: UserPublic) => limit(user, ['finance.transactions.return'], ['finance.transactions.return_own']);
+
+export async function findForReturn(services: ServiceContainer, user: UserPublic, text: string) {
+  return await services.transaction.findForReturn(text, returnable(user));
 }
 
-export async function getReturnedQuantities(services: ServiceContainer, user: UserPublic, transactionId: number) {
-  const only = limit(user,
-    ['finance.transactions.view', 'finance.transactions.return'],
-    ['finance.transactions.view_own', 'finance.transactions.return_own']);
-  if (only !== undefined) {
-    check(await services.transaction.getById(transactionId), only, 'You can only view your own transactions.');
-  }
-  return await services.transaction.getReturnedQuantities(transactionId);
+export async function getForReturn(services: ServiceContainer, user: UserPublic, id: number) {
+  return await services.transaction.getForReturn(id, user, returnable(user) === undefined);
+}
+
+export async function createReturn(services: ServiceContainer, user: UserPublic, data: CreateReturnInput) {
+  return await services.transaction.createReturn(data, user.id, user.role, returnable(user) === undefined);
 }
 
 // ─── Shifts ─────────────────────────────────────────────────────────────────

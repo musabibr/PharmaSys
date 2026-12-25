@@ -49,8 +49,11 @@ export function registerTransactionHandlers(router: IpcRouter, services: Service
     return { success: true };
   }, { adminOnly: true });
 
-  // Frontend uses this to get returned quantities map for a given original transaction
-  router.handle('transactions:getReturnedQty', async (user, originalTxnId: number) => {
-    return await own.getReturnedQuantities(services, user!, originalTxnId);
+  router.handle('transactions:findForReturn', async (user, text: string) => {
+    return await own.findForReturn(services, user!, text);
+  });
+
+  router.handle('transactions:getForReturn', async (user, id: number) => {
+    return await own.getForReturn(services, user!, id);
   });
 }

@@ -18,6 +18,7 @@ import { execFile } from 'child_process';
 import type { BaseRepository }   from '../../core/repositories/sql/base.repository';
 import { registerBackupDialogs } from './backup-dialogs';
 import { registerPdfSaving } from './pdf-file';
+import { registerReceiptPrinting } from './receipt-printer';
 import { keepWindowBar, registerWindowBar, windowBar } from './window-bar';
 import { numberSetting }        from '../../core/common/number-settings';
 import { MigrationRepository }  from '../../core/repositories/sql/migration.repository';
@@ -719,6 +720,7 @@ app.whenReady().then(async () => {
     setMachineIdCachePath(dataPath);
 
     registerPdfSaving();
+    registerReceiptPrinting(dataPath);
     registerWindowBar(isDev);
     // The program, or in the browser where it isn't installed
     ipcMain.handle('whatsapp:open', () => shell.openExternal(app.getApplicationNameForProtocol('whatsapp://') ? 'whatsapp://send' : 'https://web.whatsapp.com/'));

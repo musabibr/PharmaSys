@@ -5,6 +5,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useSettingsStore } from '@/stores/settings.store';
 import { useShiftStore } from '@/stores/shift.store';
 import { Button } from '@/components/ui/button';
+import { GoodsBackDialog } from '@/components/finance/goods-back/GoodsBackDialog';
 import { CartPanel } from './CartPanel';
 import { HeldSalesSheet } from './HeldSalesSheet';
 import { OpenShiftModal } from './OpenShiftModal';
@@ -22,6 +23,8 @@ export function POSPage() {
   const isAdmin = useAuthStore((s) => s.currentUser?.role === 'admin');
   const [isOpeningShift, setIsOpeningShift] = useState(false);
   const [isShowingHeld, setIsShowingHeld] = useState(false);
+  /** The scanned receipt whose goods come back. */
+  const [receipt, setReceipt] = useState<string | null>(null);
 
   const search = useRef<HTMLInputElement>(null);
   const pay = useRef<PayPanelHandle>(null);
@@ -55,12 +58,13 @@ export function POSPage() {
           />
         </div>
         <div data-tour="pos-cart" className="w-cart min-h-0 shrink-0">
-          <CartPanel till={till} shiftOpen={!shiftsEnabled || currentShift != null || isAdmin} onOpenShift={openShift} onShowHeld={() => setIsShowingHeld(true)} onLeave={toSearch} pay={pay} />
+          <CartPanel till={till} shiftOpen={!shiftsEnabled || currentShift != null || isAdmin} onOpenShift={openShift} onShowHeld={() => setIsShowingHeld(true)} onGoodsBack={(scanned) => { till.setNotice(null); setReceipt(scanned); }} onLeave={toSearch} pay={pay} />
         </div>
       </div>
 
       {isOpeningShift && <OpenShiftModal open onOpenChange={setIsOpeningShift} />}
       <HeldSalesSheet open={isShowingHeld} onOpenChange={setIsShowingHeld} onRetrieve={till.takeUp} />
+      {receipt && <GoodsBackDialog start={{ scanned: receipt }} onClose={() => { setReceipt(null); setTimeout(toSearch); }} />}
     </div>
   );
 }

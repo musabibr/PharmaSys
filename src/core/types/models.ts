@@ -246,6 +246,8 @@ export interface Transaction {
   returned_amount?: number;
   // Populated by getById for sale transactions
   returns?: Transaction[];
+  /** Of returned goods: the number of their sale. Filled by getById. */
+  parent_number?: string | null;
   /** Separately-accounted bank-to-cash exchange, if this sale created one. */
   cash_exchange?: CashExchange;
 }
@@ -267,8 +269,15 @@ export interface TransactionItem {
   created_at: string;
   // Joined fields
   product_name?: string;
-  batch_number?: string;
+  parent_unit?: string;
+  child_unit?: string;
+  barcode?: string | null;
   product_is_active?: number;
+  batch_number?: string | null;
+  /** The batch it was sold from was deleted. */
+  batch_missing?: number;
+  batch_status?: BatchStatus | null;
+  expiry_date?: string | null;
 }
 
 /** Two sales that look like one that was saved twice. */
@@ -1036,6 +1045,55 @@ export interface CreateTransactionItemInput {
   conversion_factor?: number;
 }
 
+/** What a search for the sale of returned goods finds. */
+export interface FoundSales {
+  /** The one sale that has this number. */
+  sale_id: number | null;
+  /** Or else those it could be, the newest first. */
+  sales: SoldSale[];
+  /** How well the names of their products fit, if they were found by them. */
+  how?: FoundHow;
+}
+
+export interface SoldSale {
+  id: number;
+  transaction_number: string;
+  created_at: string;
+  username: string;
+  customer_name: string | null;
+  total_amount: number;
+  returned_amount: number;
+  is_voided: number;
+  /** What was searched for comes first. */
+  goods: SoldGoods[];
+}
+
+/** A product of a sale, all batches together. */
+export interface SoldGoods {
+  product_id: number;
+  product_name: string | null;
+  quantity_base: number;
+  unit_type: UnitType;
+  conversion_factor_snapshot: number;
+  parent_unit: string | null;
+  child_unit: string | null;
+}
+
+/** A sale whose goods come back, without what they cost. */
+export interface SaleForReturn
+  extends Pick<Transaction, 'id' | 'transaction_number' | 'created_at' | 'username' | 'customer_name' | 'payment_method' | 'bank_name' | 'total_amount' | 'discount_amount' | 'cash_tendered'> {
+  items: Array<Omit<TransactionItem, 'cost_price' | 'gross_profit'>>;
+  /** Small units that came back earlier, by batch. */
+  returned: ReturnedQuantityMap;
+  returns: Array<Pick<Transaction, 'id' | 'transaction_number' | 'created_at' | 'username' | 'total_amount' | 'cash_tendered'>>;
+  /** Why it can't come back, for the person at the counter. */
+  problem: string | null;
+  /** This user has to open a shift first. */
+  needs_shift: boolean;
+  /** What is in the drawer of this user's shift. */
+  drawer: number | null;
+}
+
 export interface CreateReturnInput {
   original_transaction_id: number;
   items: CreateReturnItemInput[];
@@ -1507,7 +1565,7 @@ export interface ShiftReport {
   };
 }
 
-/** Map of "batchId_unitType" → returned base quantity */
+/** Small units that came back, by batch. */
 export type ReturnedQuantityMap = Record<string, number>;
 
 // ─── Purchase Management ───

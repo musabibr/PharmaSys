@@ -13,7 +13,7 @@ import { diffValues }              from '../common/audit-diff';
 import { translateSqlError }       from '../common/sql-errors';
 import { batchExpiry }             from '../common/expiry';
 import { keptUnits, restateLine }  from '../common/purchase-match';
-import { ingredientsOf, searchProducts, type Found } from '../common/product-search';
+import { ingredientsOf, searchProducts, type Found, type FoundHow } from '../common/product-search';
 import { addDaysISO, todayLocalISO } from '../common/dates';
 import { closeness }              from '../common/product-names';
 import { NotFoundError, ValidationError, BusinessRuleError } from '../types/errors';
@@ -123,6 +123,12 @@ export class ProductService {
 
   async search(query: string): Promise<Product[]> {
     return query?.trim() ? (await this.getList({ search: query, limit: MOST_FOUND })).data : [];
+  }
+
+  /** The products a text fits best, for a search in what was sold. */
+  async findIds(text: string, most: number): Promise<{ how: FoundHow; ids: number[] }> {
+    const { how, products } = await this._find(await this._names(), text);
+    return { how, ids: products.slice(0, most).map((product) => product.id) };
   }
 
   async findByBarcode(barcode: string): Promise<Product | undefined> {

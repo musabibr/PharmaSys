@@ -306,9 +306,11 @@ contextBridge.exposeInMainWorld('api', answersFailures({
         void: (id, reason, force = false) =>
             invoke('transactions:void', { id, reason, force }),
 
-        // Get already-returned quantities for a sale (batch_id → returned_base)
-        getReturnedQty: (originalTxnId) =>
-            invoke('transactions:getReturnedQty', originalTxnId),
+        // Goods come back: the sale they are from, and what of it can come back
+        findForReturn: (text) =>
+            invoke('transactions:findForReturn', text),
+        getForReturn: (id) =>
+            invoke('transactions:getForReturn', id),
 
         // Create a return for some or all items from a sale
         createReturn: (returnData) =>
@@ -740,6 +742,21 @@ contextBridge.exposeInMainWorld('api', answersFailures({
             invoke('pdf:save', html, name),
         openWhatsApp: () =>
             invoke('whatsapp:open'),
+    },
+
+    // ════════════════════════════════════════
+    //  RECEIPT PRINTER OF THIS COMPUTER
+    // ════════════════════════════════════════
+
+    receiptPrinter: {
+        getChoice: () =>
+            invoke('receipt:getPrinter'),
+        getPrinters: () =>
+            invoke('receipt:listPrinters'),
+        save: (choice) =>
+            invoke('receipt:savePrinter', choice),
+        print: (html, printer, paper, byHand) =>
+            invoke('receipt:print', html, printer, paper, byHand),
     },
 
     // ════════════════════════════════════════

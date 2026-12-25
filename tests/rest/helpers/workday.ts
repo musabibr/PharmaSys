@@ -130,7 +130,10 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('transactions.getById', sold.id);
   await ask('transactions.getByCart', 'a-cart-nobody-sold');
   await ask('transactions.createReturn', { original_transaction_id: sold.id, items: [{ batch_id: sold.items[0].batch_id, quantity: 4, unit_type: 'child' }], notes: 'wrong size' });
-  await ask('transactions.getReturnedQty', sold.id);
+  await ask('transactions.getForReturn', sold.id);
+  await ask('transactions.findForReturn', sold.transaction_number);
+  await ask('transactions.findForReturn', '1');
+  await ask('transactions.findForReturn', product.name);
   await ask('transactions.void', bank.id, 'mistake');
   await ask('transactions.void', bank.id, 'again');
   await ask('transactions.getAll', { start_date: from, end_date: today, transaction_type: 'sale', is_voided: false, min_amount: 1000, max_amount: 1_000_000, page: 1, limit: 10 });

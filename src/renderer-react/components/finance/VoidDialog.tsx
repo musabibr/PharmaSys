@@ -5,6 +5,7 @@ import { api } from '@/api';
 import { useAuthStore } from '@/stores/auth.store';
 import type { Transaction } from '@/api/types';
 import { formatCurrency } from '@/lib/utils';
+import { momentText } from '@/lib/when';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -202,7 +203,7 @@ export function VoidDialog({
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">{t('Date')}</span>
                 <span className="font-medium">
-                  {new Date(transaction.created_at).toLocaleString()}
+                  {momentText(transaction.created_at)}
                 </span>
               </div>
               <div className="flex justify-between text-sm">

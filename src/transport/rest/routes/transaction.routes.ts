@@ -35,6 +35,10 @@ export function transactionRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.transaction.getByCart(String(req.params.cart), req.user!.id) });
   }));
 
+  router.get('/for-return', requireAuth, handle(async (req, res) => {
+    res.json({ data: await own.findForReturn(services, req.user!, String(req.query.q ?? '')) });
+  }));
+
   router.get('/:id', requireAuth, handle(async (req, res) => {
     res.json({ data: await own.getTransaction(services, req.user!, Number(req.params.id)) });
   }));
@@ -48,8 +52,8 @@ export function transactionRoutes(services: ServiceContainer): Router {
     res.status(201).json({ data: await own.createReturn(services, req.user!, req.body) });
   }));
 
-  router.get('/:id/returned-qty', requireAuth, handle(async (req, res) => {
-    res.json({ data: await own.getReturnedQuantities(services, req.user!, Number(req.params.id)) });
+  router.get('/:id/for-return', requireAuth, handle(async (req, res) => {
+    res.json({ data: await own.getForReturn(services, req.user!, Number(req.params.id)) });
   }));
 
   router.post('/:id/void', requireMicroPerm('finance.transactions.void'), handle(async (req, res) => {

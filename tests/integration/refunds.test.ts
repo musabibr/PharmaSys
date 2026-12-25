@@ -68,7 +68,7 @@ describe('refunds add up to what was paid', () => {
     const first = await till.giveBack(sale.id, batchIds[0], 1);
     const second = await till.giveBack(sale.id, batchIds[0], 2);
     expect(first.total_amount + second.total_amount).toBe(1000);
-    await expect(till.giveBack(sale.id, batchIds[0], 1)).rejects.toThrow(/more than remaining/);
+    await expect(till.giveBack(sale.id, batchIds[0], 1)).rejects.toThrow(/Not so much of .* is left of this sale/);
 
     const restored = await ctx.services.batch.getByProduct(product.id);
     expect(restored).toHaveLength(1);

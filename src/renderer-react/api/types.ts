@@ -1,4 +1,5 @@
 import type { FoundHow } from '../../core/common/product-search';
+import type { PaperWidth, ReceiptPrinter } from '../../core/common/receipt-printer';
 import type { WindowAction } from '../../core/common/window-bar';
 import type {
   Batch, BulkCreateProductInput, CorrectedCount, CountableProduct, CountEntry, CountPart, CountPartDetails, CountRound, CountRoundDetails,
@@ -6,8 +7,9 @@ import type {
   LookAlikePair, LookAlikeProduct, MergeOptions, MissingProduct, ProductMerge, UpdateBatchInput,
   ArrivedItem, ClockDoubt, CopyPlaces, LowProduct, DueDebt, ToDo, Today, WrongDrawer, NeededItem, NeededItemInput, NeededUnit, TransferUse, HeldCart,
   Drawer, OpenInvoice, PaidFrom, PaySupplierInput, SupplierDebt, SupplierPayment,
+  CreateReturnInput, FoundSales, SaleForReturn,
 } from '../../core/types/models';
-export type { ToDo, Today, WrongDrawer, ArrivedItem, Batch, BulkCreateProductInput, ClockDoubt, CopyPlaces, ImportedRow, LowProduct, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge, TransferUse };
+export type { ToDo, Today, WrongDrawer, ArrivedItem, Batch, BulkCreateProductInput, ClockDoubt, CopyPlaces, FoundSales, ImportedRow, LowProduct, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge, SaleForReturn, TransferUse };
 export type { Drawer, OpenInvoice, PaidFrom, PaySupplierInput, SupplierDebt, SupplierPayment };
 
 // ─── Domain types (public-facing subset from core/types/models.ts) ──────────
@@ -240,6 +242,8 @@ export interface Transaction {
   items?: TransactionItem[];
   returned_amount?: number;
   returns?: Transaction[];
+  /** Of returned goods: the number of their sale. */
+  parent_number?: string | null;
   cash_exchange?: CashExchange;
 }
 
@@ -1205,8 +1209,10 @@ export interface PharmaSysApi {
     /** The sale a cart of one's own became, or null. */
     getByCart(cartId: string): Promise<Transaction | null>;
     void(id: number, reason: string, force?: boolean): Promise<{ success: boolean }>;
-    getReturnedQty(originalTxnId: number): Promise<Record<string, number>>;
-    createReturn(returnData: unknown): Promise<Transaction>;
+    /** The sale that goods may have come from, whatever its day: by its receipt, its number, its goods or the customer. */
+    findForReturn(text: string): Promise<FoundSales>;
+    getForReturn(id: number): Promise<SaleForReturn>;
+    createReturn(returnData: CreateReturnInput): Promise<Transaction>;
     getSalesByProduct(filters?: ProductSaleFilters): Promise<PaginatedResult<ProductSaleRecord>>;
     /** Sales that look as if they had been saved twice, admins only. Pairs are [first id, second id]. */
     getDoubled(): Promise<DoubledSale[]>;
@@ -1446,6 +1452,17 @@ export interface PharmaSysApi {
     save(html: string, name: string): Promise<{ saved: boolean; path?: string }>;
     /** Opens WhatsApp, or its page in the browser. The text has to be pasted there. */
     openWhatsApp(): Promise<void>;
+  };
+
+  /** The printer of the receipts, on this computer. */
+  receiptPrinter: {
+    /** Null if nobody has chosen yet. */
+    getChoice(): Promise<ReceiptPrinter | null>;
+    /** Those that print on paper, the one of Windows first. */
+    getPrinters(): Promise<Array<{ name: string; label: string }>>;
+    save(choice: ReceiptPrinter): Promise<void>;
+    /** Fails if the receipt was not printed. `byHand`: somebody waits for it, and is also told what the printer reports. */
+    print(html: string, printer: string, paper: PaperWidth, byHand: boolean): Promise<void>;
   };
 
   /** The window of this program, on this computer. */

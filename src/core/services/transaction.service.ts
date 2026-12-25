@@ -7,11 +7,12 @@ import { AuditRepository }            from '../repositories/sql/audit.repository
 import type { SettingsRepository }    from '../repositories/sql/settings.repository';
 import type { CashExchangeService }   from './cash-exchange.service';
 import type { ClockService } from './clock.service';
+import type { ProductService } from './product.service';
 import type { EventBus }              from '../events/event-bus';
 import type {
   Transaction, TransactionItem, TransactionFilters, PaginatedResult,
   CreateTransactionInput, CreateTransactionItemInput,
-  CreateReturnInput,
+  CreateReturnInput, FoundSales, SaleForReturn, UserPublic,
   PaymentMethod, UnitType, BatchStatus, AdjustmentType,
   ProductSaleRecord, ProductSaleFilters,
 } from '../types/models';
@@ -19,7 +20,9 @@ import type { IFIFOBatch } from '../types/repositories';
 import { Validate }        from '../common/validation';
 import { Money }           from '../common/money';
 import { packPrice, unitCost, unitPrice as smallUnitPrice } from '../common/batch-prices';
-import { allocateRefund, cashPartOfRefund, lineAmounts, splitAmount } from '../common/sale-math';
+import { allocateRefund, cashOfRefund, lineAmounts, splitAmount } from '../common/sale-math';
+import { receiptNumber } from '../common/receipt-code';
+import { toAsciiDigits } from '../common/dates';
 import { isExpired, todayLocalISO } from '../common/expiry';
 import { numberSetting } from '../common/number-settings';
 import { transferNumber } from '../common/transfer-number';
@@ -40,6 +43,15 @@ interface DeductedLine {
   cfSnapshot:   number;
 }
 
+/** Enough to find the right one by its day and goods. */
+const MOST_SALES = 30;
+/** Shown before anything is typed. */
+const LAST_SALES = 10;
+/** The sales of so many of the products that fit best are looked for. */
+const MOST_PRODUCTS = 50;
+
+const SOMEBODY_ELSES = 'Somebody else made this sale. You can take back only what you sold yourself. Ask an administrator.';
+
 export class TransactionService {
   constructor(
     private readonly repo:        TransactionRepository,
@@ -52,6 +64,7 @@ export class TransactionService {
     private readonly auditRepo?:  AuditRepository,
     private readonly cashExchangeService?: CashExchangeService,
     private readonly clock?:     ClockService,
+    private readonly products?:  ProductService,
   ) {}
 
   private async _shiftsEnabled(): Promise<boolean> {
@@ -162,7 +175,62 @@ export class TransactionService {
     return sale;
   }
 
-  async createReturn(data: CreateReturnInput, userId: number, userRole?: string): Promise<Transaction> {
+  /** The sale that goods may have come from, by its number, its goods or the customer. `only`: the sales of this user. */
+  async findForReturn(text: string, only?: number): Promise<FoundSales> {
+    const typed = String(text ?? '').trim();
+    if (!typed) return { sale_id: null, sales: await this.repo.findSales({ user_id: only }, LAST_SALES) };
+
+    const number = receiptNumber(typed);
+    const sale = number ? await this.repo.findSale(number) : undefined;
+    if (sale) {
+      if (only !== undefined && sale.user_id !== only) throw new PermissionError(SOMEBODY_ELSES);
+      return { sale_id: sale.id, sales: [] };
+    }
+
+    const [ending] = /^\d{1,5}$/.exec(toAsciiDigits(typed)) ?? [];
+    const numbered = ending ? await this.repo.findSales({ user_id: only, ending: ending.padStart(4, '0') }, MOST_SALES) : [];
+    if (numbered.length) return { sale_id: null, sales: numbered };
+
+    const { how, ids } = await this.products!.findIds(typed, MOST_PRODUCTS);
+    const search = (product_ids: number[]) => this.repo.findSales({ user_id: only, text: typed, product_ids }, MOST_SALES);
+    // The customer Osman comes before medicines that only sound like him.
+    const customers = how === 'all' ? [] : await search([]);
+    return customers.length ? { sale_id: null, sales: customers } : { sale_id: null, sales: await search(ids), how };
+  }
+
+  private async _getSaleOf(userId: number, id: number, anybodys: boolean): Promise<Transaction> {
+    const sale = await this.getById(id);
+    if (!anybodys && sale.user_id !== userId) throw new PermissionError(SOMEBODY_ELSES);
+    return sale;
+  }
+
+  /** A sale with what of it can still come back, or why nothing can. `anybodys`: not only what this user sold. */
+  async getForReturn(id: number, user: Pick<UserPublic, 'id' | 'role'>, anybodys: boolean): Promise<SaleForReturn> {
+    const sale = await this._getSaleOf(user.id, id, anybodys);
+    const shift = await this._shiftsEnabled() ? await this.shiftRepo.findOpenByUser(user.id) : undefined;
+    return {
+      id: sale.id,
+      transaction_number: sale.transaction_number,
+      created_at: sale.created_at,
+      username: sale.username,
+      customer_name: sale.customer_name,
+      payment_method: sale.payment_method,
+      bank_name: sale.bank_name,
+      total_amount: sale.total_amount,
+      discount_amount: sale.discount_amount,
+      cash_tendered: sale.cash_tendered,
+      items: (sale.items ?? []).map(({ cost_price: _cost, gross_profit: _profit, ...item }) => item),
+      returned: await this.repo.getReturnedQuantities(id),
+      returns: (sale.returns ?? []).map(({ id, transaction_number, created_at, username, total_amount, cash_tendered }) =>
+        ({ id, transaction_number, created_at, username, total_amount, cash_tendered })),
+      problem: await this._whyNotReturnable(sale, user.id, anybodys),
+      needs_shift: !shift && user.role !== 'admin' && await this._shiftsEnabled(),
+      drawer: shift ? (await this.shiftRepo.getExpectedCash(shift.id)).expected_cash : null,
+    };
+  }
+
+  /** `anybodys`: not only what this user sold. */
+  async createReturn(data: CreateReturnInput, userId: number, userRole?: string, anybodys = userRole === 'admin'): Promise<Transaction> {
     Validate.id(userId, 'User');
     Validate.id(data.original_transaction_id, 'Original transaction');
     if (!data.items || data.items.length === 0) {
@@ -171,7 +239,9 @@ export class TransactionService {
     await this.clock?.check();
 
     return await this.base.inTransaction(async () => {
-      const original = await this._getReturnableSale(data.original_transaction_id, userId, userRole);
+      const original = await this._getSaleOf(userId, data.original_transaction_id, anybodys);
+      const problem = await this._whyNotReturnable(original, userId, anybodys);
+      if (problem) throw new ValidationError(problem, 'original_transaction_id');
 
       // A2 fix (2026-08-15 cutover — historical rows predating this are left
       // as-is, see issues.md): a return used to inherit the ORIGINAL sale's
@@ -221,7 +291,7 @@ export class TransactionService {
         const alreadyBase = returnedMap[item.batch_id] ?? 0;
         if (quantityBase > soldBase - alreadyBase) {
           throw new ValidationError(
-            `Cannot return more than remaining quantity for batch ${item.batch_id}`,
+            `Not so much of "${origItem.product_name}" is left of this sale. Perhaps it came back meanwhile: open the sale again.`,
             'quantity'
           );
         }
@@ -255,7 +325,7 @@ export class TransactionService {
 
       // Returns are refunded the way the customer paid.
       const paymentMethod = (original.payment_method ?? 'cash') as PaymentMethod;
-      const cashPart = this._cashPartOfRefund(original, total);
+      const cashPart = cashOfRefund(original, total);
 
       // No createdAt override — the return gets its own current timestamp
       // (A2), not the original sale's.
@@ -274,66 +344,25 @@ export class TransactionService {
     });
   }
 
-  /** The original sale of a return, or an error saying why this user can't return it. */
-  private async _getReturnableSale(id: number, userId: number, userRole?: string): Promise<Transaction> {
-    const original = await this.repo.getById(id);
-    if (!original) throw new NotFoundError('Transaction', id);
-    if (original.transaction_type !== 'sale') {
-      throw new ValidationError('Can only return a sale transaction', 'transaction_type');
-    }
-    if (original.is_voided) {
-      throw new ValidationError('Cannot return a cancelled transaction', 'voided');
-    }
-    if (!original.items || original.items.length === 0) {
-      throw new ValidationError('Transaction has no items to return', 'items');
-    }
+  /** Why this user can't take back goods of this sale, if so. */
+  private async _whyNotReturnable(sale: Transaction, userId: number, anybodys: boolean): Promise<string | null> {
+    if (sale.transaction_type !== 'sale') return 'Can only return a sale transaction';
+    if (sale.is_voided) return 'This sale was cancelled, and its goods are back in stock already. There is nothing to take back.';
+    if (!sale.items?.length) return 'Transaction has no items to return';
 
-    // Users can only return their own transactions.
-    if (userRole !== 'admin' && original.user_id !== userId) {
-      throw new ValidationError(
-        'You can only return your own transactions', 'user_id'
-      );
-    }
-
-    // Time window (configurable via settings)
-    if (userRole !== 'admin' && await this._shiftsEnabled()) {
-      // N-shift window — transaction must be from one of the user's last N shifts
-      const returnWindowShifts = await this._window('return_window_shifts');
-      const recentShiftIds = await this.shiftRepo.getLastNShiftIds(userId, returnWindowShifts);
-      if (original.shift_id && !recentShiftIds.includes(original.shift_id)) {
-        throw new ValidationError(
-          `This transaction is too old to return. Returns are only allowed within your last ${returnWindowShifts} shift(s).`,
-          'shift'
-        );
+    if (!anybodys && await this._shiftsEnabled()) {
+      const shifts = await this._window('return_window_shifts');
+      if (sale.shift_id && !(await this.shiftRepo.getLastNShiftIds(userId, shifts)).includes(sale.shift_id)) {
+        return `This sale is too old for you: you can take back what you sold in your last ${shifts} shift(s). Ask an administrator.`;
       }
-    } else if (original.created_at) {
-      // Admin (with shifts on), or anyone (with shifts off): use the N-day date window instead
-      const returnWindowDays = await this._window('return_window_days');
-      const txnDate = new Date(original.created_at).getTime();
-      const windowStart = Date.now() - returnWindowDays * 24 * 60 * 60 * 1000;
-      if (txnDate < windowStart) {
-        throw new ValidationError(
-          `This transaction is too old to return. Returns are only allowed within ${returnWindowDays} day(s).`,
-          'date'
-        );
-      }
+      return null;
     }
-    return original;
-  }
-
-  /** How much of a refund leaves the drawer. */
-  private _cashPartOfRefund(original: Transaction, refund: number): number {
-    if (original.payment_method === 'bank_transfer') return 0;
-    if (original.payment_method !== 'mixed') return refund;
-    const earlier = original.returns ?? [];
-    return cashPartOfRefund(
-      { total: original.total_amount, cash: original.cash_tendered ?? 0 },
-      {
-        total: earlier.reduce((s, r) => s + r.total_amount, 0),
-        cash: earlier.reduce((s, r) => s + (r.cash_tendered ?? 0), 0),
-      },
-      refund,
-    );
+    // Everybody's sales are not in one's own shifts, so days count there.
+    const days = await this._window('return_window_days');
+    if (new Date(sale.created_at).getTime() < Date.now() - days * 24 * 60 * 60 * 1000) {
+      return `This sale is too old: goods can come back for ${days} day(s). An administrator can change that in Settings.`;
+    }
+    return null;
   }
 
   /** Put returned units back into the batch they were sold from. Returns the batch they are in now. */
@@ -412,11 +441,6 @@ export class TransactionService {
       userId,
     });
     return newBatchId;
-  }
-
-  async getReturnedQuantities(originalTxnId: number): Promise<Record<string, number>> {
-    Validate.id(originalTxnId, 'Original transaction');
-    return await this.repo.getReturnedQuantities(originalTxnId);
   }
 
   async getSalesByProduct(filters: ProductSaleFilters): Promise<PaginatedResult<ProductSaleRecord>> {

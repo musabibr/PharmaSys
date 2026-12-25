@@ -211,7 +211,7 @@ describe.each([['the server\'s window', () => office], ['a LAN client', () => ti
     for (const [saleId, shiftId, ok] of [[mySale.id, mine, true], [otherSale.id, others, false]] as const) {
       for (const call of [
         () => ask().transactions.getById(saleId),
-        () => ask().transactions.getReturnedQty(saleId),
+        () => ask().transactions.getForReturn(saleId),
         () => ask().shifts.getExpectedCash(shiftId),
         () => ask().shifts.getReport(shiftId),
         () => ask().cashExchanges.validateCashAvailability({ amount: 0, shiftId }),
@@ -222,13 +222,14 @@ describe.each([['the server\'s window', () => office], ['a LAN client', () => ti
     }
     await refused(ask().transactions.createReturn(lines(otherSale) as any)).toMatchObject({ code: 'PERMISSION_ERROR' });
     await expect(ask().transactions.createReturn(lines(mySale) as any)).resolves.toMatchObject({ transaction_type: 'return' });
+    await refused(ask().transactions.findForReturn(otherSale.transaction_number)).toMatchObject({ code: 'PERMISSION_ERROR' });
+    await expect(ask().transactions.findForReturn(mySale.transaction_number)).resolves.toMatchObject({ sale_id: mySale.id });
     // Asking for somebody else's list gives the user's own.
     expect((await ask().transactions.getAll({ user_id: 1 } as any)).data.every((t) => t.user_id === sara)).toBe(true);
     expect((await ask().shifts.getAll({ user_id: 1 } as any)).data.every((t) => t.user_id === sara)).toBe(true);
 
     await mayDo('finance.transactions.view', 'finance.shifts.view');
     await expect(ask().transactions.getById(otherSale.id)).resolves.toBeTruthy();
-    await expect(ask().transactions.getReturnedQty(otherSale.id)).resolves.toBeTruthy();
     await expect(ask().shifts.getExpectedCash(others)).resolves.toBeTruthy();
     await expect(ask().shifts.getReport(others)).resolves.toBeTruthy();
   });

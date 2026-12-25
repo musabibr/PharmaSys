@@ -4,9 +4,10 @@ import { toast } from 'sonner';
 import { api, localMessage } from '@/api';
 import type { Transaction, TransactionType, PaymentMethod } from '@/api/types';
 import { formatCurrency } from '@/lib/utils';
+import { momentText } from '@/lib/when';
 import { soldQuantity } from '@/lib/receipt';
 import { Button } from '@/components/ui/button';
-import { printReceipt } from '@/lib/print-receipt';
+import { PrintReceipt } from '@/components/receipt-printer/PrintReceipt';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -30,7 +31,6 @@ import {
   Receipt,
   Ban,
   Undo2,
-  Printer,
   AlertTriangle,
   Clock,
   User,
@@ -42,6 +42,7 @@ import {
   Link2,
   Layers,
 } from 'lucide-react';
+import { useMayReturn } from './goods-back/may-return';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -58,19 +59,6 @@ interface TransactionDetailSheetProps {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function formatDateTime(dateStr: string): string {
-  try {
-    const d = new Date(dateStr);
-    return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-  } catch {
-    return dateStr;
-  }
-}
 
 function getTypeBadgeVariant(type: TransactionType): 'default' | 'warning' | 'destructive' {
   switch (type) {
@@ -174,6 +162,7 @@ export function TransactionDetailSheet({
   onReturn,
 }: TransactionDetailSheetProps) {
   const { t } = useTranslation();
+  const mayReturn = useMayReturn();
 
   const [transaction, setTransaction] = useState<Transaction | null>(null);
   const [loading, setLoading] = useState(false);
@@ -216,10 +205,6 @@ export function TransactionDetailSheet({
     }
   }
 
-  function handlePrint() {
-    if (transaction) printReceipt(transaction);
-  }
-
   // ---- Derive display values ----
   const items = transaction?.items ?? [];
   const isSale = transaction?.transaction_type === 'sale';
@@ -227,7 +212,7 @@ export function TransactionDetailSheet({
   const returnedAmount = transaction?.returned_amount ?? 0;
   const isFullyReturned = returnedAmount > 0 && returnedAmount >= (transaction?.total_amount ?? 0);
   const canVoid = isSale && !isVoided && onVoid != null;
-  const canReturn = isSale && !isVoided && !isFullyReturned && onReturn != null;
+  const canReturn = isSale && !isVoided && !isFullyReturned && onReturn != null && mayReturn(transaction);
   const isReturnTxn = transaction?.transaction_type === 'return';
   const hasParent = transaction?.parent_transaction_id != null;
 
@@ -301,7 +286,7 @@ export function TransactionDetailSheet({
                       </p>
                       {transaction.voided_at && (
                         <p className="mt-1 text-xs text-destructive/80">
-                          {t('Voided at')}: {formatDateTime(transaction.voided_at)}
+                          {t('Voided at')}: {momentText(transaction.voided_at)}
                         </p>
                       )}
                       {transaction.voided_by != null && (
@@ -328,7 +313,7 @@ export function TransactionDetailSheet({
                       {isReturnTxn
                         ? t('Return of transaction')
                         : t('Related to transaction')}{' '}
-                      <span className="font-semibold">#{transaction.parent_transaction_id}</span>
+                      <bdi className="font-semibold">{transaction.parent_number}</bdi>
                     </p>
                   </div>
                 </div>
@@ -339,7 +324,7 @@ export function TransactionDetailSheet({
                 <InfoRow
                   icon={<Clock className="h-3.5 w-3.5" />}
                   label={t('Date / Time')}
-                  value={formatDateTime(transaction.created_at)}
+                  value={momentText(transaction.created_at)}
                 />
                 <InfoRow
                   icon={<User className="h-3.5 w-3.5" />}
@@ -527,7 +512,7 @@ export function TransactionDetailSheet({
                           <div>
                             <p className="font-medium">{ret.transaction_number}</p>
                             <p className="text-xs text-muted-foreground">
-                              {formatDateTime(ret.created_at)}
+                              {momentText(ret.created_at)}
                             </p>
                           </div>
                           <span className="font-semibold tabular-nums text-warning">
@@ -547,43 +532,22 @@ export function TransactionDetailSheet({
         {!loading && transaction && (
           <>
             <Separator className="my-2" />
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handlePrint}
-                className="gap-1.5"
-              >
-                <Printer className="h-4 w-4" />
-                {t('Print Receipt')}
-              </Button>
-
-              <div className="flex-1" />
-
-              {canReturn && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleReturn}
-                  className="gap-1.5 border-amber-300 text-amber-700 hover:bg-amber-50 hover:text-amber-800 dark:border-amber-700 dark:text-amber-400 dark:hover:bg-amber-950/50"
-                >
-                  <Undo2 className="h-4 w-4" />
-                  {t('Return Items')}
-                </Button>
-              )}
-
-              {canVoid && (
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={handleVoid}
-                  className="gap-1.5"
-                >
-                  <Ban className="h-4 w-4" />
-                  {t('Void Transaction')}
-                </Button>
-              )}
-            </div>
+            <PrintReceipt sale={transaction}>
+              <div className="ms-auto flex gap-2">
+                {canReturn && (
+                  <Button variant="outline" className="min-h-9 gap-1.5 hover:bg-muted hover:text-foreground" onClick={handleReturn}>
+                    <Undo2 className="h-4 w-4" />
+                    {t('Goods come back')}
+                  </Button>
+                )}
+                {canVoid && (
+                  <Button variant="destructive" className="min-h-9 gap-1.5" onClick={handleVoid}>
+                    <Ban className="h-4 w-4" />
+                    {t('Void Transaction')}
+                  </Button>
+                )}
+              </div>
+            </PrintReceipt>
           </>
         )}
       </SheetContent>

@@ -33,6 +33,7 @@ import { formatAmount } from '@/lib/utils';
 import { momentText } from '@/lib/when';
 import { SECURITY_QUESTIONS } from '@/lib/security-questions';
 import { useSettingsStore } from '@/stores/settings.store';
+import { ReceiptPrinterCard } from '@/components/receipt-printer/ReceiptPrinterCard';
 import { AuditPage } from './AuditPage';
 import { DataPlaces } from './DataPlaces';
 import { UsersPage } from './UsersPage';
@@ -822,6 +823,8 @@ export function SettingsPage() {
               </section>
 
               <Separator />
+              <ReceiptPrinterCard />
+              <Separator />
 
               {/* ── System Preferences ────────────────────────────────────── */}
               <section className="space-y-4">
@@ -898,7 +901,7 @@ export function SettingsPage() {
                         onChange={(e) => setReturnWindowDays(e.target.value)}
                       />
                       <p className="text-xs text-muted-foreground">
-                        {t('Admins (or everyone, when shifts are off) can return a sale up to this many days old.')}
+                        {t('Whoever may return any sale (or everyone, when shifts are off) can do so up to this many days after it.')}
                       </p>
                     </div>
                     <div className="space-y-1.5">

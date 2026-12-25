@@ -498,8 +498,8 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     void: async (id, reason, force = false) =>
       post(`/api/v1/transactions/${id}/void`, { reason, force }),
 
-    getReturnedQty: async (originalTxnId) =>
-      get(`/api/v1/transactions/${originalTxnId}/returned-qty`),
+    findForReturn: async (text) => get(`/api/v1/transactions/for-return${qs({ q: text })}`),
+    getForReturn:  async (id)   => get(`/api/v1/transactions/${id}/for-return`),
 
     createReturn: async (returnData) =>
       post('/api/v1/transactions/return', returnData),
@@ -897,6 +897,14 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     // This computer writes the file, not the server.
     save: async (html, name) => ipcRenderer.invoke('pdf:save', html, name),
     openWhatsApp: async () => ipcRenderer.invoke('whatsapp:open'),
+  },
+
+  // The printer belongs to this computer, not to the server.
+  receiptPrinter: {
+    getChoice: async () => ipcRenderer.invoke('receipt:getPrinter'),
+    getPrinters: async () => ipcRenderer.invoke('receipt:listPrinters'),
+    save: async (choice) => ipcRenderer.invoke('receipt:savePrinter', choice),
+    print: async (html, printer, paper, byHand) => ipcRenderer.invoke('receipt:print', html, printer, paper, byHand),
   },
 
   windowBar: {

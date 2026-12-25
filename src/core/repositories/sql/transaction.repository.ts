@@ -1,7 +1,7 @@
 import type { BaseRepository } from './base.repository';
 import { containsText, sinceDay, untilDay } from './search';
-import type { ITransactionRepository, ITransactionInsertData, ITransactionItemInsertData } from '../../types/repositories';
-import type { Transaction, TransactionItem, TransactionFilters, PaginatedResult, ReturnedQuantityMap, ProductSaleRecord, ProductSaleFilters, CashExchange } from '../../types/models';
+import type { ITransactionRepository, ITransactionInsertData, ITransactionItemInsertData, SaleSearch } from '../../types/repositories';
+import type { Transaction, TransactionItem, TransactionFilters, PaginatedResult, ReturnedQuantityMap, ProductSaleRecord, ProductSaleFilters, CashExchange, SoldGoods, SoldSale } from '../../types/models';
 import { PAGINATION } from '../../common/constants';
 import { nextNumber } from './next-number';
 import { todayLocalISO } from '../../common/dates';
@@ -74,6 +74,61 @@ export class TransactionRepository implements ITransactionRepository {
     return (await this.base.getOne<{ id: number }>('SELECT id FROM transactions WHERE cart_id = ?', [cartId]))?.id;
   }
 
+  /** The sale with this number, or the one a return with this number belongs to. */
+  async findSale(number: string): Promise<{ id: number; user_id: number } | undefined> {
+    return await this.base.getOne(
+      `SELECT s.id, s.user_id FROM transactions t
+       JOIN transactions s ON s.id = COALESCE(t.parent_transaction_id, t.id)
+       WHERE t.transaction_number = ?`,
+      [number]
+    );
+  }
+
+  /** The newest first, whatever their day. Cancelled ones only by their number. */
+  async findSales(wanted: SaleSearch, limit: number): Promise<SoldSale[]> {
+    const conditions = ["+t.transaction_type = 'sale'"];
+    const params: unknown[] = [];
+    if (wanted.user_id) { conditions.push('t.user_id = ?'); params.push(wanted.user_id); }
+    const products = wanted.product_ids ?? [];
+    const isWanted = `ti.product_id IN (${products.map(() => '?').join(', ')})`;
+    if (wanted.ending) {
+      conditions.push('t.transaction_number LIKE ?');
+      params.push(`%-${wanted.ending}`);
+    } else {
+      conditions.push('t.is_voided = 0');
+    }
+    if (wanted.text) {
+      const customer = containsText(['t.customer_name', 't.customer_phone', 't.reference_number'], wanted.text);
+      conditions.push(`(t.id IN (SELECT ti.transaction_id FROM transaction_items ti WHERE ${isWanted}) OR ${customer.sql})`);
+      params.push(...products, ...customer.params);
+    }
+    const sales = await this.base.getAll<Omit<SoldSale, 'goods'>>(
+      `SELECT t.id, t.transaction_number, t.created_at, t.customer_name, t.total_amount, t.is_voided,
+              u.username, ${RETURNED_AMOUNT_SQL} AS returned_amount
+       FROM transactions t
+       JOIN users u ON t.user_id = u.id
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY t.created_at DESC, t.id DESC
+       LIMIT ?`,
+      [...params, limit]
+    );
+
+    const goods = await this.base.getAll<SoldGoods & { transaction_id: number }>(
+      `SELECT ti.transaction_id, ti.product_id, p.name AS product_name, p.parent_unit, p.child_unit,
+              ti.unit_type, ti.conversion_factor_snapshot, SUM(ti.quantity_base) AS quantity_base
+       FROM transaction_items ti
+       LEFT JOIN products p ON p.id = ti.product_id
+       WHERE ti.transaction_id IN (${sales.map(() => '?').join(', ')})
+       GROUP BY ti.transaction_id, ti.product_id, ti.unit_type, ti.conversion_factor_snapshot
+       ORDER BY ${products.length ? `${isWanted} DESC, ` : ''}MIN(ti.id)`,
+      [...sales.map((sale) => sale.id), ...products]
+    );
+    return sales.map((sale) => ({
+      ...sale,
+      goods: goods.filter((g) => g.transaction_id === sale.id).map(({ transaction_id: _sale, ...product }) => product),
+    }));
+  }
+
   /** The one that was saved last, whatever its date says. */
   async getLast(): Promise<{ id: number; created_at: string } | undefined> {
     return await this.base.getOne('SELECT id, created_at FROM transactions ORDER BY id DESC LIMIT 1');
@@ -81,7 +136,8 @@ export class TransactionRepository implements ITransactionRepository {
 
   async getById(id: number): Promise<Transaction | undefined> {
     const txn = await this.base.getOne<Transaction>(
-      `SELECT t.*, u.username, ${RETURNED_AMOUNT_SQL} AS returned_amount
+      `SELECT t.*, u.username, ${RETURNED_AMOUNT_SQL} AS returned_amount,
+              (SELECT s.transaction_number FROM transactions s WHERE s.id = t.parent_transaction_id) AS parent_number
        FROM transactions t
        JOIN users u ON t.user_id = u.id
        WHERE t.id = ?`,
@@ -120,11 +176,13 @@ export class TransactionRepository implements ITransactionRepository {
   async getItems(transactionId: number): Promise<TransactionItem[]> {
     return await this.base.getAll<TransactionItem>(
       `SELECT ti.*, p.name as product_name, p.parent_unit, p.child_unit,
-              p.conversion_factor, p.is_active as product_is_active, b.batch_number
+              p.conversion_factor, p.barcode, p.is_active as product_is_active,
+              b.batch_number, b.id IS NULL AS batch_missing, b.status AS batch_status, b.expiry_date
        FROM transaction_items ti
        LEFT JOIN products p ON ti.product_id = p.id
        LEFT JOIN batches b ON ti.batch_id = b.id
-       WHERE ti.transaction_id = ?`,
+       WHERE ti.transaction_id = ?
+       ORDER BY ti.id`,
       [transactionId]
     );
   }

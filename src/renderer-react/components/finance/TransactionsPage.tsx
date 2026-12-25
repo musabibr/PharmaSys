@@ -1,14 +1,17 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { api } from '@/api';
 import type { Transaction, TransactionType, PaymentMethod, User } from '@/api/types';
 import { useAuthStore } from '@/stores/auth.store';
-import { usePermission } from '@/hooks/usePermission';
+import { useAnyPermission, usePermission } from '@/hooks/usePermission';
 import { useDebounce } from '@/hooks/useDebounce';
-import { formatCurrency } from '@/lib/utils';
+import { formatCurrency, isolated } from '@/lib/utils';
+import { dayText, momentText } from '@/lib/when';
+import { numberDay, receiptNumber, shortNumber } from '../../../core/common/receipt-code';
 import { Button } from '@/components/ui/button';
+import { DateField } from '@/components/ui/date-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -46,8 +49,10 @@ import {
 } from 'lucide-react';
 import { allPages, html, printHtml } from '@/lib/print';
 import { DataPagination } from '@/components/ui/data-pagination';
+import { useScanner } from '@/components/pos/useScanner';
 import { TransactionDetailSheet } from './TransactionDetailSheet';
-import { ReturnDialog } from './ReturnDialog';
+import { GoodsBackDialog } from './goods-back/GoodsBackDialog';
+import { useMayReturn } from './goods-back/may-return';
 import { VoidDialog } from './VoidDialog';
 import { DoubledSales } from './DoubledSales';
 
@@ -60,15 +65,6 @@ const PAGE_SIZE = 10;
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function formatDateTime(dateStr: string): string {
-  try {
-    const d = new Date(dateStr);
-    return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  } catch {
-    return dateStr;
-  }
-}
 
 function getDefaultDateRange(): { from: string; to: string } {
   const now = new Date();
@@ -115,8 +111,9 @@ export function TransactionsPage() {
   const currentUser = useAuthStore((s) => s.currentUser);
   const isAdmin = currentUser?.role === 'admin';
   const canVoid = usePermission('finance.transactions.void');
-  const canReturnAll = usePermission('finance.transactions.return');
-  const canReturnOwn = usePermission('finance.transactions.return_own');
+  const canViewAll = usePermission('finance.transactions.view');
+  const canTakeBack = useAnyPermission(['finance.transactions.return', 'finance.transactions.return_own']);
+  const mayReturn = useMayReturn();
   const canViewTotals = usePermission('finance.view_totals');
 
   // ---- Filter state ----
@@ -146,11 +143,16 @@ export function TransactionsPage() {
   // ---- Void / Return dialog state ----
   const [voidDialogOpen, setVoidDialogOpen] = useState(false);
   const [voidTargetId, setVoidTargetId] = useState<number | null>(null);
-  const [returnDialogOpen, setReturnDialogOpen] = useState(false);
-  const [returnTargetId, setReturnTargetId] = useState<number | null>(null);
+  const [goodsBack, setGoodsBack] = useState<{ saleId?: number } | null>(null);
+
+  const searchBox = useRef<HTMLInputElement>(null);
+  useScanner((code) => updateFilter('search', code), searchBox);
 
   // ---- Fetch transactions ----
+  /** The receipt that is looked for, on whatever day it was printed. */
+  const receipt = receiptNumber(debouncedSearch);
   const apiFilters = useMemo(() => {
+    if (receipt) return { search: receipt };
     const f: Record<string, unknown> = { start_date: filters.startDate, end_date: filters.endDate };
     if (filters.type !== 'all') f.transaction_type = filters.type;
     if (filters.paymentMethod !== 'all') f.payment_method = filters.paymentMethod;
@@ -159,7 +161,7 @@ export function TransactionsPage() {
     // The server limits people without "View All Transactions" to their own.
     if (filters.cashierId) f.user_id = Number(filters.cashierId);
     return f;
-  }, [filters, debouncedSearch]);
+  }, [filters, debouncedSearch, receipt]);
 
   const fetchTransactions = useCallback(async () => {
     setLoading(true);
@@ -187,12 +189,13 @@ export function TransactionsPage() {
   // it works even if the row isn't in the current filtered list. Clear state so it doesn't
   // re-open on refresh/back.
   useEffect(() => {
-    const txnId = (location.state as { transactionId?: number } | null)?.transactionId;
-    if (txnId) {
-      setDetailTransactionId(txnId);
+    const wanted = location.state as { transactionId?: number; goodsBack?: boolean } | null;
+    if (wanted?.transactionId) {
+      setDetailTransactionId(wanted.transactionId);
       setDetailOpen(true);
-      navigate(location.pathname, { replace: true, state: null });
     }
+    if (wanted?.goodsBack && canTakeBack) setGoodsBack({});
+    if (wanted?.transactionId || wanted?.goodsBack) navigate(location.pathname, { replace: true, state: null });
   }, [location.state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Summary from backend aggregates (across ALL matching rows, not just current page) ----
@@ -229,20 +232,9 @@ export function TransactionsPage() {
     setVoidDialogOpen(true);
   }
 
-  function handleReturnTransaction(id: number) {
-    setReturnTargetId(id);
-    setReturnDialogOpen(true);
-  }
-
   function handleVoidComplete() {
     setVoidDialogOpen(false);
     setVoidTargetId(null);
-    fetchTransactions();
-  }
-
-  function handleReturnComplete() {
-    setReturnDialogOpen(false);
-    setReturnTargetId(null);
     fetchTransactions();
   }
 
@@ -286,7 +278,7 @@ export function TransactionsPage() {
 
         return html`<tr>
           <td>${txn.transaction_number || '\u2014'}</td>
-          <td style="white-space:nowrap">${formatDateTime(txn.created_at)}</td>
+          <td style="white-space:nowrap">${momentText(txn.created_at)}</td>
           <td>${txn.username || '\u2014'}</td>
           <td><span class="${typeBadge}">${typeLabel}</span></td>
           <td>${paymentLabel}</td>
@@ -303,7 +295,7 @@ export function TransactionsPage() {
       <div class="header">
         <div>
           <h2>${t('Transactions Report')}</h2>
-          <p>${filters.startDate} &mdash; ${filters.endDate}</p>
+          <p>${receipt ?? `${dayText(filters.startDate)} – ${dayText(filters.endDate)}`}</p>
         </div>
       </div>
       <div class="summary">
@@ -383,23 +375,13 @@ export function TransactionsPage() {
             {/* Date range: From */}
             <div className="space-y-1.5">
               <Label className="text-xs">{t('From')}</Label>
-              <Input
-                type="date"
-                value={filters.startDate}
-                onChange={(e) => updateFilter('startDate', e.target.value)}
-                className="w-40"
-              />
+              <DateField className="w-36" aria-label={t('From')} value={filters.startDate} onChange={(day) => updateFilter('startDate', day)} />
             </div>
 
             {/* Date range: To */}
             <div className="space-y-1.5">
               <Label className="text-xs">{t('To')}</Label>
-              <Input
-                type="date"
-                value={filters.endDate}
-                onChange={(e) => updateFilter('endDate', e.target.value)}
-                className="w-40"
-              />
+              <DateField className="w-36" aria-label={t('To')} value={filters.endDate} onChange={(day) => updateFilter('endDate', day)} />
             </div>
 
             {/* Transaction type */}
@@ -482,6 +464,7 @@ export function TransactionsPage() {
               <div className="relative">
                 <Search className="absolute start-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
+                  ref={searchBox}
                   value={filters.search}
                   onChange={(e) => updateFilter('search', e.target.value)}
                   placeholder={t('Transaction #, customer name...')}
@@ -491,7 +474,7 @@ export function TransactionsPage() {
             </div>
 
             {/* Apply */}
-            <Button onClick={handleApply} className="shrink-0">
+            <Button variant="outline" onClick={handleApply} className="shrink-0">
               <Filter className="me-1.5 h-4 w-4" />
               {t('Apply')}
             </Button>
@@ -513,7 +496,20 @@ export function TransactionsPage() {
               <Printer className="h-4 w-4" />
               {t('Print')}
             </Button>
+
+            {canTakeBack && (
+              <Button onClick={() => setGoodsBack({})} className="ms-auto shrink-0 gap-1.5">
+                <Undo2 className="h-4 w-4" />
+                {t('Goods come back')}
+              </Button>
+            )}
           </div>
+          {receipt && (
+            <p role="status" className="mt-3 text-sm">
+              {t('Receipt {{number}} of {{day}}, whatever is chosen above.', { number: isolated(shortNumber(receipt)), day: isolated(dayText(numberDay(receipt))) })}{' '}
+              <button type="button" onClick={() => updateFilter('search', '')} className="rounded text-primary underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50">{t('Back to the list')}</button>
+            </p>
+          )}
         </CardContent>
       </Card>
 
@@ -590,10 +586,10 @@ export function TransactionsPage() {
           <div className="flex flex-col items-center justify-center py-16 text-center">
             <FileText className="h-12 w-12 text-muted-foreground/40" />
             <p className="mt-3 text-sm font-medium text-muted-foreground">
-              {t('No transactions found')}
+              {receipt ? t('There is no receipt {{number}} of {{day}}', { number: isolated(shortNumber(receipt)), day: isolated(dayText(numberDay(receipt))) }) : t('No transactions found')}
             </p>
             <p className="mt-1 text-xs text-muted-foreground/70">
-              {t('Try adjusting your filters or date range.')}
+              {!receipt ? t('Try adjusting your filters or date range.') : !canViewAll && t('You see only what you sold yourself.')}
             </p>
           </div>
         ) : (
@@ -630,7 +626,7 @@ export function TransactionsPage() {
 
                   {/* Date */}
                   <TableCell className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">
-                    {formatDateTime(txn.created_at)}
+                    {momentText(txn.created_at)}
                   </TableCell>
 
                   {/* User */}
@@ -659,7 +655,7 @@ export function TransactionsPage() {
                   {/* Cash */}
                   <TableCell className="text-end tabular-nums">
                     {(txn.cash_tendered || 0) > 0 ? (
-                      <span className="text-green-600">{formatCurrency(txn.cash_tendered)}</span>
+                      <span className="text-success">{formatCurrency(txn.cash_tendered)}</span>
                     ) : (
                       <span className="text-muted-foreground">{'\u2014'}</span>
                     )}
@@ -741,13 +737,12 @@ export function TransactionsPage() {
                       )}
 
                       {txn.transaction_type === 'sale' && !txn.is_voided &&
-                        (txn.returned_amount ?? 0) < txn.total_amount &&
-                        (canReturnAll || (canReturnOwn && txn.user_id === currentUser?.id)) && (
+                        (txn.returned_amount ?? 0) < txn.total_amount && mayReturn(txn) && (
                         <Button
                           variant="ghost"
                           size="icon"
-                          onClick={() => handleReturnTransaction(txn.id)}
-                          title={t('Return')}
+                          onClick={() => setGoodsBack({ saleId: txn.id })}
+                          title={t('Goods come back')}
                           className="text-warning hover:text-warning"
                         >
                           <Undo2 className="h-4 w-4" />
@@ -777,12 +772,7 @@ export function TransactionsPage() {
         open={detailOpen}
         onOpenChange={setDetailOpen}
         onVoid={(id) => handleVoidTransaction(id)}
-        onReturn={(id) => {
-          // Close the sheet and open it again for the same transaction
-          // to let the user see updated details after performing the return
-          setDetailOpen(false);
-          handleReturnTransaction(id);
-        }}
+        onReturn={(id) => setGoodsBack({ saleId: id })}
       />
 
       {/* ---- Void Dialog ---- */}
@@ -793,13 +783,7 @@ export function TransactionsPage() {
         onComplete={handleVoidComplete}
       />
 
-      {/* ---- Return Dialog ---- */}
-      <ReturnDialog
-        transactionId={returnTargetId}
-        open={returnDialogOpen}
-        onOpenChange={setReturnDialogOpen}
-        onComplete={handleReturnComplete}
-      />
+      {goodsBack && <GoodsBackDialog start={goodsBack} onClose={() => setGoodsBack(null)} onChange={fetchTransactions} />}
     </div>
   );
 }

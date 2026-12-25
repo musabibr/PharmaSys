@@ -1,26 +1,14 @@
 /** Saves a page of the program as a PDF, where the user wants it. Works on every device: nothing of it concerns the server. */
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { fileNameFrom } from '../../core/common/file-name';
+import { onHiddenPage } from './hidden-page';
 
 const LARGEST_PAGE = 5 * 1024 * 1024;
 
-async function toPdf(html: string): Promise<Buffer> {
-  const folder = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'pharmasys-pdf-'));
-  // Only paper: it runs no scripts and has no bridge.
-  const page = new BrowserWindow({ show: false, webPreferences: { javascript: false, nodeIntegration: false, contextIsolation: true, sandbox: true } });
-  try {
-    const file = path.join(folder, 'page.html');
-    await fs.promises.writeFile(file, html, 'utf-8');
-    await page.loadFile(file);
-    return await page.webContents.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true });
-  } finally {
-    page.destroy();
-    await fs.promises.rm(folder, { recursive: true, force: true });
-  }
-}
+const toPdf = (html: string): Promise<Buffer> =>
+  onHiddenPage(html, (page) => page.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true }));
 
 export function registerPdfSaving(): void {
   ipcMain.handle('pdf:save', async (event, html: unknown, name: unknown) => {

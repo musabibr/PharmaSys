@@ -1,7 +1,7 @@
 /**
  * Money math of a sale: line totals, split lines and refunds.
  *
- * The till (cart, add dialog, return dialog) and the server both compute from
+ * The till, the window for returned goods and the server compute from
  * this one module, so what the cashier sees, what the customer pays and what is
  * recorded are the same number. They used to be computed separately and
  * disagreed: the till rounded the discount of a line, the server rounded the
@@ -120,6 +120,29 @@ export function allocateRefund<L extends SoldLine>(
 /** Total refund of a set of slices. */
 export function refundTotal(slices: ReadonlyArray<{ refund: number }>): number {
   return slices.reduce((sum, s) => sum + s.refund, 0);
+}
+
+/** A sale as far as it says how it was paid, with what was given back earlier. */
+export interface PaidSale {
+  payment_method: string | null;
+  total_amount: number;
+  cash_tendered: number | null;
+  returns?: ReadonlyArray<{ total_amount: number; cash_tendered: number | null }>;
+}
+
+/** How much of a refund leaves the drawer: the customer gets it back the way he paid. */
+export function cashOfRefund(sale: PaidSale, refund: number): number {
+  if (sale.payment_method === 'bank_transfer') return 0;
+  if (sale.payment_method !== 'mixed') return refund;
+  const earlier = sale.returns ?? [];
+  return cashPartOfRefund(
+    { total: sale.total_amount, cash: sale.cash_tendered ?? 0 },
+    {
+      total: earlier.reduce((s, r) => s + r.total_amount, 0),
+      cash: earlier.reduce((s, r) => s + (r.cash_tendered ?? 0), 0),
+    },
+    refund,
+  );
 }
 
 /**

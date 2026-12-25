@@ -93,6 +93,7 @@ export const OUTSIDE = [
   'app.restart', 'auth.onSessionExpired', 'backup.restoreFromFile', 'backup.saveAs', 'connection.getClockOffset', 'connection.onChange', 'connection.onChanges', 'connection.openClock',
   'copies.getHere', 'copies.keepHere', 'copies.refreshHere', 'copies.saveOutside', 'copies.stopHere', 'copies.takeOver',
   'device.getConfig', 'device.getMainStatus', 'device.makeReachable', 'device.saveConfig', 'device.setAutostart', 'discovery.scan', 'notifyReady', 'onStartupRecurringGenerated', 'pdf.openWhatsApp', 'pdf.parsePython', 'pdf.save',
+  'receiptPrinter.getChoice', 'receiptPrinter.getPrinters', 'receiptPrinter.print', 'receiptPrinter.save',
   'windowBar.act', 'windowBar.isOurs', 'windowBar.setColors',
 ];
 

@@ -153,6 +153,7 @@ export class ServiceContainer {
       this.repos.audit,
       this.cashExchange,
       this.clock,
+      this.product,
     ));
   }
 

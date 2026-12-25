@@ -6,7 +6,8 @@ import { ScanReader } from './scanner';
 const SILENCE_MS = 120;
 const BOXES = 'input, textarea, select, [contenteditable]';
 
-const isWindowOpen = () => document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+/** Is another window open on top? */
+const isCovered = (own?: HTMLElement | null) => ([...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].pop() ?? null) !== (own ?? null);
 
 /** Puts a box back to what was in it. Through the browser's own setter, or React doesn't notice. */
 function restore(box: HTMLInputElement | HTMLTextAreaElement, value: string): void {
@@ -18,9 +19,10 @@ function restore(box: HTMLInputElement | HTMLTextAreaElement, value: string): vo
 /**
  * Hears the barcode scanner wherever the cursor is, and takes what it wrote out
  * of the box the cursor was in. Letters that are typed outside of any box go
- * into `search`. Both stop while a window is open: it has boxes of its own.
+ * into `search`. Both stop while a window is open, which has boxes of its own,
+ * unless it is the window that listens: `own`.
  */
-export function useScanner(onScan: (code: string) => void, search: React.RefObject<HTMLInputElement>): void {
+export function useScanner(onScan: (code: string) => void, search: React.RefObject<HTMLInputElement>, own?: React.RefObject<HTMLElement>): void {
   const scanned = useStable(onScan);
   useEffect(() => {
     const reader = new ScanReader();
@@ -35,7 +37,7 @@ export function useScanner(onScan: (code: string) => void, search: React.RefObje
 
     const onKey = (e: KeyboardEvent) => {
       clearTimeout(silence);
-      if (e.ctrlKey || e.altKey || e.metaKey || isWindowOpen() || !isUserHere()) return;
+      if (e.ctrlKey || e.altKey || e.metaKey || isCovered(own?.current) || !isUserHere()) return;
       if (e.repeat) { reader.silence(); return; } // a key that is held down is as fast as a scanner
       const box = document.activeElement;
       const { starts, code } = reader.key(e.key, e.timeStamp);
@@ -58,5 +60,5 @@ export function useScanner(onScan: (code: string) => void, search: React.RefObje
 
     document.addEventListener('keydown', onKey, true);
     return () => { clearTimeout(silence); document.removeEventListener('keydown', onKey, true); };
-  }, [scanned, search]);
+  }, [scanned, search, own]);
 }

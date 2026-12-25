@@ -6,14 +6,18 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { usePrompt } from '@/components/ui/prompt-dialog';
 import { useStable } from '@/hooks/useStable';
 import { buildSale, type CheckoutForm } from '@/lib/checkout';
+import { printAfterSale, usePrinting } from '@/lib/print-receipt';
 import { formatQuantity, isolated } from '@/lib/utils';
 import { useCartStore, type CartExtras, type CartItem } from '@/stores/cart.store';
+import { receiptNumber, shortNumber } from '../../../core/common/receipt-code';
 import { oneOf, stockOf, unitFor, type Unit } from './selling';
 
 export interface TillNotice {
   text: string;
   isError?: boolean;
   undo?: () => void | Promise<void>;
+  /** The receipt that was scanned in place of a product. */
+  receipt?: string;
 }
 
 /** The sale that was finished last, until the next one begins. */
@@ -44,7 +48,7 @@ export function useTill(search: React.RefObject<HTMLInputElement>) {
   const fail = (err: unknown) => setNotice({ text: err instanceof Error ? err.message : String(err), isError: true });
 
   useEffect(() => {
-    if (!notice || notice.undo) return;
+    if (!notice || notice.undo || notice.receipt) return;
     const timer = setTimeout(() => setNotice(null), TOLD_MS);
     return () => clearTimeout(timer);
   }, [notice]);
@@ -82,7 +86,9 @@ export function useTill(search: React.RefObject<HTMLInputElement>) {
 
   const scan = useStable((code: string) => inTurn(async () => {
     const product = await api.products.findByBarcode(code);
+    const receipt = receiptNumber(code);
     if (product) await put(product);
+    else if (receipt) setNotice({ text: t('This is the receipt of sale {{number}}', { number: isolated(shortNumber(receipt)) }), receipt });
     else setNotice({ text: t('No product has the barcode {{code}}', { code: isolated(code) }), isError: true });
   }));
 
@@ -195,6 +201,7 @@ export function useTill(search: React.RefObject<HTMLInputElement>) {
       if (items !== shown) throw new Error(t('The cart has changed. Look at the total again.'));
       const sale = await api.transactions.create(buildSale(items, form, id));
       setLast({ sale, change, cart: { items, extras } });
+      void printAfterSale(sale);
       setNotice(null);
       cart().clear();
       toSearch();
@@ -207,6 +214,7 @@ export function useTill(search: React.RefObject<HTMLInputElement>) {
   const takeBack = useStable(() => inTurn(async () => {
     if (!last) return;
     await api.transactions.void(last.sale.id, t('Taken back at the till'));
+    usePrinting.setState({ told: null });
     await putAside();
     cart().load(last.cart);
     setLast(null);
