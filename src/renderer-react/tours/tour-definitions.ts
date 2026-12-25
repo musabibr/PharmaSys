@@ -65,6 +65,13 @@ export const TOURS: TourDefinition[] = [
         text: 'Click on a number to see what is behind it.',
         position: 'bottom',
       },
+      {
+        id: 'home-lists',
+        target: '[data-tour="home-lists"]',
+        title: 'Expiry, buying and payments',
+        text: 'What expires soon, what has to be bought and whom to pay next. View all opens the whole list.',
+        position: 'top',
+      },
     ],
   },
 
@@ -104,6 +111,13 @@ export const TOURS: TourDefinition[] = [
         position: 'left',
       },
       {
+        id: 'pos-extras',
+        target: '[data-tour="pos-cart"]',
+        title: 'Customer, discount, note',
+        text: 'The line above Pay opens the boxes for the name and phone of the customer, a discount on everything, and a note.',
+        position: 'left',
+      },
+      {
         id: 'pos-hold',
         target: '[data-tour="pos-cart"]',
         title: 'Hold Sale',
@@ -125,7 +139,7 @@ export const TOURS: TourDefinition[] = [
         id: 'inv-tabs',
         target: '[data-tour="inv-tabs"]',
         title: 'The parts of the stock',
-        text: 'Products, batches and their expiry, what to buy, and stock counts. More has the rest.',
+        text: 'Products, batches and their expiry, what to buy, stock counts, corrections, and what was sold.',
         position: 'bottom',
       },
       {
@@ -146,8 +160,8 @@ export const TOURS: TourDefinition[] = [
       {
         id: 'inv-bulk-import',
         target: '[data-tour="inv-bulk-import"]',
-        title: 'Everything else',
-        text: 'Import and export lists, change prices, edit the categories, or delete several products.',
+        title: 'Many products at once',
+        text: 'Enter stock, change prices, import and export lists, edit the categories, or delete several products.',
         position: 'bottom',
         requiredPermission: 'inventory.products.bulk_import',
       },
@@ -264,7 +278,7 @@ export const TOURS: TourDefinition[] = [
         id: 'purchases-suppliers',
         target: '[data-tour="purchases-suppliers"]',
         title: 'Suppliers & debts',
-        text: 'What you owe to whom, and whom to pay first.',
+        text: 'What you owe to whom, and every single payment with its day.',
         position: 'bottom',
       },
     ],
@@ -306,8 +320,7 @@ export const TOURS: TourDefinition[] = [
     id: 'users',
     name: 'Users',
     description: 'Manage staff accounts and permissions',
-    route: '/settings',
-    tab: 'users',
+    route: '/users',
     requiredRole: ['admin'],
     steps: [
       {
@@ -332,8 +345,7 @@ export const TOURS: TourDefinition[] = [
     id: 'audit',
     name: 'Audit Log',
     description: 'Review all system activity',
-    route: '/settings',
-    tab: 'log',
+    route: '/audit',
     requiredRole: ['admin'],
     steps: [
       {

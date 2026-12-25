@@ -80,7 +80,7 @@ describe('what somebody sees', () => {
   it('is the menu, and whether only the own records are in it', () => {
     expect(seenBy('cashier', new Set(preset('cashier')))).toEqual(['Till', 'own sales', 'own shifts']);
     expect(seenBy('cashier', give(preset('cashier'), 'everybody'))).toEqual(['Home', 'Till', 'Sales', 'Exchanges', 'Shifts']);
-    expect(seenBy('admin', new Set())).toHaveLength(10);
+    expect(seenBy('admin', new Set())).toHaveLength(15);
     expect(seenBy('cashier', resolvePermissions(user()))).toEqual(['Till', 'own sales', 'own exchanges', 'own shifts']);
   });
 });

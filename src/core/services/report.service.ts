@@ -12,11 +12,11 @@ import { hasPermission, resolvePermissions, type PermissionKey } from '../common
 import { Validate } from '../common/validation';
 import { ValidationError } from '../types/errors';
 
-const NOTHING: ProfitSums = { sales: 0, cost: 0, losses: 0, expenses: 0, left: 0 };
+const NOTHING: ProfitSums = { sales: 0, returned: 0, cost: 0, losses: 0, expenses: 0, left: 0 };
 
 /** The days added up. */
 const sumsOf = (days: ProfitSums[]): ProfitSums => days.reduce((all, day) => ({
-  sales: all.sales + day.sales, cost: all.cost + day.cost, losses: all.losses + day.losses, expenses: all.expenses + day.expenses, left: all.left + day.left,
+  sales: all.sales + day.sales, returned: all.returned + day.returned, cost: all.cost + day.cost, losses: all.losses + day.losses, expenses: all.expenses + day.expenses, left: all.left + day.left,
 }), NOTHING);
 
 export class ReportService {

@@ -1,4 +1,4 @@
-/** Is the stock right? What the list and an opened product say. */
+/** What the stock ledger and an opened product in it say. */
 import type { TFunction } from 'i18next';
 import { localMessage } from '@/api';
 import type { StockCheckDetails, StockCheckRow, StockRecord } from '@/api/types';
@@ -13,6 +13,12 @@ export const TONE_CLASS: Record<Tone, string> = {
 };
 
 export const quantity = (units: number, p: StockCheckRow): string => formatQuantity(Math.abs(units), p.parent_unit, p.child_unit, p.conversion_factor);
+
+/** With a minus where something went, or where more went than ever came in. */
+export const signedQuantity = (units: number, p: StockCheckRow): string => (units === 0 ? '0' : units < 0 ? `\u2066−\u2069${quantity(units, p)}` : quantity(units, p));
+
+/** What everything that came in and went adds up to. */
+export const shouldBe = ({ came_in, sold, came_back, adjusted }: StockCheckRow): number => came_in - sold + came_back + adjusted;
 
 const toneOf = (row: StockCheckRow): Tone => (row.difference < 0 ? 'missing' : row.difference > 0 ? 'extra' : row.unexplained !== 0 ? 'unclear' : 'right');
 

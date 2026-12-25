@@ -142,21 +142,22 @@ export class ReportRepository implements IReportRepository {
    */
   async getProfitDays(from: string, to: string): Promise<ProfitDay[]> {
     return await this.base.getAll<ProfitDay>(
-      `SELECT date, SUM(sales) AS sales, SUM(cost) AS cost, SUM(losses) AS losses, SUM(expenses) AS expenses,
+      `SELECT date, SUM(sales) AS sales, SUM(returned) AS returned, SUM(cost) AS cost, SUM(losses) AS losses, SUM(expenses) AS expenses,
               SUM(sales) - SUM(cost) - SUM(losses) - SUM(expenses) AS left
        FROM (
-         SELECT DATE(t.created_at) AS date, SUM(${SIGN_SQL} * t.total_amount) AS sales, 0 AS cost, 0 AS losses, 0 AS expenses
+         SELECT DATE(t.created_at) AS date, SUM(${SIGN_SQL} * t.total_amount) AS sales,
+                SUM(CASE t.transaction_type WHEN 'return' THEN t.total_amount ELSE 0 END) AS returned, 0 AS cost, 0 AS losses, 0 AS expenses
          FROM transactions t WHERE ${COUNTED_SALE_SQL} AND ${madeBetween('t.created_at')} GROUP BY 1
          UNION ALL
-         SELECT DATE(t.created_at), 0, SUM(${LINE_COST_SQL}), 0, 0
+         SELECT DATE(t.created_at), 0, 0, SUM(${LINE_COST_SQL}), 0, 0
          FROM transaction_items ti JOIN transactions t ON t.id = ti.transaction_id
          WHERE ${COUNTED_SALE_SQL} AND ${madeBetween('t.created_at')} GROUP BY 1
          UNION ALL
-         SELECT DATE(ia.created_at), 0, 0, SUM(COALESCE(ia.cost, 0)), 0
+         SELECT DATE(ia.created_at), 0, 0, 0, SUM(COALESCE(ia.cost, 0)), 0
          FROM inventory_adjustments ia
          WHERE ${LOST_GOODS_SQL} AND ${madeBetween('ia.created_at')} GROUP BY 1
          UNION ALL
-         SELECT e.expense_date, 0, 0, 0, SUM(e.amount)
+         SELECT e.expense_date, 0, 0, 0, 0, SUM(e.amount)
          FROM expenses e WHERE ${COUNTED_EXPENSE_SQL} AND e.expense_date BETWEEN ? AND ? GROUP BY 1
        ) GROUP BY date ORDER BY date`,
       [from, to, from, to, from, to, from, to]

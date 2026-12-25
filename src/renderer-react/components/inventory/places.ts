@@ -1,7 +1,7 @@
 /** The tabs of the Stock page, also under the names they had in earlier versions, and who may open them. */
 import type { PermissionKey } from '@/lib/permissions';
 
-export type StockTab = 'products' | 'batches' | 'buy' | 'cycle-counts' | 'stock-check' | 'adjustments' | 'dead-capital' | 'sales-history' | 'by-supplier';
+export type StockTab = 'products' | 'batches' | 'buy' | 'cycle-counts' | 'adjustments' | 'dead-capital' | 'sales-history' | 'by-supplier';
 
 /** What another screen can ask this page for, in `navigate('/inventory', { state })`. */
 export interface StockState {
@@ -20,8 +20,6 @@ interface TabInfo {
   name: string;
   /** Any of these opens it. */
   may: PermissionKey[];
-  /** Behind "More", when there are many. */
-  isRare?: boolean;
 }
 
 /** In the order they are shown. */
@@ -30,11 +28,10 @@ export const STOCK_TABS: TabInfo[] = [
   { tab: 'batches', name: 'Batches & expiry', may: ['inventory.batches.view', 'inventory.expiry_alerts'] },
   { tab: 'buy', name: 'What to buy', may: ['inventory.reorder', 'inventory.low_stock'] },
   { tab: 'cycle-counts', name: 'Stock count', may: ['inventory.batches.view'] },
-  { tab: 'stock-check', name: 'Is the stock right?', may: ['inventory.stock_ledger'] },
-  { tab: 'adjustments', name: 'Taken out and corrected', may: ['inventory.batches.view'], isRare: true },
-  { tab: 'dead-capital', name: 'Hardly sold', may: ['inventory.dead_capital'], isRare: true },
-  { tab: 'sales-history', name: 'Sales history', may: ['inventory.batches.view'], isRare: true },
-  { tab: 'by-supplier', name: 'By supplier', may: ['inventory.products.view'], isRare: true },
+  { tab: 'adjustments', name: 'Taken out and corrected', may: ['inventory.batches.view'] },
+  { tab: 'dead-capital', name: 'Hardly sold', may: ['inventory.dead_capital'] },
+  { tab: 'sales-history', name: 'Sales history', may: ['inventory.batches.view'] },
+  { tab: 'by-supplier', name: 'By supplier', may: ['inventory.products.view'] },
 ];
 
 const EARLIER = new Map<string | undefined, StockPlace>([

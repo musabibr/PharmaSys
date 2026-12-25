@@ -76,6 +76,7 @@ const config: Config = {
       },
       height: {
         header: 'var(--density-header-h)',
+        menu: 'var(--density-menu-h)',
       },
       padding: {
         density: 'var(--density-content-pad)',

@@ -4,9 +4,6 @@ import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   Building2,
-  Monitor,
-  ScrollText,
-  Users,
   Receipt,
   SlidersHorizontal,
   Landmark,
@@ -35,10 +32,7 @@ import { momentText } from '@/lib/when';
 import { SECURITY_QUESTIONS } from '@/lib/security-questions';
 import { useSettingsStore } from '@/stores/settings.store';
 import { ReceiptPrinterCard } from '@/components/receipt-printer/ReceiptPrinterCard';
-import { AuditPage } from './AuditPage';
 import { DataPlaces } from './DataPlaces';
-import { UsersPage } from './UsersPage';
-import { DeviceSetupForm } from '@/components/setup/DeviceSetupForm';
 import { useAuthStore } from '@/stores/auth.store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -689,10 +683,6 @@ export function SettingsPage() {
               {t('General')}
             </TabsTrigger>
           )}
-          <TabsTrigger value="users" className="gap-1.5">
-            <Users className="h-4 w-4" />
-            {t('Users')}
-          </TabsTrigger>
           {isAdmin && (
             <TabsTrigger value="banks" className="gap-1.5">
               <Landmark className="h-4 w-4" />
@@ -711,28 +701,11 @@ export function SettingsPage() {
               {t('Backup')}
             </TabsTrigger>
           )}
-          {!practice && <TabsTrigger value="computers" className="gap-1.5">
-            <Monitor className="h-4 w-4" />
-            {t('Computers')}
-          </TabsTrigger>}
           {!practice && <TabsTrigger value="security" className="gap-1.5">
             <ShieldCheck className="h-4 w-4" />
             {t('Security')}
           </TabsTrigger>}
-          <TabsTrigger value="log" className="gap-1.5">
-            <ScrollText className="h-4 w-4" />
-            {t('Audit Log')}
-          </TabsTrigger>
         </TabsList>
-
-        <TabsContent value="users" className="flex-1 overflow-y-auto p-4"><UsersPage /></TabsContent>
-        <TabsContent value="computers" className="flex-1 overflow-y-auto p-4">
-          <div className="max-w-2xl space-y-4">
-            <p className="text-muted-foreground">{t('Configure how this device connects to the PharmaSys database')}</p>
-            <DeviceSetupForm />
-          </div>
-        </TabsContent>
-        <TabsContent value="log" className="flex-1 overflow-hidden"><AuditPage /></TabsContent>
 
         {/* ================================================================ */}
         {/* General Tab                                                      */}

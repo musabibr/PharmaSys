@@ -6,11 +6,11 @@ import type {
   Batch, BulkCreateProductInput, CorrectedCount, CountableProduct, CountEntry, CountPart, CountPartDetails, CountRound, CountRoundDetails,
   CountRoundInput, CountRoundSummary, CreateBatchInput, CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry, FinishCount, ImportedRow,
   LookAlikePair, LookAlikeProduct, MergeOptions, MissingProduct, ProductMerge, UpdateBatchInput,
-  ArrivedItem, ClockDoubt, CopyPlaces, LowProduct, ProductToBuy, ToBuyItem, ToBuyList, DueDebt, ToDo, Today, WrongDrawer, NeededItem, NeededItemInput, NeededUnit, TransferUse, HeldCart,
+  ArrivedItem, ClockDoubt, CopyPlaces, LowProduct, ProductToBuy, ToBuyItem, ToBuyList, DueDebt, ExpiringBatch, OpenPayment, ToDo, Today, WrongDrawer, NeededItem, NeededItemInput, NeededUnit, TransferUse, HeldCart,
   Drawer, OpenInvoice, PaidFrom, PaySupplierInput, SupplierDebt, SupplierPayment,
   CreateReturnInput, FoundSales, SaleForReturn, StockCheckDetails, StockCheckRow, StockDifference, StockMovementKind, StockRecord,
 } from '../../core/types/models';
-export type { ToDo, Today, WrongDrawer, ArrivedItem, Batch, BulkCreateProductInput, ClockDoubt, CopyPlaces, FoundSales, ImportedRow, LowProduct, ProductToBuy, ToBuyItem, ToBuyList, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge, SaleForReturn, TransferUse };
+export type { ExpiringBatch, OpenPayment, ToDo, Today, WrongDrawer, ArrivedItem, Batch, BulkCreateProductInput, ClockDoubt, CopyPlaces, FoundSales, ImportedRow, LowProduct, ProductToBuy, ToBuyItem, ToBuyList, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge, SaleForReturn, TransferUse };
 export type { StockCheckDetails, StockCheckRow, StockDifference, StockMovementKind, StockRecord };
 export type { Drawer, OpenInvoice, PaidFrom, PaySupplierInput, SupplierDebt, SupplierPayment };
 
@@ -489,6 +489,8 @@ export interface AuditEntry {
 export interface ProfitSums {
   /** Without what came back. */
   sales: number;
+  /** What customers got back for it. */
+  returned: number;
   /** What the sold goods cost. */
   cost: number;
   /** What broken and expired goods had cost. */
@@ -1327,6 +1329,8 @@ export interface PharmaSysApi {
     delete(id: number): Promise<{ success: boolean }>;
     /** What is owed to every supplier, and on invoices that name none. */
     getDebts(): Promise<SupplierDebt[]>;
+    /** Every single payment that is still open, what is due first on top. */
+    getDuePayments(): Promise<OpenPayment[]>;
     /** Null: the invoices that name no supplier. */
     getOpenInvoices(supplierId: number | null): Promise<OpenInvoice[]>;
     getPayments(supplierId: number | null, page?: number, limit?: number): Promise<PaginatedResult<SupplierPayment>>;

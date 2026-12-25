@@ -23,9 +23,9 @@ import { ProtectedRoute } from '@/components/layout/ProtectedRoute';
 import { inPractice } from '@/lib/practice';
 import { showLanguageOfShop } from '@/lib/language';
 import {
-  BulkPriceUpdatePage, CashExchangesPage, DashboardPage, ExpensesPage, InventoryPage, POSPage,
-  ProductProfilePage, ProfitPage, PurchasesPage, QuickStockEntryPage, SettingsPage, ShiftsPage,
-  TransactionsPage, loadAllPages,
+  AuditPage, BulkPriceUpdatePage, CashExchangesPage, CashFlowPage, ComputersPage, DashboardPage, ExpensesPage,
+  InventoryPage, POSPage, ProductProfilePage, ProfitPage, PurchasesPage, QuickStockEntryPage, SettingsPage,
+  ShiftsPage, StockLedgerPage, TransactionsPage, UsersPage, loadAllPages,
 } from '@/pages';
 
 /** Root app component — handles initialization, theme, and routing. */
@@ -209,6 +209,11 @@ function Pages() {
         <Route path="/purchases" element={<ProtectedRoute page="/purchases"><PurchasesPage /></ProtectedRoute>} />
         <Route path="/shifts" element={<ProtectedRoute page="/shifts"><ShiftsPage /></ProtectedRoute>} />
         <Route path="/profit" element={<ProtectedRoute page="/profit"><ProfitPage /></ProtectedRoute>} />
+        <Route path="/cash-flow" element={<ProtectedRoute page="/cash-flow"><CashFlowPage /></ProtectedRoute>} />
+        <Route path="/stock-ledger" element={<ProtectedRoute page="/stock-ledger"><StockLedgerPage /></ProtectedRoute>} />
+        <Route path="/users" element={<ProtectedRoute page="/users"><UsersPage /></ProtectedRoute>} />
+        <Route path="/audit" element={<ProtectedRoute page="/audit"><AuditPage /></ProtectedRoute>} />
+        <Route path="/device-setup" element={<ProtectedRoute page="/device-setup"><ComputersPage /></ProtectedRoute>} />
         <Route path="/settings" element={<ProtectedRoute page="/settings"><SettingsPage /></ProtectedRoute>} />
 
         {/* Opened from a page of the menu */}
@@ -216,13 +221,8 @@ function Pages() {
         <Route path="/inventory/price-update" element={<ProtectedRoute permission="inventory.batches.manage"><BulkPriceUpdatePage /></ProtectedRoute>} />
         <Route path="/inventory/product/:productId" element={<ProtectedRoute permission="inventory.valuation"><ProductProfilePage /></ProtectedRoute>} />
 
-        {/* Addresses from before */}
-        <Route path="/stock-ledger" element={<Navigate to="/inventory" state={{ tab: 'stock-check' }} replace />} />
+        {/* An address from before */}
         <Route path="/profit-loss" element={<Navigate to="/profit" replace />} />
-        <Route path="/cash-flow" element={<Navigate to="/profit" replace />} />
-        <Route path="/users" element={<Navigate to="/settings" state={{ tab: 'users' }} replace />} />
-        <Route path="/audit" element={<Navigate to="/settings" state={{ tab: 'log' }} replace />} />
-        <Route path="/device-setup" element={<Navigate to="/settings" state={{ tab: 'computers' }} replace />} />
 
         {/* Catch-all */}
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -7,7 +7,7 @@ import type { StockCheckDetails, StockCheckRow, StockRecord } from '@/api/types'
 const t = i18n.t;
 const row = (name: string, over: Partial<StockCheckRow> = {}): StockCheckRow => ({
   product_id: name.length, name, generic_name: null, other_names: null, barcode: null, parent_unit: 'Box', child_unit: 'Strip', conversion_factor: 10,
-  is_active: 1, on_hand: 100, difference: 0, unexplained: 0, ...over,
+  is_active: 1, on_hand: 100, came_in: 130, sold: 32, came_back: 4, adjusted: -2, difference: 0, unexplained: 0, ...over,
 });
 type Movement = StockCheckDetails['movements'][number];
 const moved = (kind: Movement['kind'], units: number, records = 1, first_at = '2026-10-03 09:00:00'): Movement => ({ kind, units, records, first_at });

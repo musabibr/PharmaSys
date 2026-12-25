@@ -13,19 +13,25 @@ const screens = readdirSync(join(RENDERER, 'components'), { recursive: true, enc
 const names = (role: string, ...permissions: PermissionKey[]) => pagesFor(role, new Set(permissions)).map((page) => page.name);
 
 describe('the menu', () => {
-  it('has ten entries, so that all of them fit into a low window', () => {
-    expect(names('admin')).toEqual(['Home', 'Till', 'Stock', 'Sales', 'Expenses', 'Exchanges', 'Purchases', 'Shifts', 'Profit', 'Settings']);
+  it('has an entry for every page, the reports and the pages of the administrator too', () => {
+    expect(names('admin')).toEqual(['Home', 'Till', 'Stock', 'Purchases', 'Sales', 'Expenses', 'Exchanges', 'Shifts', 'Profit & Loss', 'Cash Flow', 'Stock Ledger', 'Users', 'Audit Log', 'Computers', 'Settings']);
+  });
+
+  it('keeps the pages under one heading together', () => {
+    const parts = MENU.map(({ part }) => part);
+    expect(parts.filter((part, i) => part !== parts[i - 1])).toEqual(['Every day', 'Money', 'Reports', 'Administration']);
   });
 
   it('shows only what somebody may open', () => {
     expect(names('cashier', 'pos.sales', 'finance.transactions.view_own', 'finance.shifts.view_own')).toEqual(['Till', 'Sales', 'Shifts']);
     expect(names('pharmacist', 'inventory.low_stock')).toEqual(['Stock']);
-    expect(names('pharmacist', 'reports.cash_flow')).toEqual(['Profit']);
+    expect(names('pharmacist', 'reports.cash_flow')).toEqual(['Cash Flow']);
+    expect(names('pharmacist', 'reports.profit_loss', 'inventory.stock_ledger')).toEqual(['Profit & Loss', 'Stock Ledger']);
     expect(names('cashier')).toEqual([]);
   });
 
-  it('keeps the settings for administrators, whatever else somebody may do', () => {
-    expect(names('pharmacist', ...ALL_PERMISSION_KEYS)).toEqual(names('admin').filter((name) => name !== 'Settings'));
+  it('keeps its last part for administrators, whatever else somebody may do', () => {
+    expect(names('pharmacist', ...ALL_PERMISSION_KEYS)).toEqual(names('admin').filter((name) => !['Users', 'Audit Log', 'Computers', 'Settings'].includes(name)));
   });
 
   it('gives a new cashier the till first', () => {

@@ -16,13 +16,14 @@ const TOTALS = `
     SELECT pi.product_id, SUM(${RECEIVED_BASE}) AS units FROM purchase_items pi GROUP BY pi.product_id
   ),
   entered AS (
-    SELECT product_id, SUM(quantity_base) AS units FROM stock_entries GROUP BY product_id
+    SELECT product_id, SUM(quantity_base) AS units, SUM(IIF(kind = 'changed', quantity_base, 0)) AS changed FROM stock_entries GROUP BY product_id
   ),
   lines AS (
     SELECT product_id, SUM(quantity_base) AS units FROM transaction_items GROUP BY product_id
   ),
   not_sold AS (
-    SELECT ti.product_id, SUM(ti.quantity_base) + SUM(CASE WHEN t.transaction_type = 'return' AND t.is_voided = 0 THEN ti.quantity_base ELSE 0 END) AS units
+    SELECT ti.product_id, SUM(ti.quantity_base) + SUM(CASE WHEN t.transaction_type = 'return' AND t.is_voided = 0 THEN ti.quantity_base ELSE 0 END) AS units,
+           SUM(CASE WHEN t.transaction_type = 'return' AND t.is_voided = 0 THEN ti.quantity_base ELSE 0 END) AS came_back
     FROM transactions t CROSS JOIN transaction_items ti ON ti.transaction_id = t.id
     WHERE t.transaction_type <> 'sale' OR t.is_voided IS NOT 0
     GROUP BY ti.product_id
@@ -105,6 +106,10 @@ export class StockCheckRepository {
        SELECT p.id AS product_id, p.name, p.generic_name, p.other_names, p.barcode, p.parent_unit, p.child_unit,
               COALESCE(NULLIF(p.conversion_factor, 0), 1) AS conversion_factor, p.is_active,
               COALESCE(stock.units, 0) AS on_hand,
+              COALESCE(bought.units, 0) + COALESCE(entered.units, 0) - COALESCE(entered.changed, 0) AS came_in,
+              COALESCE(lines.units, 0) - COALESCE(not_sold.units, 0) + COALESCE(not_sold.came_back, 0) AS sold,
+              COALESCE(not_sold.came_back, 0) AS came_back,
+              COALESCE(entered.changed, 0) - COALESCE(adjusted.units, 0) AS adjusted,
               COALESCE(stock.units, 0) - COALESCE(bought.units, 0) - COALESCE(entered.units, 0)
                 + COALESCE(lines.units, 0) - COALESCE(not_sold.units, 0) + COALESCE(adjusted.units, 0) AS unexplained,
               COALESCE((SELECT ${COST_PER_CHILD_SQL} FROM batches b WHERE b.id = stock.last_batch_id), 0) AS unit_cost

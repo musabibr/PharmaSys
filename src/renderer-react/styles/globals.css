@@ -120,7 +120,8 @@
 
   :root {
     /* Layout frame */
-    --density-sidebar-w: 104px;
+    --density-sidebar-w: 180px;
+    --density-menu-h: 40px;
     --density-header-h: 3.5rem;
     --density-content-pad: 12px;
 
@@ -158,7 +159,8 @@
 
   /* ── COMPACT density — 1366x768 and similar ──────────────────────────── */
   [data-density="compact"] {
-    --density-sidebar-w: 96px;
+    --density-sidebar-w: 164px;
+    --density-menu-h: 32px;
     --density-header-h: 2.75rem;
     --density-content-pad: 8px;
 

@@ -48,6 +48,7 @@ export function ProfitChart({ steps, name }: { steps: ProfitDay[]; name: (date: 
                         <b className="ms-auto ps-4 tabular-nums" dir="ltr">{formatAmount(step[key])}</b>
                       </p>
                     ))}
+                    {step.returned > 0 && <p className="flex items-center gap-2 text-muted-foreground"><span className="w-2.5" />{t('Returns')}<b className="ms-auto ps-4 tabular-nums" dir="ltr">{formatAmount(step.returned)}</b></p>}
                   </div>
                 );
               }}

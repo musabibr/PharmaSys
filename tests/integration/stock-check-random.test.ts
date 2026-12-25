@@ -295,12 +295,17 @@ it.each([20261225, 5, 9])('shows what was lost in a busy life, and nothing else 
       const row = rows.get(p.id)!;
       try {
         expect({ on_hand: row.on_hand, unexplained: row.unexplained }).toEqual({ on_hand: p.books, unexplained: 0 });
+        // The columns of the ledger add up to what there should be.
+        expect(row.came_in - row.sold + row.came_back + row.adjusted).toBe(row.on_hand - row.difference - row.unexplained);
         if (!isEnd) continue;
         const { movements, ...details } = await s.stockCheck.getOne(p.id, 365, boss);
         expect({ shelf: details.on_hand, lost: 0 - details.difference }).toEqual({ shelf: p.shelf, lost: p.lost });
         const moved = Object.fromEntries(movements.map((m) => [m.kind, m.units])) as Record<StockMovementKind, number>;
         expect(Object.fromEntries(MOVED.map((kind) => [kind, moved[kind] ?? 0]))).toEqual(p.moved);
         expect(movements.reduce((sum, m) => sum + m.units, 0)).toBe(details.on_hand + p.lost);
+        const { entered = 0, bought = 0, sold = 0, returned = 0, ...others } = moved;
+        expect([row.sold, row.came_back]).toEqual([0 - sold, returned]);
+        expect(row.came_in + row.adjusted).toBe(entered + bought + Object.values(others).reduce((sum, units) => sum + units, 0));
       } catch (err) {
         const found = (await ctx.repos.stockCheck.getFindings(p.id)).map((f) => `${f.at} ${f.kind} ${f.units}${f.invoiced_at ? `, invoice ${f.invoiced_at}` : ''}`);
         throw new Error(`${(err as Error).message}\n${storyOf(p)}\n${found.join('\n')}`);

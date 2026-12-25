@@ -23,5 +23,5 @@ export type {
 /** Each opens at least one tab of the Inventory page. */
 export const INVENTORY_PAGE: PermissionKey[] = [
   'inventory.products.view', 'inventory.batches.view', 'inventory.expiry_alerts',
-  'inventory.reorder', 'inventory.low_stock', 'inventory.dead_capital', 'inventory.stock_ledger',
+  'inventory.reorder', 'inventory.low_stock', 'inventory.dead_capital',
 ];

@@ -35,7 +35,7 @@ export function ForgotPassword({ username: known, onClose }: { username: string;
       }
       const found = await api.auth.getSecurityQuestion(username.trim());
       if (found?.question) setQuestion(found.question);
-      else setProblem(t('There is no security question for this username. Ask an administrator for a new password: Settings → Users, then "Reset Password".'));
+      else setProblem(t('There is no security question for this username. Ask an administrator for a new password: Users, then "Reset Password".'));
     } catch (err) {
       setProblem(err instanceof Error ? err.message : t('Password reset failed'));
     } finally {

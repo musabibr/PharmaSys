@@ -105,7 +105,7 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
       { key: 'inventory.expiry_alerts',        label: 'Expiry Alerts',           description: 'View expiry and expired product alerts' },
       { key: 'inventory.low_stock',            label: 'Low Stock Alerts',        description: 'View low stock warnings' },
       { key: 'inventory.view_costs',           label: 'View Cost Prices',        description: 'See cost prices, margins, and cost valuations in inventory pages' },
-      { key: 'inventory.stock_ledger',         label: 'Is the stock right?',     description: 'See what is missing, and what moved the stock' },
+      { key: 'inventory.stock_ledger',         label: 'Stock Ledger',            description: 'See what is missing, and what moved the stock' },
     ],
   },
   {
@@ -135,8 +135,8 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
   {
     module: 'reports',
     permissions: [
-      { key: 'reports.cash_flow',    label: 'Cash Flow Report',     description: 'View cash flow analysis' },
-      { key: 'reports.profit_loss',  label: 'Profit & Loss Report', description: 'View profit & loss analysis' },
+      { key: 'reports.cash_flow',    label: 'Cash Flow',             description: 'View cash flow analysis' },
+      { key: 'reports.profit_loss',  label: 'Profit & Loss',        description: 'View profit & loss analysis' },
       { key: 'reports.dashboard',    label: 'Dashboard Stats',      description: 'View dashboard statistics' },
     ],
   },

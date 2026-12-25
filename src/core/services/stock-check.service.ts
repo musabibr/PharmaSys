@@ -64,13 +64,17 @@ export class StockCheckService {
     return await this.repo.getRecords(Validate.id(productId, 'Product'), kind, Validate.positiveInteger(page, 'Page'));
   }
 
-  private _check({ unexplained: rest, unit_cost, ...product }: StockTotal, findings: ProductFinding[], since: string, user: UserPublic) {
+  private _check({ unexplained: rest, unit_cost, came_in, adjusted, ...product }: StockTotal, findings: ProductFinding[], since: string, user: UserPublic) {
     const open = openFindings(findings);
     const shown = open.filter((f) => f.kind === 'count' && f.at >= since);
     const unknown = open.filter((f) => f.kind === 'unknown');
     const worthOf = (list: ProductFinding[]) => (hasPermission(user.role, resolvePermissions(user), 'inventory.view_costs')
       ? { worth: Math.round(Math.abs(list.reduce((sum, f) => sum + f.units * (f.unit_cost ?? unit_cost), 0))) } : {});
-    const row: StockCheckRow = { ...product, difference: 0 - unitsOf(shown), unexplained: rest - unitsOf(unknown), ...worthOf(shown) };
+    // What is shown as a difference isn't in the other columns as well.
+    const row: StockCheckRow = {
+      ...product, came_in: came_in + unitsOf(unknown), adjusted: adjusted + unitsOf(shown),
+      difference: 0 - unitsOf(shown), unexplained: rest - unitsOf(unknown), ...worthOf(shown),
+    };
     return { row, shown, unknown, worthOf };
   }
 

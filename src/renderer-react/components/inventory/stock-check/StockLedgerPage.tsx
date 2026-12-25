@@ -17,10 +17,11 @@ import { searchProducts } from '../../../../core/common/product-search';
 import { STOCK_CHECK_DAYS } from '../../../../core/common/stock-check';
 import { Explanation } from './Explanation';
 import { printDifferences } from './print-differences';
-import { inOrder, TONE_CLASS, verdict } from './words';
+import { inOrder, shouldBe, signedQuantity, TONE_CLASS, verdict } from './words';
 
 const PAGE_SIZE = 50;
 const REFRESH_SECONDS = 120;
+const UNITS = 'w-[5.5rem] shrink-0 text-end text-xs tabular-nums';
 
 interface RowProps {
   row: StockCheckRow;
@@ -38,11 +39,17 @@ const Row = memo(function Row({ row, number, details, onToggle, onLeave }: RowPr
   return (
     <li className={cn(isOpen && 'bg-muted/30')}>
       <button type="button" aria-expanded={isOpen} onClick={() => onToggle(row.product_id)}
-        className="flex min-h-11 w-full items-center gap-3 px-2 py-1.5 text-start text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+        className="flex min-h-11 w-full items-center gap-2.5 px-2 py-1.5 text-start text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
         <span className="w-9 shrink-0 text-end tabular-nums text-muted-foreground">{number}</span>
         <span className="min-w-0 flex-1 break-words font-medium"><bdi>{row.name}</bdi></span>
-        {row.worth !== undefined && <span className="w-24 shrink-0 text-end tabular-nums text-muted-foreground">{row.worth > 0 && formatAmount(row.worth)}</span>}
-        <span className={cn('w-56 shrink-0 text-end font-semibold', TONE_CLASS[tone])}>{text}</span>
+        <span className={UNITS}>{signedQuantity(row.came_in, row)}</span>
+        <span className={UNITS}>{signedQuantity(row.sold, row)}</span>
+        <span className={UNITS}>{signedQuantity(row.came_back, row)}</span>
+        <span className={UNITS}>{signedQuantity(row.adjusted, row)}</span>
+        <span className={cn(UNITS, 'font-medium')}>{signedQuantity(shouldBe(row), row)}</span>
+        <span className={cn(UNITS, 'font-semibold')}>{signedQuantity(row.on_hand, row)}</span>
+        <span className={cn('w-32 shrink-0 text-end font-semibold', TONE_CLASS[tone])}>{text}</span>
+        {row.worth !== undefined && <span className="w-20 shrink-0 text-end tabular-nums text-muted-foreground">{row.worth > 0 && formatAmount(row.worth)}</span>}
         <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground', isOpen && 'rotate-180')} />
       </button>
       {isOpen && <div className="ps-8 pe-2">{details ? <Explanation details={details} onLeave={onLeave} /> : <Loader2 className="my-3 ms-6 h-4 w-4 animate-spin text-muted-foreground" />}</div>}
@@ -50,8 +57,8 @@ const Row = memo(function Row({ row, number, details, onToggle, onLeave }: RowPr
   );
 });
 
-/** Is the stock right? Which products differ from what came in and went, and what explains the rest. */
-export function StockCheckTab() {
+/** What came in and went of every product, what should be left of it, and whether that is there. */
+export function StockLedgerPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const wanted = (useLocation().state as { productId?: number } | null)?.productId ?? null;
@@ -59,7 +66,7 @@ export function StockCheckTab() {
   const [rows, setRows] = useState<StockCheckRow[]>();
   const [error, setError] = useState('');
   const [days, setDays] = useState<number>(STOCK_CHECK_DAYS[1]);
-  const [showAll, setShowAll] = useState(false);
+  const [showAll, setShowAll] = useState(true);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<number | null>(wanted);
@@ -95,7 +102,7 @@ export function StockCheckTab() {
 
   const toggle = useStable((id: number) => { setDetails(null); setOpenId(openId === id ? null : id); });
   const leave = useStable((path: string, state?: object) => {
-    navigate('/inventory', { replace: true, state: { tab: 'stock-check', productId: openId } }); // where Back leads
+    navigate('/stock-ledger', { replace: true, state: { productId: openId } }); // where Back leads
     navigate(path, { state });
   });
   function choose(everything: boolean) {
@@ -111,16 +118,16 @@ export function StockCheckTab() {
   if (!rows) {
     return error
       ? <div className="space-y-3 py-12 text-center text-sm text-muted-foreground"><p>{error}</p><Button variant="outline" onClick={load}>{t('Try again')}</Button></div>
-      : <div className="space-y-3 pt-3"><Skeleton className="h-10 w-full" /><Skeleton className="h-64 w-full" /></div>;
+      : <div className="space-y-3"><Skeleton className="h-10 w-full" /><Skeleton className="h-64 w-full" /></div>;
   }
 
-  const views: Array<[boolean, string]> = [[false, t('Only differences ({{n}})', { n: differing.length })], [true, t('All products')]];
+  const views: Array<[boolean, string]> = [[true, t('All products')], [false, t('Only differences ({{n}})', { n: differing.length })]];
   const periods: Record<number, string> = { 30: t('Counts of the last 30 days'), 90: t('Counts of the last 3 months'), 365: t('Counts of the last year') };
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 pt-3">
+    <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">{t('Is the stock right?')}</h2>
+          <h1 className="text-2xl font-bold tracking-tight">{t('Stock Ledger')}</h1>
           <p className="text-sm text-muted-foreground">
             {differing.length === 0
               ? t('Every piece is accounted for. Only a stock count shows whether it is really on the shelf.')
@@ -158,11 +165,12 @@ export function StockCheckTab() {
 
       {error && <p className="text-sm font-medium text-destructive" role="alert">{error}</p>}
       <div className="min-h-0 flex-1 overflow-auto">
-        <div className="sticky top-0 z-10 flex items-center gap-3 border-b bg-background px-2 py-1.5 text-xs font-medium text-muted-foreground">
+        <div className="sticky top-0 z-10 flex items-center gap-2.5 border-b bg-background px-2 py-1.5 text-xs font-medium text-muted-foreground">
           <span className="w-9 shrink-0 text-end">#</span>
-          <span className="flex-1">{t('Product')}</span>
-          {canViewCosts && <span className="w-24 shrink-0 text-end">{t('Cost (SDG)')}</span>}
-          <span className="w-56 shrink-0 text-end">{t('Stock')}</span>
+          <span className="min-w-0 flex-1">{t('Product')}</span>
+          {[t('Came in'), t('Sold'), t('Returns'), t('Adjusted'), t('There should be'), t('In stock')].map((head) => <span key={head} className={UNITS}>{head}</span>)}
+          <span className="w-32 shrink-0 text-end">{t('Difference')}</span>
+          {canViewCosts && <span className="w-20 shrink-0 text-end">{t('Cost (SDG)')}</span>}
           <span className="w-4 shrink-0" />
         </div>
         <ul className="divide-y" onKeyDown={(e) => { if (e.key === 'Escape' && openId !== null) { e.stopPropagation(); setOpenId(null); } }}>

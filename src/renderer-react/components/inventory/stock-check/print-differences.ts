@@ -8,7 +8,7 @@ import { verdict } from './words';
 /** What doesn't fit, to look for it on the shelves. */
 export function printDifferences(rows: StockCheckRow[], costs: boolean, t: TFunction): void {
   printHtml(html`
-    <h2>${t('Is the stock right?')}</h2>
+    <h2>${t('Stock Ledger')}</h2>
     <p>${nowText()}</p>
     <table>
       <thead><tr><th>#</th><th>${t('Product')}</th><th>${t('Difference')}</th>${costs ? html`<th>${t('Cost (SDG)')}</th>` : ''}<th>${t('Notes')}</th></tr></thead>

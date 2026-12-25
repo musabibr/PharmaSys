@@ -223,7 +223,7 @@ export function LoginForm({ onNewPassword, onForgot, onLoggedIn }: LoginFormProp
           <p className="font-semibold text-destructive">
             {t('Too many wrong passwords. Try again in')} <bdi className="tabular-nums">{clock(wait)}</bdi>
           </p>
-          <p className="mt-1">{t('In a hurry? An administrator can give you a new password under Settings → Users, or use "Forgot the password?".')}</p>
+          <p className="mt-1">{t('In a hurry? An administrator can give you a new password under Users, or use "Forgot the password?".')}</p>
         </div>
       ) : problem && (
         <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm font-medium text-destructive">{problem}</p>

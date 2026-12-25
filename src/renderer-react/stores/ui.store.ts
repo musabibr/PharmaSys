@@ -6,6 +6,9 @@ type Density = 'auto' | 'comfort' | 'compact';
 interface UiState {
   theme: Theme;
   density: Density;
+  /** Only the icons of the menu, without the names. */
+  sidebarCollapsed: boolean;
+  toggleSidebar: () => void;
   toggleTheme: () => void;
   setTheme: (theme: Theme) => void;
   setDensity: (density: Density) => void;
@@ -19,6 +22,15 @@ export const useUiStore = create<UiState>((set, get) => ({
   theme: (localStorage.getItem('pharmasys-theme') as Theme) || 'light',
 
   density: (localStorage.getItem('pharmasys-density') as Density) || 'auto',
+
+  // Earlier versions began small on most screens, so what they have kept isn't what somebody chose.
+  sidebarCollapsed: localStorage.getItem('pharmasys-menu-small') === 'true',
+
+  toggleSidebar: () => {
+    const next = !get().sidebarCollapsed;
+    localStorage.setItem('pharmasys-menu-small', String(next));
+    set({ sidebarCollapsed: next });
+  },
 
   toggleTheme: () => {
     const next = get().theme === 'dark' ? 'light' : 'dark';

@@ -54,6 +54,8 @@ it('gives back the profit of what is returned', async () => {
   const [returned] = (await ctx.services.transaction.getById(sale.id)).returns!;
   expect(await profits()).toEqual(all(2400 - returned.total_amount - (1700 - 300)));
 
+  expect(await profit()).toMatchObject({ sales: 2400 - returned.total_amount, returned: returned.total_amount });
+
   await till.giveBack(sale.id, batchIds[0], 15);
   await till.giveBack(sale.id, other.batchIds[0], 1);
   expect(await profits()).toEqual(all(0));
@@ -174,7 +176,7 @@ it('compares with the days before, if there were any', async () => {
 it('shows each part to those who could see it on the old pages', async () => {
   const parts = async (permission: string) => {
     const { id } = await ctx.services.user.create({ username: permission.slice(8), full_name: 'Mona', password: 'secret-123', role: 'pharmacist', permissions: [permission] } as any, ADMIN);
-    return Object.keys(await ctx.services.report.getProfit(today, today, await ctx.services.user.getById(id))).slice(8);
+    return Object.keys(await ctx.services.report.getProfit(today, today, await ctx.services.user.getById(id))).slice(9);
   };
   expect(await parts('reports.profit_loss')).toEqual(['days', 'products', 'expense_kinds']);
   expect(await parts('reports.cash_flow')).toEqual(['money', 'payments']);

@@ -893,6 +893,12 @@ export interface StockCheckRow {
   conversion_factor: number;
   is_active: number;
   on_hand: number;
+  /** Bought, or entered without an invoice. These four add up to what there should be. */
+  came_in: number;
+  sold: number;
+  came_back: number;
+  /** Less than 0 was taken out: broken, expired, or put right. */
+  adjusted: number;
   /** What stock counts found: less than 0 is missing, more than 0 too many. */
   difference: number;
   /** Units on hand that nobody can explain, more or less than there should be: the product has to be counted. */
@@ -1468,6 +1474,8 @@ export interface AdjustmentFilters {
 export interface ProfitSums {
   /** Without what came back. */
   sales: number;
+  /** What customers got back for it. */
+  returned: number;
   /** What the sold goods cost. */
   cost: number;
   /** What broken and expired goods had cost. */
@@ -1612,6 +1620,10 @@ export interface Today {
   owed?: number;
   /** What the goods that can be sold have cost, and what they will bring in. */
   stock?: { cost: number; retail: number };
+  /** What expires within the days of the settings, what has to be bought and isn't on the order list, and what has to be paid: how much, and the first of it. */
+  expiring?: { batches: number; days: number; first: ExpiringBatch[] };
+  to_buy?: { products: number; first: ProductToBuy[] };
+  payments?: { payments: number; amount: number; first: OpenPayment[] };
   todo: ToDo;
 }
 
@@ -1639,6 +1651,21 @@ export interface ToDo {
   found?: { times: number; last: number };
   /** The newest copy on another computer or disk is too old, or there is none. */
   old_copy?: { last: string | null };
+}
+
+export type ExpiringBatch = Pick<Batch, 'id' | 'product_id' | 'product_name' | 'batch_number' | 'expiry_date' | 'quantity_base' | 'parent_unit' | 'child_unit' | 'conversion_factor'>;
+
+/** One payment that is still open: an instalment, or what is owed on an invoice without any. */
+export interface OpenPayment {
+  purchase_id: number;
+  purchase_number: string;
+  invoice_reference: string | null;
+  /** Null for invoices that name none. */
+  supplier_id: number | null;
+  supplier: string | null;
+  due: string;
+  amount: number;
+  alert_days_before: number;
 }
 
 export interface DueDebt {
