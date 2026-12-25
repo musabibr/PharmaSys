@@ -62,7 +62,7 @@ export function POSPage() {
         </div>
       </div>
 
-      {isOpeningShift && <OpenShiftModal open onOpenChange={setIsOpeningShift} />}
+      {isOpeningShift && <OpenShiftModal open onOpenChange={(open) => { setIsOpeningShift(open); if (!open) setTimeout(toSearch); }} />}
       <HeldSalesSheet open={isShowingHeld} onOpenChange={setIsShowingHeld} onRetrieve={till.takeUp} />
       {receipt && <GoodsBackDialog start={{ scanned: receipt }} onClose={() => { setReceipt(null); setTimeout(toSearch); }} />}
     </div>
