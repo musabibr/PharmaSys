@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ClipboardCopy, Printer } from 'lucide-react';
 import type { ReturnItem } from '@/api/types';
 import { html, printHtml } from '@/lib/print';
+import { practiceText } from '@/lib/practice';
 import { receiptShop } from '@/lib/receipt';
 import { useSettingsStore } from '@/stores/settings.store';
 import { Notice, type NoticeText } from '@/components/purchases/Notice';
@@ -25,7 +26,7 @@ export function ReturnMessage({ supplier, items, onClose }: { supplier: string; 
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(practiceText(text, t));
       setNotice({ text: t('Copied. Paste it into WhatsApp.') });
     } catch {
       field.current?.select();

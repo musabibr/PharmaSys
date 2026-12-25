@@ -329,7 +329,7 @@ html[dir="rtl"] [dir="ltr"]:not(input):not(textarea):not(pre):not(code) {
 [dir="rtl"] input[type="time"],
 [dir="rtl"] input[type="datetime-local"],
 [dir="rtl"] input[type="tel"],
-[dir="rtl"] pre,
+[dir="rtl"] pre:not([dir]),
 [dir="rtl"] code,
 [dir="rtl"] .font-mono {
   direction: ltr;
