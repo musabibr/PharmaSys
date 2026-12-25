@@ -100,14 +100,14 @@ export function App() {
     }
   }, [settingsLoaded, storedLanguage]);
 
-  // It is said after the login, to those who look after the expenses: at the till it covered the cart.
+  // It is said after the login, once the language of the shop is known, to those who look after the expenses: at the till it covered the cart.
   const [written, setWritten] = useState(0);
   const seesExpenses = usePermission('finance.expenses.view');
   useEffect(() => {
-    if (!isAuthenticated || written === 0) return;
+    if (!isAuthenticated || !settingsLoaded || written === 0) return;
     if (seesExpenses) toast.info(i18n.t('Regular expenses written down by themselves: {{count}}', { count: written }), { duration: 6000 });
     setWritten(0);
-  }, [isAuthenticated, written, seesExpenses, i18n]);
+  }, [isAuthenticated, settingsLoaded, written, seesExpenses, i18n]);
 
   // Notify main process that renderer is ready + listen for startup generation results
   useEffect(() => {

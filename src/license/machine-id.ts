@@ -1,105 +1,122 @@
 /**
- * PharmaSys — Hardware Machine ID
+ * The number of this computer. A licence belongs to it.
  *
- * Generates a stable hardware fingerprint from Windows WMI identifiers.
- * Survives OS reinstalls, app reinstalls, and reboots.
- * Changes only when physical hardware is replaced.
- *
- * Cache behaviour: call `setMachineIdCachePath(path)` from main.ts before the
- * first `getMachineId()` call.  Once set, the computed ID is persisted to
- * `<path>/machine-id.cache` so that future WMI failures (e.g. restricted
- * permissions after a Windows update) don't break the license check.
+ * It is made of what Windows says about processor, main board and first disk,
+ * and stays the same until one of them is replaced. `wmic` is asked as ever.
+ * New versions of Windows no longer have it: there PowerShell gives the same
+ * values. Every case is listed in docs/building.md.
  */
 
-import { execSync, exec } from 'child_process';
+import { execFileSync, execSync } from 'child_process';
 import * as crypto  from 'crypto';
 import * as fs      from 'fs';
 import * as path    from 'path';
+import { POWERSHELL, powershellArgs } from '../platform/electron/windows-command';
 
-// Set once from main.ts before any license validation runs.
-let _cachePath: string | null = null;
+const UNKNOWN = 'unknown';
+
+/** Hides the window, and what a missing command complains about. */
+const QUIET = { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] as ['pipe', 'pipe', 'ignore'] };
+
+const numberOf = (values: string[]): string => {
+  const hash = crypto.createHash('sha256').update(values.join('|')).digest('hex').toUpperCase();
+  return [0, 8, 16, 24].map((i) => hash.slice(i, i + 8)).join('-');
+};
+
+/** The number of every computer that tells nothing about itself. */
+const NOTHING_KNOWN = numberOf([UNKNOWN, UNKNOWN, UNKNOWN]);
+
+/** The values of lines like "SerialNumber=PF1ABC". Licences depend on every detail of this: never change it. */
+function valueIn(lines: string[]): string {
+  const values = lines
+    .map((line) => {
+      const eqIdx = line.indexOf('=');
+      return eqIdx >= 0 ? line.slice(eqIdx + 1).trim() : '';
+    })
+    .filter((v) => v.length > 0 && v !== '(null)' && v !== 'To Be Filled By O.E.M.')
+    .join('');
+  return values.replace(/\s+/g, '') || UNKNOWN;
+}
+
+function askWmic(query: string): string {
+  try {
+    return valueIn(execSync(`wmic ${query} /value`, { ...QUIET, timeout: 4000 }).toString().split(/\r?\n/));
+  } catch {
+    return UNKNOWN;
+  }
+}
+
+const fromWmic = (): string => numberOf([
+  askWmic('cpu get ProcessorId'),
+  askWmic('baseboard get SerialNumber'),
+  askWmic('diskdrive where "Index=0" get SerialNumber'),
+]);
+
+/** One start for all three, because PowerShell needs a second for it. */
+const QUESTIONS = [
+  "Get-CimInstance Win32_Processor | ForEach-Object { 'cpu=' + $_.ProcessorId }",
+  "Get-CimInstance Win32_BaseBoard | ForEach-Object { 'board=' + $_.SerialNumber }",
+  "Get-CimInstance Win32_DiskDrive -Filter 'Index=0' | ForEach-Object { 'disk=' + $_.SerialNumber }",
+  'exit 0', // one that fails doesn't take the others with it
+].join('; ');
+
+function fromPowerShell(): string {
+  let lines: string[] = [];
+  try {
+    lines = execFileSync(POWERSHELL, powershellArgs(QUESTIONS), { ...QUIET, timeout: 15_000 }).toString()
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') // as wmic writes them
+      .split(/\r?\n/);
+  } catch { /* blocked, or too slow */ }
+  return numberOf(['cpu=', 'board=', 'disk='].map((name) => valueIn(lines.filter((line) => line.startsWith(name)))));
+}
+
+/** Windows is asked at most once in each way while the program runs. */
+function once(ask: () => string): () => string {
+  let answer: string | undefined;
+  return () => (answer ??= ask());
+}
+const wmicNumber = once(fromWmic);
+const powershellNumber = once(fromPowerShell);
+
+// Set once from main.ts before any licence is looked at.
+let cacheFile: string | null = null;
 
 export function setMachineIdCachePath(dir: string): void {
-  _cachePath = dir;
+  cacheFile = path.join(dir, 'machine-id.cache');
 }
 
-/**
- * Run a wmic command and return the first non-empty value found.
- */
-function wmicQuery(query: string): string {
+function keptNumber(): string | null {
   try {
-    const raw = execSync(`wmic ${query} /value`, { timeout: 4000 })
-      .toString()
-      .split(/\r?\n/)
-      .map(line => {
-        const eqIdx = line.indexOf('=');
-        return eqIdx >= 0 ? line.slice(eqIdx + 1).trim() : '';
-      })
-      .filter(v => v.length > 0 && v !== '(null)' && v !== 'To Be Filled By O.E.M.')
-      .join('');
-    return raw.replace(/\s+/g, '') || 'unknown';
+    const id = fs.readFileSync(cacheFile!, 'utf-8').trim();
+    return /^[0-9A-F]{8}(-[0-9A-F]{8}){3}$/.test(id) ? id : null;
   } catch {
-    return 'unknown';
+    return null;
   }
 }
 
-function cacheFilePath(): string | null {
-  return _cachePath ? path.join(_cachePath, 'machine-id.cache') : null;
-}
-
-function readCache(): string | null {
-  const p = cacheFilePath();
-  if (!p) return null;
+/** Keeps the number of a valid licence, so that Windows isn't asked again. */
+export function keepMachineId(id: string): void {
+  if (!cacheFile || id === NOTHING_KNOWN || id === keptNumber()) return;
   try {
-    if (fs.existsSync(p)) {
-      const id = fs.readFileSync(p, 'utf-8').trim();
-      // Basic sanity: 4 groups of 8 hex chars
-      if (/^[0-9A-F]{8}(-[0-9A-F]{8}){3}$/.test(id)) return id;
-    }
-  } catch { /* ignore */ }
-  return null;
+    fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+    fs.writeFileSync(cacheFile, id, 'utf-8');
+  } catch { /* then Windows is asked at the next start, too */ }
 }
 
-function writeCache(id: string): void {
-  const p = cacheFilePath();
-  if (!p) return;
-  try {
-    fs.mkdirSync(path.dirname(p), { recursive: true });
-    fs.writeFileSync(p, id, 'utf-8');
-  } catch { /* ignore — cache is best-effort */ }
-}
-
-/**
- * Collect hardware identifiers and hash them into a stable machine fingerprint.
- * Format: XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX (32 hex chars in 4 groups of 8)
- *
- * On first call (after setMachineIdCachePath) the result is persisted to disk.
- * Subsequent calls use the cached value so WMI failures don't change the ID.
- */
+/** The number for a new activation. */
 export function getMachineId(): string {
-  // 1. Return cached value if available
-  const cached = readCache();
-  if (cached) return cached;
+  const kept = keptNumber();
+  if (kept) return kept;
+  return wmicNumber() !== NOTHING_KNOWN ? wmicNumber() : powershellNumber();
+}
 
-  // 2. Query hardware
-  const cpuId  = wmicQuery('cpu get ProcessorId');
-  const mbId   = wmicQuery('baseboard get SerialNumber');
-  const diskId = wmicQuery('diskdrive where "Index=0" get SerialNumber');
-
-  const raw  = [cpuId, mbId, diskId].join('|');
-  const hash = crypto.createHash('sha256').update(raw).digest('hex').toUpperCase();
-  const id   = [0, 8, 16, 24].map(i => hash.slice(i, i + 8)).join('-');
-
-  // 3. Persist only when at least one real hardware value was found
-  const hasRealData = cpuId !== 'unknown' || mbId !== 'unknown' || diskId !== 'unknown';
-  if (hasRealData) {
-    writeCache(id);
-    console.log(`[MachineId] Cached machine ID (cpu=${cpuId !== 'unknown'}, mb=${mbId !== 'unknown'}, disk=${diskId !== 'unknown'})`);
-  } else {
-    console.warn('[MachineId] All WMI queries returned unknown — cache not written');
-  }
-
-  return id;
+/** Whether a licence for this number belongs to this computer. */
+export function isThisComputer(id: string): boolean {
+  const kept = keptNumber();
+  if (id === kept) return true;
+  // Activated while wmic was missing. All such computers have this number, so it counts only where wmic is still missing.
+  if (id === NOTHING_KNOWN) return !kept && wmicNumber() === NOTHING_KNOWN;
+  return id === wmicNumber() || id === powershellNumber();
 }
 
 /**
@@ -108,57 +125,4 @@ export function getMachineId(): string {
  */
 export function getDisplayMachineId(): string {
   return getMachineId().split('-').slice(0, 2).join('-');
-}
-
-/**
- * Async version of wmicQuery — uses exec() instead of execSync() so it
- * never blocks the main process even if WMI is slow or restricted.
- */
-function wmicQueryAsync(query: string): Promise<string> {
-  return new Promise((resolve) => {
-    const child = exec(`wmic ${query} /value`, { timeout: 5000 }, (err, stdout) => {
-      if (err) { resolve('unknown'); return; }
-      const val = stdout
-        .split(/\r?\n/)
-        .map(line => {
-          const eqIdx = line.indexOf('=');
-          return eqIdx >= 0 ? line.slice(eqIdx + 1).trim() : '';
-        })
-        .filter(v => v.length > 0 && v !== '(null)' && v !== 'To Be Filled By O.E.M.')
-        .join('');
-      resolve(val.replace(/\s+/g, '') || 'unknown');
-    });
-    // Belt-and-suspenders: kill if exec timeout option doesn't fire
-    setTimeout(() => { try { child.kill(); } catch { /* ignore */ } resolve('unknown'); }, 6000);
-  });
-}
-
-/**
- * Async version of getMachineId — never blocks the Electron main process.
- * Uses the same cache as getMachineId(), so the two are interchangeable once
- * the cache is warm.
- */
-export async function getMachineIdAsync(): Promise<string> {
-  const cached = readCache();
-  if (cached) return cached;
-
-  const [cpuId, mbId, diskId] = await Promise.all([
-    wmicQueryAsync('cpu get ProcessorId'),
-    wmicQueryAsync('baseboard get SerialNumber'),
-    wmicQueryAsync('diskdrive where "Index=0" get SerialNumber'),
-  ]);
-
-  const raw  = [cpuId, mbId, diskId].join('|');
-  const hash = crypto.createHash('sha256').update(raw).digest('hex').toUpperCase();
-  const id   = [0, 8, 16, 24].map(i => hash.slice(i, i + 8)).join('-');
-
-  const hasRealData = cpuId !== 'unknown' || mbId !== 'unknown' || diskId !== 'unknown';
-  if (hasRealData) {
-    writeCache(id);
-    console.log(`[MachineId] Async cached machine ID (cpu=${cpuId !== 'unknown'}, mb=${mbId !== 'unknown'}, disk=${diskId !== 'unknown'})`);
-  } else {
-    console.warn('[MachineId] Async: all WMI queries returned unknown — cache not written');
-  }
-
-  return id;
 }

@@ -15,14 +15,13 @@
     "build:signed": "vite build && npm run compile && electron-builder --win",
     "build:licensed": "node scripts/build-licensed.js",
     "build:unlicensed": "node scripts/build-unlicensed.js",
-    "postinstall": "electron-builder install-app-deps",
     "tsc": "npm run typecheck",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.renderer.json && tsc --noEmit -p tests/tsconfig.json",
     "tsc:build": "tsc",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
-    "preview:corrections": "npm run compile && cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/preview-corrections.js",
+    "preview:corrections": "npm run compile && node scripts/preview-corrections.js",
     "start:server": "tsx src/platform/server/index.ts",
     "license-bot": "node tools/license-bot.js"
   },
@@ -39,7 +38,6 @@
     "@radix-ui/react-dropdown-menu": "^2.1.16",
     "@radix-ui/react-label": "^2.1.8",
     "@radix-ui/react-popover": "^1.1.15",
-    "@radix-ui/react-scroll-area": "^1.2.10",
     "@radix-ui/react-select": "^2.2.6",
     "@radix-ui/react-separator": "^1.1.8",
     "@radix-ui/react-slot": "^1.2.4",
@@ -60,9 +58,8 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "concurrently": "^9.2.1",
-    "cross-env": "^10.1.0",
-    "electron": "^28.3.3",
-    "electron-builder": "^24.13.3",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "i18next": "^25.8.13",
     "javascript-obfuscator": "^5.4.1",
     "jest": "^30.2.0",
@@ -91,7 +88,7 @@
     "zustand": "^5.0.11"
   },
   "dependencies": {
-    "better-sqlite3": "^12.9.0",
+    "better-sqlite3": "^13.2.0",
     "bytenode": "^1.5.7",
     "cors": "^2.8.6",
     "express": "^5.2.1",
@@ -135,7 +132,11 @@
       "!node_modules/**/Gruntfile*",
       "!node_modules/**/Gulpfile*",
       "!node_modules/**/bower.json",
-      "!node_modules/**/.travis.yml"
+      "!node_modules/**/.travis.yml",
+      "!node_modules/better-sqlite3/{deps,src}/**",
+      "!node_modules/node-addon-api/**",
+      "!node_modules/better-sqlite3/node_modules/**",
+      "!node_modules/better-sqlite3/prebuilds/!(win32-x64.node)"
     ],
     "extraResources": [
       {
@@ -163,9 +164,11 @@
       ],
       "artifactName": "${productName}-Setup-${version}.${ext}",
       "icon": "build/icon.ico",
-      "signingHashAlgorithms": [
-        "sha256"
-      ],
+      "signtoolOptions": {
+        "signingHashAlgorithms": [
+          "sha256"
+        ]
+      },
       "verifyUpdateCodeSignature": false
     },
     "nsis": {
@@ -185,6 +188,8 @@
     "portable": {
       "artifactName": "${productName}-Portable-${version}.${ext}"
     },
+    "npmRebuild": false,
+    "publish": null,
     "compression": "maximum",
     "asar": true,
     "asarUnpack": [

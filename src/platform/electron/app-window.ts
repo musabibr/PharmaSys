@@ -19,6 +19,7 @@ export function newAppWindow({ title, preload, additionalArguments }: { title: s
       contextIsolation: true,
       preload,
       sandbox: true,
+      spellcheck: false, // it would download its words from the internet, and knows no medicines
       additionalArguments: [...additionalArguments, ...windowBar.arguments],
       devTools: isDev,
     },
@@ -34,8 +35,8 @@ export function newAppWindow({ title, preload, additionalArguments }: { title: s
   keepWindowBar(win);
 
   // What goes wrong on a screen is kept with the other errors
-  win.webContents.on('console-message', (_event, level, message) => {
-    if (level === 3 && /^(\[PharmaSys\]|Uncaught)/.test(message)) console.error('[Screen]', message);
+  win.webContents.on('console-message', ({ level, message }) => {
+    if (level === 'error' && /^(\[PharmaSys\]|Uncaught)/.test(message)) console.error('[Screen]', message);
   });
   win.webContents.on('render-process-gone', (_event, { reason }) => console.error('[Screen] stopped:', reason));
 

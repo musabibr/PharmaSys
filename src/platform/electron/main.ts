@@ -43,9 +43,8 @@ import { discoverServers, type ServerInfo } from '../../transport/discovery';
 
 // License system
 import { decodeKey }                                        from '../../license/activation-key';
-import { setLicensePath, loadLicense, validateLicense,
-         createAndSaveLicense, deleteLicense }              from '../../license/local-license';
-import { setMachineIdCachePath, getMachineId, getDisplayMachineId } from '../../license/machine-id';
+import { setLicensePath, checkLicense, activate, type LicenseStatus } from '../../license/local-license';
+import { setMachineIdCachePath, getDisplayMachineId }      from '../../license/machine-id';
 
 // ─── Device Mode Types ───────────────────────────────────────────────────────
 
@@ -221,18 +220,6 @@ function createWindow(): void {
 
 // ─── License Gate ────────────────────────────────────────────────────────────
 
-function checkLicense(): { valid: boolean; reason?: string; daysRemaining?: number } {
-  const license = loadLicense();
-  if (!license) return { valid: false, reason: 'No license found. Please activate.' };
-  const currentMachineId = getMachineId();
-  const status = validateLicense(license, currentMachineId);
-  if (!status.valid) {
-    deleteLicense(); // Remove tampered/expired/wrong-device file
-    return { valid: false, reason: status.reason };
-  }
-  return { valid: true, daysRemaining: status.daysRemaining };
-}
-
 function showActivationScreen(reason?: string): void {
   const iconPath = path.join(projectRoot, 'build/icon.ico');
   const licensePreload = path.join(projectRoot, 'src/main/license-preload.js');
@@ -263,7 +250,6 @@ function showActivationScreen(reason?: string): void {
   win.loadFile(htmlPath, { search: params.toString() });
 
   // IPC: activate with key (device-independent), then bind to this machine
-  const fullMachineId = getMachineId();
   ipcMain.handle('license:activate', async (_event, keyString: string) => {
     const result = decodeKey(keyString);
     if (!result.valid) {
@@ -271,7 +257,7 @@ function showActivationScreen(reason?: string): void {
     }
 
     // Create local license bound to this machine
-    createAndSaveLicense(keyString, result.payload!.licenseDurationDays, fullMachineId);
+    activate(keyString, result.payload!.licenseDurationDays);
     console.log(`[License] Activated — duration: ${result.payload!.licenseDurationDays === 0 ? 'forever' : result.payload!.licenseDurationDays + ' days'}`);
 
     // Boot main app, then close activation window
@@ -682,7 +668,7 @@ app.whenReady().then(async () => {
 
     // ── License Gate ─────────────────────────────────────────────────────
     const skipLicense = isDev && process.argv.includes('--dev');
-    const licenseCheck = skipLicense ? { valid: true } : checkLicense();
+    const licenseCheck: LicenseStatus = skipLicense ? { valid: true, daysRemaining: -1 } : checkLicense();
 
     if (licenseCheck.valid) {
       console.log(`[License] Valid${licenseCheck.daysRemaining === -1 ? ' (forever)' : ` (${licenseCheck.daysRemaining} days remaining)`}`);

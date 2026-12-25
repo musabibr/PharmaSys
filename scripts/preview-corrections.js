@@ -6,7 +6,6 @@
  *
  * It works on its own temporary copy of the file and writes the full list next
  * to it (…-corrections.csv, opens in Excel). Backups (.bak) work as well.
- * npm runs it inside Electron, because the database driver is built for that.
  */
 const fs = require('fs');
 const os = require('os');

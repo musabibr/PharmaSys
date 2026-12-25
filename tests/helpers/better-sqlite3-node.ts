@@ -1,12 +1,7 @@
 /**
  * better-sqlite3 for Jest, backed by Node's built-in SQLite (`node:sqlite`).
  *
- * The native better-sqlite3 binding in node_modules is built for Electron's
- * ABI (postinstall runs `electron-builder install-app-deps`), so plain Node —
- * and therefore Jest — cannot load it. That used to keep every suite that needs
- * a real database out of the default test run (issues.md #40). jest.config.js
- * maps `better-sqlite3` to this file instead: same SQL engine, no native build,
- * and the Electron binding is never touched.
+ * jest.config.js maps `better-sqlite3` to this file.
  *
  * Only the parts of the better-sqlite3 API this codebase uses are here. The two
  * drivers agree where it matters for the SQL:

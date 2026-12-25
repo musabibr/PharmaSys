@@ -1,17 +1,11 @@
 /** The Windows firewall, which keeps other computers out until it has a rule for each port. */
-import { execFile } from 'child_process';
+import { run, type Run } from './windows-command';
 
 export interface OpenPort {
   name: string;
   protocol: 'TCP' | 'UDP';
   port: number;
 }
-
-type Run = (program: string, args: string[], timeout: number) => Promise<string>;
-
-const run: Run = (program, args, timeout) => new Promise((resolve, reject) => {
-  execFile(program, args, { timeout, windowsHide: true }, (err, output) => (err ? reject(err) : resolve(output)));
-});
 
 const addRule = ({ name, protocol, port }: OpenPort, quote = '') =>
   ['advfirewall', 'firewall', 'add', 'rule', `name=${quote}${name}${quote}`, 'dir=in', 'action=allow', `protocol=${protocol}`, `localport=${port}`];

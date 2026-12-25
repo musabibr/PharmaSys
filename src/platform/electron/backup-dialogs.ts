@@ -72,6 +72,7 @@ export function registerBackupDialogs(router: IpcRouter, services: ServiceContai
     const win = openWindow();
     const { filePaths: [selected], canceled } = await dialog.showOpenDialog(win, {
       title: 'Select Backup File',
+      defaultPath: '.', // so Windows opens the folder that was used last, and not always Downloads
       filters: [{ name: NAME, extensions: ['bak', 'enc', 'sqlite'] }],
       properties: ['openFile'],
     });

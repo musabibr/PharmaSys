@@ -5,6 +5,7 @@ import * as path from 'path';
 import { receiptPrinterFrom, type PaperWidth } from '../../core/common/receipt-printer';
 import { BusinessRuleError, ValidationError, type AppError } from '../../core/types/errors';
 import { onHiddenPage } from './hidden-page';
+import { powershell, run } from './windows-command';
 
 const LARGEST_RECEIPT = 2 * 1024 * 1024;
 /** So long may one receipt take, then the next one gets its turn. */
@@ -23,7 +24,7 @@ const GONE = 'Invalid deviceName provided';
 /** What a printer reports to Windows, as bits: no paper; error, jam, offline, not there, needs help, cover open. */
 const NO_PAPER = 0x10 | 0x40;
 const NOT_READY = 0x2 | 0x8 | 0x80 | 0x1000 | 0x100000 | 0x400000;
-const REPORTED_AFTER_MS = 2_000;
+const REPORTED_AFTER_MS = 1_500; // PowerShell takes another half second to start
 
 const goneError = (printer: string) => new BusinessRuleError(`This computer has no printer "${printer}" any more. Plug it in, or choose another printer.`);
 const silentError = (printer: string) => new BusinessRuleError(`The printer "${printer}" does not print. Is it switched on, its cable plugged in, and paper in it?`);
@@ -62,12 +63,19 @@ async function print(html: string, printer: string, paper: PaperWidth): Promise<
 }
 
 /** Fails if Windows knows by now why a printer that took a receipt doesn't print it. */
-async function checkReported(contents: WebContents, printer: string): Promise<void> {
-  if (process.platform !== 'win32') return; // elsewhere the numbers mean something else
+async function checkReported(printer: string): Promise<void> {
+  if (process.platform !== 'win32') return;
   await new Promise((resolve) => setTimeout(resolve, REPORTED_AFTER_MS));
-  const status = (await contents.getPrintersAsync()).find(({ name }) => name === printer)?.status ?? 0;
+  const status = Number(await powershell('(Get-CimInstance Win32_Printer | Where-Object Name -eq $env:PHARMASYS_PRINTER).PrinterState', 5000, { PHARMASYS_PRINTER: printer }).catch(() => 0));
   if (status & NO_PAPER) throw emptyError(printer);
   if (status & NOT_READY) throw silentError(printer);
+}
+
+/** The printer that Windows takes by itself. */
+async function standardPrinter(): Promise<string | undefined> {
+  if (process.platform !== 'win32') return undefined;
+  const answer = await run('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows', '/v', 'Device'], 5000).catch(() => '');
+  return /REG_SZ\s+(.+),winspool,/.exec(answer)?.[1];
 }
 
 export function registerReceiptPrinting(dataPath: string): void {
@@ -87,20 +95,23 @@ export function registerReceiptPrinting(dataPath: string): void {
     fs.renameSync(`${file}.tmp`, file);
   });
 
-  ipcMain.handle('receipt:listPrinters', async (event) => (await event.sender.getPrintersAsync())
-    .filter(({ name }) => !PAPERLESS.test(name))
-    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
-    .map(({ name, displayName }) => ({ name, label: displayName || name })));
+  ipcMain.handle('receipt:listPrinters', async (event) => {
+    const [printers, standard] = await Promise.all([event.sender.getPrintersAsync(), standardPrinter()]);
+    return printers
+      .filter(({ name }) => !PAPERLESS.test(name))
+      .sort((a, b) => Number(b.name === standard) - Number(a.name === standard))
+      .map(({ name, displayName }) => ({ name, label: displayName || name }));
+  });
 
-  /** `byHand`: somebody waits for it. The printers are only asked then, because on Windows this can stop the program for a moment. */
-  ipcMain.handle('receipt:print', async (event, html: unknown, printer: unknown, paper: unknown, byHand: unknown) => {
+  /** `byHand`: somebody waits for it. Windows is only asked then what the printer reports. */
+  ipcMain.handle('receipt:print', async (_event, html: unknown, printer: unknown, paper: unknown, byHand: unknown) => {
     try {
       if (typeof html !== 'string' || html.length > LARGEST_RECEIPT || typeof printer !== 'string') throw new ValidationError('This receipt can not be printed');
       await inTurn(() => print(html, printer, paper === 58 ? 58 : 80)).catch((err: Error) => {
         console.error(`[Receipt] ${printer}:`, err.message);
         throw err.message === GONE ? goneError(printer) : silentError(printer);
       });
-      if (byHand) await checkReported(event.sender, printer);
+      if (byHand) await checkReported(printer);
     } catch (err) {
       const { message, code, statusCode } = err as AppError;
       return { failed: { message, code, statusCode } };

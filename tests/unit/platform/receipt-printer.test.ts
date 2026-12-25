@@ -12,7 +12,10 @@ let jobs: Job[] = [];
 let windows: FakeWindow[] = [];
 /** How a printer answers; without this it waits for the test. */
 let answer: ((job: Job) => [boolean, string]) | null = null;
-let printers: Array<{ name: string; displayName: string; isDefault: boolean; status: number }> = [];
+let printers: Array<{ name: string; displayName: string }> = [];
+/** What the commands of Windows answer, and which of them ran. */
+let windowsSays: { standard?: string; state?: string } = {};
+let asked: Array<[string, NodeJS.ProcessEnv | undefined]> = [];
 
 class FakeWindow {
   isOpen = true;
@@ -38,6 +41,11 @@ jest.mock('electron', () => ({
   ipcMain: { handle: (channel: string, fn: () => unknown) => { handlers.set(channel, fn); } },
 }));
 
+jest.mock('@platform/electron/windows-command', () => ({
+  run: async (program: string) => { asked.push([program, undefined]); if (windowsSays.standard === undefined) throw new Error('not found'); return windowsSays.standard; },
+  powershell: async (_command: string, _timeout: number, env?: NodeJS.ProcessEnv) => { asked.push(['powershell', env]); if (windowsSays.state === undefined) throw new Error('blocked'); return windowsSays.state; },
+}));
+
 const event = { sender: { getPrintersAsync: async () => printers } };
 const call = <T = unknown>(channel: string, ...args: unknown[]) => Promise.resolve(handlers.get(`receipt:${channel}`)!(event, ...args)) as Promise<T>;
 const print = (html: string, { printer = 'POS-80', paper = 80, byHand = false } = {}) => call<Failed | undefined>('print', html, printer, paper, byHand);
@@ -48,7 +56,7 @@ let folder: string;
 beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => {});
   folder = fs.mkdtempSync(path.join(os.tmpdir(), 'receipt-printer-'));
-  jobs = []; windows = []; answer = () => [true, '']; printers = [];
+  jobs = []; windows = []; answer = () => [true, '']; printers = []; windowsSays = {}; asked = [];
   jest.isolateModules(() => { require('@platform/electron/receipt-printer').registerReceiptPrinting(folder); });
 });
 afterEach(() => {
@@ -79,9 +87,16 @@ describe('the printer of a computer', () => {
   });
 
   it('is chosen from those that print on paper, the one of Windows first', async () => {
-    const printer = (name: string, isDefault = false) => ({ name, displayName: name, isDefault, status: 0 });
-    printers = [printer('Fax'), printer('Microsoft Print to PDF'), printer('CutePDF Writer'), printer('HP LaserJet'), printer('OneNote (Desktop)'), printer('Microsoft XPS Document Writer'), printer('POS-80', true)];
-    expect(await call('listPrinters')).toEqual([{ name: 'POS-80', label: 'POS-80' }, { name: 'HP LaserJet', label: 'HP LaserJet' }]);
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    printers = ['Fax', 'Microsoft Print to PDF', 'CutePDF Writer', 'HP LaserJet', 'OneNote (Desktop)', 'Microsoft XPS Document Writer', 'POS-80, till 1'].map((name) => ({ name, displayName: name }));
+    windowsSays.standard = '\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows\r\n    Device    REG_SZ    POS-80, till 1,winspool,Ne01:\r\n\r\n';
+    expect(await call('listPrinters')).toEqual([{ name: 'POS-80, till 1', label: 'POS-80, till 1' }, { name: 'HP LaserJet', label: 'HP LaserJet' }]);
+  });
+
+  it('is chosen from all of them when Windows does not say which one is its own', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    printers = ['HP LaserJet', 'POS-80'].map((name) => ({ name, displayName: name }));
+    expect(await call('listPrinters')).toEqual([{ name: 'HP LaserJet', label: 'HP LaserJet' }, { name: 'POS-80', label: 'POS-80' }]);
   });
 });
 
@@ -178,7 +193,7 @@ describe('a receipt', () => {
 
 describe('when Windows knows why nothing comes out', () => {
   const after = async (status: number, byHand = true) => {
-    printers = [{ name: 'POS-80', displayName: 'POS-80', isDefault: true, status }];
+    windowsSays.state = `${status}\r\n`;
     const result = await print('<p></p>', { byHand });
     return result?.failed.message;
   };
@@ -193,10 +208,17 @@ describe('when Windows knows why nothing comes out', () => {
     expect(await after(0x400000)).toContain('does not print');
     expect(await after(0)).toBeUndefined();
     expect(await after(0x400)).toBeUndefined(); // it is printing
+    expect(asked[0]).toEqual(['powershell', { PHARMASYS_PRINTER: 'POS-80' }]);
   });
 
-  it('the list of printers is not read after every sale, because it can stop the program for a moment', async () => {
+  it('nothing is said when Windows does not answer', async () => {
+    expect(await print('<p></p>', { byHand: true })).toBeUndefined();
+    expect(await after(NaN)).toBeUndefined();
+  });
+
+  it('Windows is not asked after every sale', async () => {
     expect(await after(0x10, false)).toBeUndefined();
+    expect(asked).toEqual([]);
   });
 
   it('the numbers of other systems are not taken for those of Windows', async () => {

@@ -3,7 +3,7 @@
  * schema and seed data for integration tests.
  *
  * Under Jest, `better-sqlite3` resolves to tests/helpers/better-sqlite3-node.ts
- * (see jest.config.js), so no native build is needed.
+ * (see jest.config.js).
  *
  * Usage:
  *   const ctx = await createTestContext();

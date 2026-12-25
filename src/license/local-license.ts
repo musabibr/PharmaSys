@@ -10,6 +10,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
+import { getMachineId, isThisComputer, keepMachineId } from './machine-id';
 
 // Same HMAC secret as activation-key.ts (compiled to bytecode in production)
 const HMAC_SECRET = Buffer.from(
@@ -118,4 +119,23 @@ export function validateLicense(license: LocalLicense, currentMachineId: string)
 
   const daysRemaining = Math.ceil((expiresAt - now) / 86_400_000);
   return { valid: true, daysRemaining };
+}
+
+/** Binds a licence to this computer. */
+export function activate(keyString: string, durationDays: number): void {
+  const machineId = getMachineId();
+  createAndSaveLicense(keyString, durationDays, machineId);
+  keepMachineId(machineId);
+}
+
+/** Whether this computer may run the program. */
+export function checkLicense(): LicenseStatus {
+  const license = loadLicense();
+  if (!license) return { valid: false, daysRemaining: 0, reason: 'No license found. Please activate.' };
+
+  const isOurs = isThisComputer(license.machineId);
+  const status = validateLicense(license, isOurs ? license.machineId : getMachineId());
+  if (status.valid) keepMachineId(license.machineId);
+  else if (isOurs) deleteLicense(); // changed or expired. One for another number stays, because Windows may answer better the next time
+  return status;
 }

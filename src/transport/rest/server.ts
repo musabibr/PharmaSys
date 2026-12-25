@@ -6,7 +6,7 @@
 import * as path                     from 'path';
 import express, { type Application, type RequestHandler } from 'express';
 import cors                          from 'cors';
-import rateLimit                     from 'express-rate-limit';
+import { rateLimit }                 from 'express-rate-limit';
 import type { ServiceContainer }     from '../../core/services/index';
 import { expressErrorHandler }       from '../middleware/error-handler';
 import { identify }                  from '../middleware/auth.middleware';
