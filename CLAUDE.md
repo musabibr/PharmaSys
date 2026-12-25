@@ -123,7 +123,8 @@ Use these, don't write them again. Everything in `core/common` is pure and works
 | What the first page asks somebody to do | `components/dashboard/to-do.ts`, from `DashboardService` |
 | Which days a period is compared with | `core/common/periods.ts` |
 | What counts as sold, cost, lost and spent, in SQL | `repositories/sql/report.repository.ts` |
-| The day as a message, the sums of the profit page | `components/reports/day-message.ts`, `components/reports/profit.ts` |
+| The day as a message, the sums of Profit & Loss and Cash Flow | `components/reports/day-message.ts`, `components/reports/profit.ts` |
+| Which payments are due, one by one | `SupplierPaymentService.getDuePayments()`, groups in `components/purchases/debts.ts` |
 | An invoice line meets a product: units, quantity, cost, price | `core/common/purchase-match.ts` |
 | Local days, typed dates and times | `core/common/dates.ts` |
 | Dates and times on the screen, always 25/12/2026 and 24 hours | `renderer-react/lib/when.ts`; a test refuses other ways |
@@ -219,10 +220,10 @@ React 18, Vite 5, Tailwind CSS 3, Shadcn/ui, Zustand, react-i18next, Recharts.
 | `components/ui/` | Shadcn/ui plus our own: `useConfirm`, `usePrompt`, `DateField`, `ExpiryInput`, `QtyInput`, `Choice`, `DataPagination`, `FileDropZone` |
 | `components/layout/` | `WindowBar` (top edge of the window, on Windows only: `h-screen` already leaves room for it), shell, menu, `PageBoundary` (a page that fails keeps the menu and the cart) |
 | `components/pos/` | Till. `useTill` is everything that happens between two customers, `selling.ts` what a scan puts into the cart, `pay.ts` how a sale is paid, `scanner.ts` tells a scanner from a person. `lib/checkout.ts` builds the sale that is sent |
-| `components/receipt-printer/` | The button Print of a receipt, and the choice of the printer |
-| `components/inventory/` | Tabs, forms, import. `products/` belongs to the product list, `buy/` is what to buy, `stock-count/` the stock count, `stock-check/` whether the stock is right, `batches/` the screen for batches and expiry |
-| `components/purchases/` | Four tabs: `InvoicesTab`, `NewInvoiceTab`, `OrderListTab`, `SuppliersTab`. `PaySupplierDialog` is the only place to pay. `OrderListTab` is the order list, `FastInvoiceTab` the invoice typed by hand. `CreatePurchaseFlow` (from a file) and `AddItemsDialog` share `ReviewStep`, `MatchStep` and `useInvoiceLines` |
-| `components/finance/`, `reports/`, `admin/`, `setup/`, `auth/`, `dashboard/` | The other pages and their dialogs. `finance/goods-back/` finds a sale and takes goods back |
+| `components/receipt-printer/` | The buttons Print and Show receipt, and the choice of the printer |
+| `components/inventory/` | Tabs, forms, import. `products/` belongs to the product list, `buy/` is what to buy, `stock-count/` the stock count, `stock-check/` the stock ledger (a page of its own), `batches/` the screen for batches and expiry |
+| `components/purchases/` | Four tabs: `InvoicesTab`, `NewInvoiceTab`, `OrderListTab`, `SuppliersTab`. `PaySupplierDialog` is the only place to pay, `DuePayments` lists every open payment. `OrderListTab` is the order list, `FastInvoiceTab` the invoice typed by hand. `CreatePurchaseFlow` (from a file) and `AddItemsDialog` share `ReviewStep`, `MatchStep` and `useInvoiceLines` |
+| `components/finance/`, `reports/`, `admin/`, `setup/`, `auth/`, `dashboard/` | The other pages and their dialogs. `finance/goods-back/` finds a sale and takes goods back, `dashboard/Lists` shows the first lines of the long lists, `reports/report-parts` is shared by Profit & Loss and Cash Flow |
 | `tours/` | Guided tours, remembered per user |
 
 Where a screen has rules of its own, they are in a plain `.ts` file next to it (`lines.ts`, `match.ts`, `import-rows.ts`, `count.ts`, `price-entry.ts`) and tested in `tests/unit/renderer`.
@@ -358,6 +359,7 @@ Both bridges throw them in the renderer with `message`, `code` and `statusCode`.
 
 ### 8. Screens
 
+- What people use every day is a button or a menu entry with its name, never behind "More" or three dots. A page that moves into another one is lost for them.
 - Subscribe to single fields of a store: `useCartStore((s) => s.items)`.
 - Products: `loadProducts()` for lists (kept for 15 seconds), `requireProducts()` where an old or empty list would lead to a wrong decision. Call `invalidateProducts()` after changes.
 - Mount a dialog only while it is open; then it always starts fresh.
