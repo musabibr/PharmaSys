@@ -66,6 +66,7 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('products.search', '0.9%');
   await ask('products.findByBarcode', '0123456');
   await ask('products.findByBarcode', 'no/such code');
+  await ask('products.getReplacements', product.id);
   const imported = await ask('products.bulkCreate', [
     { name: 'Imported A', parent_unit: 'Box', child_unit: 'Strip', conversion_factor: 3, expiry_date: '2040-01-31', quantity_base: 9, cost_per_parent: 100, selling_price_parent: 150 },
     { name: 'Imported B', parent_unit: 'Box', child_unit: 'Strip', conversion_factor: 1, expiry_date: '2040-01-31', quantity_base: 0, cost_per_parent: 100, selling_price_parent: 150 },

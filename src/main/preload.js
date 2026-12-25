@@ -145,6 +145,8 @@ contextBridge.exposeInMainWorld('api', answersFailures({
         findByBarcode: (barcode) =>
             invoke('products:findByBarcode', barcode),
 
+        getReplacements: (id) =>
+            invoke('products:getReplacements', id),
         bulkCreate: (items) =>
             invoke('products:bulkCreate', items),
 

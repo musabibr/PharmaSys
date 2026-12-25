@@ -67,6 +67,9 @@ export function productRoutes(services: ServiceContainer): Router {
     res.json({ data: { success: true } });
   }));
 
+  router.get('/:id/replacements', requireAuth, handle(async (req, res) => {
+    res.json({ data: await services.product.getReplacements(Number(req.params.id)) });
+  }));
   router.post('/bulk', requireMicroPerm('inventory.products.bulk_import'), handle(async (req, res) => {
     assertImportAllowed(req.user!, req.body);
     res.status(201).json({ data: await services.product.bulkCreate(req.body, req.user!.id) });

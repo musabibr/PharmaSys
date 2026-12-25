@@ -71,6 +71,13 @@ function partsOf(name: string): NameParts {
 /** The form of the medicine that a name is for, or ''. */
 export const formOf = (name: string): string => partsOf(name).form;
 
+/** How much alike two medicines with the same active ingredient are: 3 in form and strength, 2 in form, 1 in strength. */
+export function closeness(a: string, b: string): number {
+  const [one, other] = [partsOf(a), partsOf(b)];
+  const strength = (parts: NameParts) => parts.numbers.map(({ value, unit }) => value + unit).join();
+  return (one.form === other.form ? 2 : 0) + (strength(one) === strength(other) ? 1 : 0);
+}
+
 /** What people call by the name of the other: "spray" and "inhaler" lie on the same shelf. */
 const SAME_SHELF: Record<string, string> = { spray: 'inhaler', ampoule: 'injection', vial: 'injection' };
 /** The form a single word names, for searching. */

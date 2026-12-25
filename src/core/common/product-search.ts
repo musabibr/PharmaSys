@@ -261,6 +261,19 @@ export function searchProducts<P extends SearchedProduct>(products: P[], text: s
   return found;
 }
 
-/** The active ingredients, whatever their order and strength. Empty when none is known. */
-export const ingredientsOf = (product: Pick<SearchedProduct, 'generic_name'>): string =>
-  split(plain(product.generic_name ?? '')).filter((word) => !/\d/.test(word)).sort().join(' ');
+/** "Salbutamol sulphate" is Salbutamol. */
+const SALTS = new Set(`hidrochloride hcl hidrobromide hbr sulfate sodium potassium calcium chloride carbonate bicarbonate fosfate citrate acetate
+  tartrate maleate mesilate besilate anhidrous monohidrate dihidrate trihidrate`.split(/\s+/));
+const METALS = new Set('sodium potassium calcium magnesium ferrous iron zinc barium copper aluminium bismuth lithium'.split(' '));
+
+/**
+ * The active ingredients, whatever their order, strength and salt. Empty when
+ * none is known. Only spellings are evened out: what merely sounds alike can be
+ * another medicine.
+ */
+export function ingredientsOf({ generic_name }: Pick<SearchedProduct, 'generic_name'>): string {
+  const words = split(plain(generic_name ?? '').replace(/ph/g, 'f').replace(/y/g, 'i'))
+    .filter((word) => !/^\d/.test(word) && !['and', 'with', 'و'].includes(word));
+  const base = words.filter((word) => !SALTS.has(word));
+  return (base.some((word) => !METALS.has(word)) ? base : words).sort().join(' '); // "magnesium sulphate" isn't magnesium
+}

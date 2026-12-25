@@ -74,7 +74,7 @@ describe('every method', () => {
     expect(Object.keys(onServer).filter((m) => onServer[m] === 'nothing special')).toEqual([
       'app.info', 'categories.getAll', 'orderList.add', 'orderList.addMany', 'orderList.getAll', 'orderList.getLow', 'orderList.remove',
       'orderList.restore', 'orderList.update', 'products.findByBarcode', 'products.getAll', 'products.getById', 'products.getList',
-      'products.search', 'settings.get', 'settings.getAll', 'shifts.getCurrent', 'shifts.getLastCash',
+      'products.getReplacements', 'products.search', 'settings.get', 'settings.getAll', 'shifts.getCurrent', 'shifts.getLastCash',
     ]);
     expect(onServer).toMatchObject({
       'settings.set': 'administrators',

@@ -388,6 +388,7 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     delete:        async (id)           => del(`/api/v1/products/${id}`),
     search:        async (query)        => get(`/api/v1/products/search?q=${encodeURIComponent(query)}`),
     findByBarcode: async (barcode)      => get(`/api/v1/products/barcode/${encodeURIComponent(barcode)}`),
+    getReplacements: async (id)         => get(`/api/v1/products/${id}/replacements`),
     bulkCreate:    async (items)        => post('/api/v1/products/bulk', items),
     getDeleteInfo: async (id)           => get(`/api/v1/products/${id}/delete-info`),
     bulkDelete:    async (ids)          => post('/api/v1/products/bulk-delete', { ids }),

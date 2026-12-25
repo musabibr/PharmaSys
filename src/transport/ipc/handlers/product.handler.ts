@@ -25,6 +25,9 @@ export function registerProductHandlers(router: IpcRouter, services: ServiceCont
     return await services.product.findByBarcode(barcode) ?? null;
   });
 
+  router.handle('products:getReplacements', async (_user, id: number) => {
+    return await services.product.getReplacements(id);
+  });
   router.handle('products:create', async (user, data: CreateProductInput) => {
     return await services.product.create(data, user!.id);
   }, { permission: 'inventory.products.manage' });

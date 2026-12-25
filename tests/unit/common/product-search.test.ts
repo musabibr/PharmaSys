@@ -96,3 +96,30 @@ it('hears the same in both languages', () => {
     expect(soundOf(latin)).toBe(soundOf(arabic));
   }
 });
+
+describe('the active ingredient', () => {
+  const same = (a: string, b: string) => ingredientsOf({ generic_name: a }) === ingredientsOf({ generic_name: b });
+
+  it.each([
+    ['Salbutamol', 'SALBUTAMOL (sulphate)'],
+    ['Amoxicillin 875mg + Clavulanic acid 125mg', 'clavulanic acid and amoxycillin'],
+    ['Metformin HCl 500 mg', 'Metformin hydrochloride'],
+    ['Atorvastatin calcium', 'atorvastatin'],
+    ['باراسيتامول', 'بارَاسيتامول 500'],
+  ])('"%s" is "%s"', (a, b) => expect(same(a, b)).toBe(true));
+
+  it.each([
+    ['Magnesium sulphate', 'Magnesium'],
+    ['Sodium chloride 0.9%', 'Potassium chloride'],
+    ['Calcium carbonate', 'Sodium carbonate'],
+    ['Vitamin B12', 'Vitamin D3'],
+    ['Penicillin V potassium', 'Penicillin G sodium'],
+    ['Amoxicillin', 'Amoxicillin + Clavulanic acid'],
+    ['Prednisone', 'Prednisolone'],
+    ['Clotrimazole', 'Co-trimoxazole'],
+  ])('"%s" is not "%s"', (a, b) => expect(same(a, b)).toBe(false));
+
+  it('is empty when it isn’t known', () => {
+    for (const generic_name of [null, undefined, '', ' - ', '500 mg']) expect(ingredientsOf({ generic_name })).toBe('');
+  });
+});

@@ -1090,6 +1090,8 @@ export interface PharmaSysApi {
     delete(id: number): Promise<{ success: boolean }>;
     search(query: string): Promise<Product[]>;
     findByBarcode(barcode: string): Promise<Product | null>;
+    /** What can be sold instead of a product that is sold out: the same active ingredient, in stock. */
+    getReplacements(id: number): Promise<Product[]>;
     bulkCreate(items: BulkCreateProductInput[]): Promise<ImportedRow[]>;
     getDeleteInfo(id: number): Promise<{ has_stock: boolean; batch_count: number; txn_count: number } | undefined>;
     bulkDelete(ids: number[]): Promise<{ deleted: number[]; errors: Array<{ id: number; reason: string }> }>;

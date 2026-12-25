@@ -13,8 +13,9 @@ import { diffValues }              from '../common/audit-diff';
 import { translateSqlError }       from '../common/sql-errors';
 import { batchExpiry }             from '../common/expiry';
 import { keptUnits, restateLine }  from '../common/purchase-match';
-import { searchProducts, type Found } from '../common/product-search';
+import { ingredientsOf, searchProducts, type Found } from '../common/product-search';
 import { addDaysISO, todayLocalISO } from '../common/dates';
+import { closeness }              from '../common/product-names';
 import { NotFoundError, ValidationError, BusinessRuleError } from '../types/errors';
 
 /** What receiving goods needs to know about their product. */
@@ -31,6 +32,7 @@ const LATELY_DAYS = 60;
 const LATELY_KEPT_MS = 10 * 60_000;
 /** As many as a list that somebody picks from can hold. */
 const MOST_FOUND = 100;
+const MOST_REPLACEMENTS = 12;
 
 export class ProductService {
   private names = new Map<number, ProductNames>();
@@ -97,6 +99,20 @@ export class ProductService {
 
     const page = await this.repo.getPage(products.map((p) => p.id), filters);
     return { ...page, data: await this._withUsualUnit(page.data), ...(how && { how }) };
+  }
+
+  /** What can be sold instead of it: the same active ingredient, in stock, the most alike first. */
+  async getReplacements(id: number): Promise<Product[]> {
+    const product = await this.getById(Validate.id(id));
+    const ingredients = ingredientsOf(product);
+    if (!ingredients) return [];
+    const sold = await this._lately();
+    const same = (await this._names())
+      .filter((other) => other.id !== product.id && ingredientsOf(other) === ingredients)
+      .map(({ id: other, name }) => ({ id: other, name, alike: closeness(product.name, name), times: sold.get(other)?.times ?? 0 }))
+      .sort((a, b) => b.alike - a.alike || b.times - a.times || a.name.localeCompare(b.name));
+    const { data } = await this.repo.getPage(same.map((p) => p.id), { limit: MOST_FOUND });
+    return await this._withUsualUnit(data.filter((p) => p.total_stock_base).slice(0, MOST_REPLACEMENTS));
   }
 
   async getById(id: number): Promise<Product> {
