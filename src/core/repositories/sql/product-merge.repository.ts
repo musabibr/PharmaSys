@@ -19,6 +19,8 @@ export type RoundPlace = { round_id: number; product_id: number; not_found: numb
 /** Records with numbers that change when their product gets another pack size, and those numbers. */
 const RESTATED = {
   purchase_items: ['conversion_factor_snapshot'],
+  stock_entries: ['quantity_base'],
+  inventory_adjustments: ['quantity_base'],
   cycle_count_items: ['expected_quantity', 'counted_quantity', 'first_quantity', 'system_quantity', 'variance', 'unit_cost'],
 } as const;
 export type RestatedTable = keyof typeof RESTATED;
@@ -28,7 +30,7 @@ export type Restated = { id: number } & Record<string, number | null>;
 /** Records without a batch of their product: they have to be remembered to bring them back. */
 export type LooseRecords = Record<LooseTable, number[]>;
 
-const WITH_BATCH = ['transaction_items', 'inventory_adjustments', 'purchase_items'] as const;
+const WITH_BATCH = ['transaction_items', 'inventory_adjustments', 'purchase_items', 'stock_entries'] as const;
 const WITHOUT_BATCH = [...WITH_BATCH, 'purchase_order_items', 'needed_items'] as const;
 type LooseTable = typeof WITHOUT_BATCH[number];
 
@@ -183,7 +185,7 @@ export class ProductMergeRepository {
     );
   }
 
-  /** Give batches to another product, with their sales, adjustments and invoice lines. */
+  /** Give batches to another product, with their sales, adjustments, invoice lines and entries. */
   async moveBatches(batchIds: number[], fromId: number, toId: number, isUndo = false): Promise<void> {
     const ids = JSON.stringify(batchIds);
     for (const table of WITH_BATCH) {

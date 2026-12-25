@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { ServiceContainer } from '../../../core/services/index';
-import type { InventoryValuationFilters, PurchaseReportFilters } from '../../../core/types/models';
-import { requireMicroPerm, requireAnyMicroPerm, requireAdmin } from '../../middleware/auth.middleware';
+import type { InventoryValuationFilters, PurchaseReportFilters, StockMovementKind } from '../../../core/types/models';
+import { requireMicroPerm, requireAnyMicroPerm } from '../../middleware/auth.middleware';
 import { filtersFrom, handle } from '../../middleware/route-helpers';
 
 export function reportRoutes(services: ServiceContainer): Router {
@@ -35,12 +35,17 @@ export function reportRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.report.getPurchaseReport(filtersFrom<PurchaseReportFilters>(req)) });
   }));
 
-  router.get('/inventory-reconciliation', requireAdmin, handle(async (_req, res) => {
-    res.json({ data: await services.report.getInventoryReconciliation() });
+  router.get('/stock-check', requireAnyMicroPerm(['inventory.stock_ledger', 'inventory.valuation']), handle(async (req, res) => {
+    res.json({ data: await services.stockCheck.getAll(Number(req.query.days), req.user!) });
   }));
 
-  router.get('/product-stock-ledger', requireAnyMicroPerm(['inventory.stock_ledger', 'inventory.valuation']), handle(async (req, res) => {
-    res.json({ data: await services.report.getProductStockLedger(filtersFrom(req)) });
+  router.get('/stock-check/:id', requireAnyMicroPerm(['inventory.stock_ledger', 'inventory.valuation']), handle(async (req, res) => {
+    res.json({ data: await services.stockCheck.getOne(Number(req.params.id), Number(req.query.days), req.user!) });
+  }));
+
+  router.get('/stock-check/:id/records', requireAnyMicroPerm(['inventory.stock_ledger', 'inventory.valuation']), handle(async (req, res) => {
+    const { kind, page } = filtersFrom<{ kind: StockMovementKind; page: number }>(req);
+    res.json({ data: await services.stockCheck.getRecords(Number(req.params.id), kind, page) });
   }));
 
   router.get('/product-movements/:id', requireAnyMicroPerm(['inventory.stock_ledger', 'inventory.valuation']), handle(async (req, res) => {

@@ -25,6 +25,7 @@ import { receiptNumber } from '../common/receipt-code';
 import { toAsciiDigits } from '../common/dates';
 import { isExpired, todayLocalISO } from '../common/expiry';
 import { numberSetting } from '../common/number-settings';
+import { REASONS } from '../common/stock-check';
 import { transferNumber } from '../common/transfer-number';
 import type { SaleRights } from '../common/sale-permissions';
 import { NotFoundError, ValidationError, ConflictError, BusinessRuleError, InternalError, PermissionError } from '../types/errors';
@@ -586,7 +587,7 @@ export class TransactionService {
                 product_id:    batch.product_id!,
                 batch_id:      item.batch_id,
                 quantity_base: -lostQty,
-                reason:        `Force-void of return #${id}: ${lostQty} units could not be re-deducted`,
+                reason:        REASONS.forced(id, lostQty),
                 type:          'correction' as AdjustmentType,
                 user_id:       voidedBy,
               });
@@ -634,7 +635,7 @@ export class TransactionService {
 
   /**
    * Was this line's product counted after the sale? Then the count has put the
-   * stock right already, and an adjustment explains to the Stock Ledger why it
+   * stock right already, and an adjustment explains to the stock check why it
    * doesn't go up with the void.
    */
   private async _isCounted(saleId: number, line: TransactionItem, units: number, userId: number): Promise<boolean> {

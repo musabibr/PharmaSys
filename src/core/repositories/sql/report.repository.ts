@@ -46,7 +46,7 @@ const SELLABLE_BATCH_SQL = `b.status = 'active' AND b.expiry_date >= ${TODAY_SQL
  * time (not today's). Rounded like the batch it created, because a quantity in
  * boxes and strips is stored as a fraction of a box.
  */
-const RECEIVED_BASE = 'ROUND(pi.quantity_received * COALESCE(NULLIF(pi.conversion_factor_snapshot, 0), 1))';
+export const RECEIVED_BASE = 'ROUND(pi.quantity_received * COALESCE(NULLIF(pi.conversion_factor_snapshot, 0), 1))';
 
 /**
  * What a line adds to net sales and to the cost of goods; a return takes both
@@ -96,99 +96,11 @@ export const COUNTED_EXPENSE_SQL = `e.is_revoked = 0
 /** Made between two days, both included. Takes the two days as parameters. */
 export const madeBetween = (column: string): string => `${sinceDay(column)} AND ${untilDay(column)}`;
 
-/**
- * Everything that ever moved the stock of each product, in small units, and
- * whether the shelf agrees: `WITH ${LEDGER_SQL} SELECT … FROM ledger`.
- * adjusted_removed_base is what adjustments took away.
- *
- * Nearly all lines are sales, so instead of looking up the transaction of each
- * one, all lines are added up straight from an index and the few that are
- * returned or voided are taken off again.
- */
-const LEDGER_SQL = `
-  received AS (
-    SELECT pi.product_id, SUM(${RECEIVED_BASE}) AS base FROM purchase_items pi GROUP BY pi.product_id
-  ),
-  lines AS (
-    SELECT product_id, SUM(quantity_base) AS base FROM transaction_items GROUP BY product_id
-  ),
-  not_sold AS (
-    SELECT ti.product_id, SUM(ti.quantity_base) AS base,
-           SUM(CASE WHEN t.transaction_type = 'return' AND t.is_voided = 0 THEN ti.quantity_base ELSE 0 END) AS returned
-    FROM transactions t CROSS JOIN transaction_items ti ON ti.transaction_id = t.id
-    WHERE t.transaction_type <> 'sale' OR t.is_voided IS NOT 0
-    GROUP BY ti.product_id
-  ),
-  adjusted AS (
-    SELECT product_id, SUM(quantity_base) AS base FROM inventory_adjustments GROUP BY product_id
-  ),
-  on_hand AS (
-    SELECT product_id, SUM(quantity_base) AS base FROM batches GROUP BY product_id
-  ),
-  moved AS (
-    SELECT p.id AS product_id, p.name, p.is_active, p.parent_unit, p.child_unit,
-           COALESCE(NULLIF(p.conversion_factor, 0), 1) AS conversion_factor,
-           COALESCE(received.base, 0) AS purchased_base,
-           COALESCE(lines.base, 0) - COALESCE(not_sold.base, 0) AS sold_base,
-           COALESCE(not_sold.returned, 0) AS returned_base,
-           COALESCE(adjusted.base, 0) AS adjusted_removed_base,
-           COALESCE(on_hand.base, 0) AS on_hand_base
-    FROM products p
-    LEFT JOIN received ON received.product_id = p.id
-    LEFT JOIN lines    ON lines.product_id = p.id
-    LEFT JOIN not_sold ON not_sold.product_id = p.id
-    LEFT JOIN adjusted ON adjusted.product_id = p.id
-    LEFT JOIN on_hand  ON on_hand.product_id = p.id
-  ),
-  ledger AS (
-    SELECT *,
-      purchased_base + returned_base - sold_base - adjusted_removed_base AS expected_base,
-      on_hand_base - (purchased_base + returned_base - sold_base - adjusted_removed_base) AS variance_base
-    FROM moved
-  )`;
-
-interface LedgerRow {
-  product_id: number; name: string; parent_unit: string; child_unit: string;
-  conversion_factor: number; purchased_base: number; sold_base: number;
-  returned_base: number; adjusted_removed_base: number; on_hand_base: number;
-  expected_base: number; variance_base: number;
-}
-
 export class ReportRepository implements IReportRepository {
   constructor(private readonly base: BaseRepository) {}
 
   /**
-   * The Stock Ledger, one page of it. `varianceCount` is about the whole
-   * catalogue, whatever is searched for.
-   */
-  async getProductStockLedger(opts: {
-    page: number; limit: number; search?: string; onlyVariance?: boolean;
-  }): Promise<{ data: LedgerRow[]; total: number; varianceCount: number }> {
-    const page = Math.max(1, opts.page);
-    const limit = Math.min(200, Math.max(1, opts.limit));
-
-    const match = opts.search?.trim() ? containsText(['name'], opts.search) : { sql: '1', params: [] };
-    const rows = await this.base.getAll<LedgerRow & { matches: number }>(
-      `WITH ${LEDGER_SQL}
-       SELECT product_id, name, parent_unit, child_unit, conversion_factor,
-              purchased_base, sold_base, returned_base, adjusted_removed_base, on_hand_base,
-              expected_base, variance_base, ${match.sql} AS matches
-       FROM ledger WHERE is_active = 1
-       ORDER BY name, product_id`,
-      match.params
-    );
-    const differing = rows.filter((row) => row.variance_base !== 0);
-    const listed = (opts.onlyVariance ? differing : rows).filter((row) => row.matches);
-
-    return {
-      data: listed.slice((page - 1) * limit, page * limit).map(({ matches, ...row }) => row),
-      total: listed.length,
-      varianceCount: differing.length,
-    };
-  }
-
-  /**
-   * Full movement history for one product (drill-down from the Stock Ledger):
+   * Full movement history for one product (the page of a product):
    * every purchase, every sale/return, and every inventory adjustment (with its
    * reason, e.g. "Manual batch quantity edit") that explains stock changes.
    */
@@ -593,18 +505,5 @@ export class ReportRepository implements IReportRepository {
       unpaid_count: s.unpaid_count,
       purchases: purchases as PurchaseReport['purchases'],
     };
-  }
-
-  /** Every product, also deactivated ones, whose stock differs from what its movements add up to. */
-  async getInventoryReconciliation(): Promise<any[]> {
-    return await this.base.getAll(
-      `WITH ${LEDGER_SQL}
-       SELECT product_id, name AS product_name, parent_unit, child_unit, conversion_factor,
-              purchased_base AS purchased, sold_base AS sold, returned_base AS returned,
-              -adjusted_removed_base AS adjustments, expected_base AS expected_qty,
-              on_hand_base AS actual_qty, variance_base AS variance
-       FROM ledger WHERE variance_base <> 0
-       ORDER BY ABS(variance_base) DESC, product_id`
-    );
   }
 }

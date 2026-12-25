@@ -1,6 +1,6 @@
 import type { IpcRouter }        from '../ipc-router';
 import type { ServiceContainer } from '../../../core/services/index';
-import type { InventoryValuationFilters, PurchaseReportFilters } from '../../../core/types/models';
+import type { InventoryValuationFilters, PurchaseReportFilters, StockMovementKind } from '../../../core/types/models';
 
 export function registerReportHandlers(router: IpcRouter, services: ServiceContainer): void {
   router.handle('reports:getDay', async (user, date?: string) => {
@@ -28,12 +28,16 @@ export function registerReportHandlers(router: IpcRouter, services: ServiceConta
     return await services.report.getPurchaseReport(filters);
   }, { anyPermission: ['purchases.view', 'purchases.manage'] });
 
-  router.handle('reports:inventoryReconciliation', async (_user) => {
-    return await services.report.getInventoryReconciliation();
-  }, { adminOnly: true });
+  router.handle('reports:stockCheck', async (user, days: number) => {
+    return await services.stockCheck.getAll(days, user!);
+  }, { anyPermission: ['inventory.stock_ledger', 'inventory.valuation'] });
 
-  router.handle('reports:productStockLedger', async (_user, opts?: { page?: number; limit?: number; search?: string; onlyVariance?: boolean }) => {
-    return await services.report.getProductStockLedger(opts ?? {});
+  router.handle('reports:stockCheckOf', async (user, productId: number, days: number) => {
+    return await services.stockCheck.getOne(productId, days, user!);
+  }, { anyPermission: ['inventory.stock_ledger', 'inventory.valuation'] });
+
+  router.handle('reports:stockRecords', async (_user, productId: number, kind: StockMovementKind, page: number) => {
+    return await services.stockCheck.getRecords(productId, kind, page);
   }, { anyPermission: ['inventory.stock_ledger', 'inventory.valuation'] });
 
   router.handle('reports:productMovements', async (_user, productId: number) => {

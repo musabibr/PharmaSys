@@ -1,11 +1,10 @@
 /**
- * The Stock Ledger and the reconciliation explain the stock on hand from
- * purchases, sales, returns and adjustments. Whatever the app does to stock, the
- * two must agree and show no difference: a false one sends people looking for
- * goods that were never missing.
+ * Purchases, sales, returns, corrections and entries explain the stock on hand.
+ * Whatever the app does to stock, nothing may be left over: a false difference
+ * sends people looking for goods that were never missing.
  */
 import { createTestContext, type TestContext } from '../helpers/test-db';
-import { ADMIN, cartLine, createTill } from '../helpers/till';
+import { ADMIN, cartLine, createTill, unexplained } from '../helpers/till';
 import { toLocalISODate } from '@core/common/dates';
 
 let ctx: TestContext;
@@ -20,7 +19,7 @@ afterAll(() => ctx.destroy());
 
 const PRICE = 1000;
 
-/** A product received on an invoice, so that the ledger starts balanced. */
+/** A product received on an invoice, so that nothing is open at the beginning. */
 async function received(quantity: number, cf = 10) {
   const { product } = await till.stock({ price: PRICE, cf, batches: [] });
   const line = { product_id: product.id, quantity, cost_per_parent: 600, selling_price_parent: PRICE, expiry_date: '06/31' };
@@ -33,12 +32,8 @@ async function received(quantity: number, cf = 10) {
   return { product, purchase, item, batchId: item.batch_id! };
 }
 
-async function variance(productId: number) {
-  const { data } = await ctx.services.report.getProductStockLedger({ page: 1, limit: 200 });
-  const reconciled = (await ctx.services.report.getInventoryReconciliation()).find((r) => r.product_id === productId);
-  return { ledger: data.find((r) => r.product_id === productId)!.variance_base, reconciliation: reconciled?.variance ?? 0 };
-}
-const BALANCED = { ledger: 0, reconciliation: 0 };
+const variance = async (productId: number) => (await unexplained(ctx)).filter(([id]) => id === productId);
+const BALANCED: Array<[number, number]> = [];
 const box = (productId: number, quantity = 1) => cartLine(productId, { unit_price: PRICE, quantity });
 
 it('is balanced after buying, selling, returning and damage', async () => {
@@ -96,16 +91,6 @@ it('stays balanced when the quantity of an invoice line is corrected', async () 
   // Fewer than were sold already can't have been received.
   await expect(ctx.services.purchase.updatePurchaseItem(item.id, { quantity_received: 1 }, ADMIN)).rejects.toMatchObject({ statusCode: 422 });
   expect(await variance(product.id)).toEqual(BALANCED);
-});
-
-it('counts every product with a difference, not only those on the page', async () => {
-  const { batchIds } = await till.stock({ price: PRICE, batches: [3] }); // stock without an invoice
-  expect(batchIds).toHaveLength(1);
-  const onePage = await ctx.services.report.getProductStockLedger({ page: 1, limit: 1, onlyVariance: true });
-  const all = await ctx.services.report.getProductStockLedger({ page: 1, limit: 200 });
-  expect(onePage.data).toHaveLength(1);
-  expect(onePage.varianceCount).toBe(all.data.filter((r) => r.variance_base !== 0).length);
-  expect(onePage.total).toBe(onePage.varianceCount);
 });
 
 it('keeps the cost when a line is saved with its cost unchanged', async () => {
@@ -181,7 +166,7 @@ it('stays balanced through any sequence of stock movements', async () => {
         if (!err.statusCode && !/undefined/.test(err.message)) throw new Error(`${name} after ${history.join(' → ')}: ${err.message}`);
       }
       const left = (await batches()).every((b) => Number.isInteger(b.quantity_base) && b.quantity_base >= 0);
-      expect({ after: history.join(' → '), ...(await variance(id)), whole: left }).toEqual({ after: history.join(' → '), ...BALANCED, whole: true });
+      expect({ after: history.join(' → '), left: await variance(id), whole: left }).toEqual({ after: history.join(' → '), left: BALANCED, whole: true });
     }
   }
   // Every kind of movement took part.

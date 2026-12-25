@@ -105,7 +105,7 @@ export const PERMISSION_REGISTRY: PermissionGroup[] = [
       { key: 'inventory.expiry_alerts',        label: 'Expiry Alerts',           description: 'View expiry and expired product alerts' },
       { key: 'inventory.low_stock',            label: 'Low Stock Alerts',        description: 'View low stock warnings' },
       { key: 'inventory.view_costs',           label: 'View Cost Prices',        description: 'See cost prices, margins, and cost valuations in inventory pages' },
-      { key: 'inventory.stock_ledger',         label: 'Stock Ledger',            description: 'View detailed stock movement history' },
+      { key: 'inventory.stock_ledger',         label: 'Is the stock right?',     description: 'See what is missing, and what moved the stock' },
     ],
   },
   {

@@ -13,6 +13,7 @@ import { inTwoPlaces } from '../common/count-parts';
 import { addDaysISO, nowLocal, PAPER_LIST_DAYS, todayLocalISO } from '../common/dates';
 import { Money } from '../common/money';
 import { numberSetting } from '../common/number-settings';
+import { REASONS } from '../common/stock-check';
 import { Validate } from '../common/validation';
 
 /**
@@ -331,7 +332,7 @@ export class CycleCountService {
       }
       if (cc.round_id) await this.rounds.setNotFound(cc.round_id, cc.items!.map((i) => i.product_id), true);
       await this.repo.reopen(id);
-      await this.batches.undoCount(id, `Stock count opened again (${cc.name})`, userId);
+      await this.batches.undoCount(id, REASONS.reopened(cc.name), userId);
       this._announce('REOPEN_CYCLE_COUNT', id, userId, { status: 'in_progress' }, { status: cc.status, adjusted: !!cc.adjusted });
     });
     return await this.getById(id);
@@ -464,6 +465,7 @@ export class CycleCountService {
   /** Change the stock by what the count found. Returns the rows it could book. */
   private async _book(cc: CycleCount, counted: CycleCountItem[], userId: number): Promise<CycleCountItem[]> {
     const booked: CycleCountItem[] = [];
+    await this.repo.insertUnexplained(counted.map((item) => item.product_id));
     for (const item of counted) {
       const change = item.variance ?? 0;
       const note = { reason: `Stock count (${cc.name})`, cycle_count_id: cc.id };

@@ -27,6 +27,11 @@ export async function putOnDay(ctx: TestContext, saleId: number, at: string): Pr
   await ctx.repos.settings.set('clock_confirmed_sale', String(saleId));
 }
 
+/** Products with units on hand that nothing explains, as [product, units]: none, whatever the program does. */
+export async function unexplained(ctx: TestContext): Promise<Array<[number, number]>> {
+  return (await ctx.repos.stockCheck.getTotals()).filter((p) => p.unexplained !== 0).map((p) => [p.product_id, p.unexplained]);
+}
+
 export function createTill(ctx: TestContext) {
   return {
     /** A new product with one batch per entry of `batches` (quantities in small units). */

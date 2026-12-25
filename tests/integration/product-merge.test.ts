@@ -4,7 +4,7 @@
  * number still adds up, also when they are separated again.
  */
 import { createTestContext, type TestContext } from '../helpers/test-db';
-import { ADMIN, cartLine, createTill } from '../helpers/till';
+import { ADMIN, cartLine, createTill, unexplained } from '../helpers/till';
 import type { CycleCount, Product } from '@core/types/models';
 
 let ctx: TestContext;
@@ -20,13 +20,14 @@ beforeEach(async () => {
   ctx = await createTestContext();
   till = createTill(ctx);
   sql(`UPDATE batches SET status = 'sold_out', quantity_base = 0`);
+  await ctx.repos.cycleCount.insertUnexplained(all('SELECT id FROM products').map((p) => p.id));
   sql('UPDATE products SET is_active = 0'); // only what a test makes is on sale
 });
 afterEach(() => ctx.destroy());
 
 interface Goods { price?: number; cost?: number; cf?: number; child?: string; barcode?: string; batches?: Array<[string, number]> }
 
-/** A product with batches [number, quantity in small units] that came on an invoice, so that the Stock Ledger can explain them. */
+/** A product with batches [number, quantity in small units] that came on an invoice, so that nothing is unexplained. */
 async function product(name: string, { price = 1000, cost = 600, cf = 1, child = cf > 1 ? 'Strip' : '', barcode, batches = [['A1', 10]] }: Goods = {}): Promise<Product> {
   const { id } = await products().create({ name, parent_unit: 'Box', child_unit: child, conversion_factor: cf, barcode, min_stock_level: 0 } as any, ADMIN);
   if (batches.length > 0) {
@@ -38,11 +39,6 @@ async function product(name: string, { price = 1000, cost = 600, cf = 1, child =
 }
 const stockOf = async (id: number) => (await ctx.services.batch.getByProduct(id)).reduce((sum, b) => sum + b.quantity_base, 0);
 const sell = (p: Product, quantity: number, over = {}) => till.sell([cartLine(p.id, { unit_price: p.selling_price, quantity, conversion_factor: p.conversion_factor, ...over })]);
-/** The Stock Ledger explains every unit of every product. */
-const unexplained = async () => [
-  ...(await ctx.services.report.getProductStockLedger({ limit: 100 })).data.filter((row: any) => row.variance_base !== 0),
-  ...(await ctx.services.report.getInventoryReconciliation()).filter((row) => row.variance !== 0),
-];
 const invoice = (lines: any[]) => ctx.services.purchase.createPurchase({
   purchase_date: '2026-12-20', total_amount: lines.reduce((sum, l) => sum + l.quantity * l.cost_per_parent, 0), items: lines,
   payment_plan: { type: 'full', payment_method: 'cash' },
@@ -81,7 +77,7 @@ describe('merging two products', () => {
     for (const code of ['111', '222']) expect((await products().findByBarcode(code))?.id).toBe(good.id);
     expect((await products().search('Amoxicilin')).map((p) => p.id)).toEqual([good.id]);
     expect((await products().getAll()).map((p) => p.name)).toEqual(['Amoxicillin 500mg']);
-    expect(await unexplained()).toEqual([]);
+    expect(await unexplained(ctx)).toEqual([]);
     const log = await ctx.services.audit.getAll({ table_name: 'products', record_id: good.id } as any);
     expect(log.data[0].action).toBe('MERGE_PRODUCTS');
     expect(JSON.parse(log.data[0].new_values as string)).toMatchObject({ merged_product: 'Amoxicilin 500 mg' });
@@ -109,20 +105,20 @@ describe('merging two products', () => {
     expect(await stockOf(good.id)).toBe(25 + 40);
     const [moved] = (await ctx.services.batch.getByProduct(good.id)).filter((b) => b.batch_number === 'B1');
     expect(moved).toMatchObject({ quantity_base: 40, selling_price_parent: 3000, selling_price_child: 300, cost_per_parent: 2100, cost_per_child: 210 });
-    expect(await unexplained()).toEqual([]);
+    expect(await unexplained(ctx)).toEqual([]);
 
     await merges().undo(id, ADMIN);
     expect(recordsOf(good.id, twin.id)).toEqual(before);
-    expect(await unexplained()).toEqual([]);
+    expect(await unexplained(ctx)).toEqual([]);
 
     // The other way round, loose strips are rounded to boxes, and come back when the two are separated.
     const again = await merges().merge(good.id, twin.id, { units: 'gone' }, ADMIN);
     expect(await products().getById(good.id)).toMatchObject({ conversion_factor: 1, child_unit: '' });
     expect(await stockOf(good.id)).toBe(3 + 4);
-    expect(await unexplained()).toEqual([]);
+    expect(await unexplained(ctx)).toEqual([]);
     await merges().undo(again.id, ADMIN);
     expect(recordsOf(good.id, twin.id)).toEqual(before);
-    expect(await unexplained()).toEqual([]);
+    expect(await unexplained(ctx)).toEqual([]);
   });
 
   it('is found by the old number, name and barcode', async () => {
@@ -164,7 +160,7 @@ describe('separating them again', () => {
     expect(recordsOf(good.id, twin.id)).toEqual(before);
     expect(await merges().getMerges()).toEqual([]);
     await expect(merges().undo(id, ADMIN)).rejects.toThrow('separate already');
-    expect(await unexplained()).toEqual([]);
+    expect(await unexplained(ctx)).toEqual([]);
     expect(await ctx.services.orderList.getAll()).toMatchObject([{ id: item.id, product_id: twin.id, quantity: 5 }]);
   });
 
@@ -180,7 +176,7 @@ describe('separating them again', () => {
     expect(all('SELECT product_id, quantity_base FROM transaction_items WHERE transaction_id = ? ORDER BY id', sale.id))
       .toEqual([{ product_id: good.id, quantity_base: 2 }, { product_id: twin.id, quantity_base: 3 }]);
     expect((await products().getById(twin.id)).selling_price).toBe(1600); // changed by hand since
-    expect(await unexplained()).toEqual([]);
+    expect(await unexplained(ctx)).toEqual([]);
   });
 
   it('also works one step at a time after several merges', async () => {
@@ -235,7 +231,7 @@ describe('stock counts', () => {
     await merges().merge(good.id, twin.id, {}, ADMIN);
     await counts().complete(count.id, { adjust: true }, ADMIN);
     expect(await stockOf(good.id)).toBe(11);
-    expect(await unexplained()).toEqual([]);
+    expect(await unexplained(ctx)).toEqual([]);
   });
 
   it('have the product counted again if only one name was', async () => {
@@ -272,7 +268,7 @@ describe('stock counts', () => {
     const items = (await ctx.services.purchase.getById(first.id)).items!;
     for (const item of items) await ctx.services.purchase.updatePurchaseItem(item.id, { quantity_received: 9 } as any, ADMIN);
     expect(await stockOf(good.id)).toBe(17);
-    expect(await unexplained()).toEqual([]);
+    expect(await unexplained(ctx)).toEqual([]);
 
     // A number of the finished count can still be corrected, but it can't be opened again.
     const [item] = (await counts().getById(count.id)).items!;

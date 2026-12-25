@@ -8,6 +8,7 @@ import type { BaseRepository } from './base.repository';
 import { lostCostSql } from './report.repository';
 import { AuditRepository } from './audit.repository';
 import { correctPastRecords } from './migrations/past-records-correction';
+import { recordPastStock } from './migrations/past-stock-entries';
 import { applyNeededItemsSchema } from './migrations/needed-items-schema';
 import { applyPurchaseOrderSchema } from './migrations/purchase-orders-schema';
 import { clearOpenCounts, updateEarlierCounts } from './migrations/earlier-counts';
@@ -35,6 +36,7 @@ export class MigrationRepository {
       const didSeed = await seedDemoData(this.base);
       if (didSeed && seedHistory) await seedHistoricalData(this.base);
     }
+    await this._recordPastStock();
     await this._unlockAdminAccounts();
 
     // Housekeeping — routine audit rows (logins, ...) older than a year
@@ -59,6 +61,15 @@ export class MigrationRepository {
       const error = err instanceof Error ? err.message : String(err);
       console.error('[Correction] Past records were not corrected, nothing was changed:', error);
       return error;
+    }
+  }
+
+  /** The app starts either way: if it fails, it is tried again at the next start. */
+  private async _recordPastStock(): Promise<void> {
+    try {
+      await recordPastStock(this.base);
+    } catch (err) {
+      console.error('[Migration] What came in without an invoice was not worked out:', err instanceof Error ? err.message : err);
     }
   }
 
@@ -307,6 +318,15 @@ export class MigrationRepository {
         FOREIGN KEY (batch_id) REFERENCES batches(id),
         FOREIGN KEY (user_id) REFERENCES users(id)
       )`,
+      `CREATE TABLE IF NOT EXISTS stock_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        product_id INTEGER NOT NULL REFERENCES products(id),
+        batch_id INTEGER REFERENCES batches(id) ON DELETE CASCADE,
+        quantity_base INTEGER NOT NULL,
+        kind TEXT NOT NULL CHECK(kind IN ('entered', 'found', 'earlier', 'changed', 'unknown')),
+        user_id INTEGER REFERENCES users(id),
+        created_at TEXT DEFAULT (datetime('now', 'localtime'))
+      )`,
       `CREATE TABLE IF NOT EXISTS audit_logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER,
@@ -501,7 +521,7 @@ export class MigrationRepository {
       'CREATE INDEX IF NOT EXISTS idx_transactions_created ON transactions(created_at)',
       'CREATE INDEX IF NOT EXISTS idx_transactions_shift ON transactions(shift_id)',
       'CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_cart ON transactions(cart_id) WHERE cart_id IS NOT NULL',
-      // With the quantity, the Stock Ledger can add up every line without reading the table.
+      // With the quantity, the stock check can add up every line without reading the table.
       'CREATE INDEX IF NOT EXISTS idx_transaction_items_product_txn ON transaction_items(product_id, transaction_id, quantity_base)',
       'CREATE INDEX IF NOT EXISTS idx_transaction_items_batch ON transaction_items(batch_id)',
       'CREATE UNIQUE INDEX IF NOT EXISTS idx_batches_product_batch ON batches(product_id, lower(trim(batch_number))) WHERE batch_number IS NOT NULL AND trim(batch_number) != \'\'',
@@ -528,6 +548,8 @@ export class MigrationRepository {
       'CREATE INDEX IF NOT EXISTS idx_cash_exchanges_created ON cash_exchanges(created_at)',
       'CREATE INDEX IF NOT EXISTS idx_transactions_reference ON transactions(reference_number) WHERE reference_number IS NOT NULL',
       'CREATE INDEX IF NOT EXISTS idx_inventory_adjustments_batch ON inventory_adjustments(batch_id)',
+      'CREATE INDEX IF NOT EXISTS idx_stock_entries_product ON stock_entries(product_id)',
+      'CREATE INDEX IF NOT EXISTS idx_stock_entries_batch ON stock_entries(batch_id)',
       'CREATE INDEX IF NOT EXISTS idx_inventory_adjustments_product ON inventory_adjustments(product_id)',
       'CREATE INDEX IF NOT EXISTS idx_transactions_user_date ON transactions(user_id, created_at)',
       'CREATE INDEX IF NOT EXISTS idx_transactions_type_voided ON transactions(transaction_type, is_voided, created_at)',

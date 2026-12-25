@@ -7,14 +7,25 @@ import type { IBatchRepository, IFIFOBatch } from '../../types/repositories';
 import type {
   Batch, BatchStatus, CreateBatchInput, UpdateBatchInput,
   InventoryAdjustment, AdjustmentFilters, AdjustmentType, BatchFilters,
-  LatestBatchPricing, PaginatedResult,
+  LatestBatchPricing, PaginatedResult, StockEntry,
 } from '../../types/models';
 import type { PriceColumns } from '../../common/batch-prices';
 import { TODAY_SQL } from '../../common/expiry';
+import { REASONS } from '../../common/stock-check';
 import { PAGINATION } from '../../common/constants';
 
 /** The product a batch came in for, whatever that was merged into since. */
 const BATCH_OWNER = '(SELECT COALESCE(merged_from, product_id) FROM batches WHERE id = ?)';
+
+/** Units on hand of a batch `b` that nothing explains, neither what came in with it nor its sales and adjustments. */
+export const UNEXPLAINED_SQL = `(b.quantity_base
+  - (SELECT COALESCE(SUM(ROUND(quantity_received * conversion_factor_snapshot)), 0) FROM purchase_items WHERE batch_id = b.id)
+  - (SELECT COALESCE(SUM(quantity_base), 0) FROM stock_entries WHERE batch_id = b.id)
+  + (SELECT COALESCE(SUM(CASE t.transaction_type WHEN 'sale' THEN ti.quantity_base ELSE -ti.quantity_base END), 0)
+     FROM transaction_items ti
+     JOIN transactions t ON t.id = ti.transaction_id
+     WHERE ti.batch_id = b.id AND t.is_voided = 0 AND t.transaction_type IN ('sale', 'return'))
+  + (SELECT COALESCE(SUM(quantity_base), 0) FROM inventory_adjustments WHERE batch_id = b.id))`;
 
 export class BatchRepository implements IBatchRepository {
   constructor(private readonly base: BaseRepository) {}
@@ -261,6 +272,14 @@ export class BatchRepository implements IBatchRepository {
     );
   }
 
+  /** Units that come in without an invoice. Every batch that no invoice line brings in needs one. */
+  async insertEntry({ product_id, batch_id, quantity_base, kind, user_id }: Omit<StockEntry, 'id' | 'created_at'>) {
+    return await this.base.run(
+      'INSERT INTO stock_entries (product_id, batch_id, quantity_base, kind, user_id) VALUES (?, ?, ?, ?, ?)',
+      [product_id, batch_id, quantity_base, kind, user_id]
+    );
+  }
+
   async getLastAdjustmentId(): Promise<number> {
     return (await this.base.getOne<{ id: number | null }>('SELECT MAX(id) AS id FROM inventory_adjustments'))?.id ?? 0;
   }
@@ -327,7 +346,7 @@ export class BatchRepository implements IBatchRepository {
 
   // G7: had no LIMIT at all — the Adjustments tab loaded the entire
   // movement history, unbounded, on every visit. Paginated server-side,
-  // matching the pattern already used for the Stock Ledger/product lists.
+  // matching the pattern already used for the product lists.
   async getAdjustments(filters: AdjustmentFilters = {}): Promise<PaginatedResult<InventoryAdjustment>> {
     const conditions: string[] = [];
     const params: unknown[] = [];
@@ -535,27 +554,30 @@ export class BatchRepository implements IBatchRepository {
    * 50 strips), ROUNDED (not floored) to avoid losing the remainder. Only called
    * when rescaleStock === 'keep_packs'.
    *
-   * Invoice lines and finished stock counts are restated as well, so they still
-   * read "5 boxes". What an open count has so far has to be counted again: it
-   * can no longer be compared with the sales since. Past sales keep the units
-   * they were recorded in; an adjustment covers the difference, or the ledger
-   * would report it as missing stock.
+   * Everything else that is known of these batches is restated as well, so that
+   * it still reads "5 boxes": invoice lines, other entries, adjustments and
+   * finished stock counts. What an open count has so far has to be counted
+   * again: it can no longer be compared with the sales since. Past sales keep
+   * the units they were recorded in; an adjustment covers the difference, or
+   * the stock check would report it as missing stock.
    */
   async rescaleQuantitiesForProduct(productId: number, oldCf: number, newCf: number, userId: number): Promise<void> {
     if (oldCf === newCf) return;
-    const before = await this.getMovementTotals(productId);
+    const before = await this.getUnexplained(productId);
+    const restated = (column: string) => `CAST(ROUND(${column} * 1.0 * ? / ?) AS INTEGER)`;
+    const ofBatches = 'product_id = ? AND batch_id IN (SELECT id FROM batches)';
     await this.base.runImmediate(
-      `UPDATE purchase_items
-       SET conversion_factor_snapshot = MAX(1, CAST(ROUND(conversion_factor_snapshot * 1.0 * ? / ?) AS INTEGER))
-       WHERE product_id = ? AND batch_id IS NOT NULL`,
+      `UPDATE purchase_items SET conversion_factor_snapshot = MAX(1, ${restated('conversion_factor_snapshot')}) WHERE ${ofBatches}`,
       [newCf, oldCf, productId]
     );
+    for (const table of ['stock_entries', 'inventory_adjustments']) {
+      await this.base.run(`UPDATE ${table} SET quantity_base = ${restated('quantity_base')} WHERE ${ofBatches}`, [newCf, oldCf, productId]);
+    }
     await this.base.run(
       `UPDATE cycle_count_items SET counted_quantity = NULL, status = 'pending'
        WHERE product_id = ? AND status = 'counted' AND cycle_count_id IN (SELECT id FROM cycle_counts WHERE status = 'in_progress')`,
       [productId]
     );
-    const restated = (column: string) => `CAST(ROUND(${column} * 1.0 * ? / ?) AS INTEGER)`;
     await this.base.run(
       `UPDATE cycle_count_items
        SET expected_quantity = ${restated('expected_quantity')},
@@ -576,40 +598,24 @@ export class BatchRepository implements IBatchRepository {
        WHERE product_id = ?`,
       [newCf, oldCf, newCf, oldCf, productId]
     );
-    const after = new Map((await this.getMovementTotals(productId)).map((b) => [b.id, b]));
-    for (const old of before) {
-      const now = after.get(old.id)!;
+    const now = new Map(await this.getUnexplained(productId));
+    for (const [batch_id, units] of before) {
       // A difference that was there before stays, in the new units.
-      const unexplained = Math.round(((old.on_hand - old.received + old.gone) * newCf) / oldCf);
-      const adjustment = now.received - old.gone - now.on_hand + unexplained;
-      if (adjustment === 0) continue;
+      const quantity_base = Math.round((units * newCf) / oldCf) - now.get(batch_id)!;
+      if (quantity_base === 0) continue;
       await this.insertAdjustment({
-        product_id: productId, batch_id: old.id, quantity_base: adjustment,
-        reason: `Pack size changed from ${oldCf} to ${newCf}`, type: 'correction', user_id: userId,
+        product_id: productId, batch_id, quantity_base,
+        reason: REASONS.packSize(oldCf, newCf), type: 'correction', user_id: userId,
       });
     }
   }
 
-  /** Per batch: units on hand that its invoices, sales and adjustments don't explain, such as stock from before the invoices. */
+  /** Per batch: units on hand that nothing explains. */
   async getUnexplained(productId: number): Promise<Array<[number, number]>> {
-    return (await this.getMovementTotals(productId)).map((b) => [b.id, b.on_hand - b.received + b.gone]);
-  }
-
-  /** Per batch: units on hand, received on invoices, and gone (sold − returned + adjusted out). */
-  private async getMovementTotals(productId: number): Promise<Array<{ id: number; on_hand: number; received: number; gone: number }>> {
-    return await this.base.getAll(
-      `SELECT b.id, b.quantity_base AS on_hand,
-              (SELECT COALESCE(SUM(ROUND(quantity_received * conversion_factor_snapshot)), 0)
-                 FROM purchase_items WHERE batch_id = b.id) AS received,
-              (SELECT COALESCE(SUM(CASE t.transaction_type WHEN 'sale' THEN ti.quantity_base ELSE -ti.quantity_base END), 0)
-                 FROM transaction_items ti
-                 JOIN transactions t ON t.id = ti.transaction_id
-                WHERE ti.batch_id = b.id AND t.is_voided = 0 AND t.transaction_type IN ('sale', 'return'))
-              + (SELECT COALESCE(SUM(quantity_base), 0) FROM inventory_adjustments WHERE batch_id = b.id) AS gone
-       FROM batches b
-       WHERE b.product_id = ?`,
-      [productId]
+    const rows = await this.base.getAll<{ id: number; units: number }>(
+      `SELECT b.id, ${UNEXPLAINED_SQL} AS units FROM batches b WHERE b.product_id = ? ORDER BY b.id`, [productId]
     );
+    return rows.map(({ id, units }) => [id, units]);
   }
 
   async getBatchDeleteInfo(id: number): Promise<{ quantity_base: number; txn_count: number; adj_count: number } | undefined> {

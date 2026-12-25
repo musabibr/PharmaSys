@@ -5,7 +5,7 @@
  * and the count must not both change the stock for the same goods.
  */
 import { createTestContext, type TestContext } from '../helpers/test-db';
-import { ADMIN, cartLine, createTill } from '../helpers/till';
+import { ADMIN, cartLine, createTill, unexplained } from '../helpers/till';
 import { toLocalISODate } from '@core/common/dates';
 
 let ctx: TestContext;
@@ -44,11 +44,7 @@ async function count(productId: number, quantity: number) {
   };
 }
 
-/** The Stock Ledger explains the stock without a difference. */
-async function balanced(productId: number) {
-  const { data } = await ctx.services.report.getProductStockLedger({ page: 1, limit: 200 });
-  return data.find((r) => r.product_id === productId)!.variance_base === 0;
-}
+const balanced = async (productId: number) => !(await unexplained(ctx)).some(([id]) => id === productId);
 
 describe('a record is corrected between counting and finishing', () => {
   it('an invoice line had the wrong quantity', async () => {

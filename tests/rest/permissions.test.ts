@@ -84,7 +84,8 @@ describe('every method', () => {
       // The checkout asks before it hands back cash.
       'cashExchanges.validateCashAvailability': expect.stringContaining('pos.bank_transfer'),
       // The screens that these permissions open.
-      'reports.productStockLedger': expect.stringContaining('inventory.stock_ledger'),
+      'reports.stockCheck': expect.stringContaining('inventory.stock_ledger'),
+      'reports.stockRecords': expect.stringContaining('inventory.stock_ledger'),
       'reports.productMovements': expect.stringContaining('inventory.stock_ledger'),
       'inventory.getAdjustments': expect.stringContaining('inventory.batches.view'),
       'inventory.reportDamage': 'inventory.batches.damage, inventory.batches.adjust',

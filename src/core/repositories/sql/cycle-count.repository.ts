@@ -1,6 +1,7 @@
 import type { BaseRepository } from './base.repository';
 import type { CountableProduct, CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry } from '../../types/models';
 import { TODAY_SQL } from '../../common/expiry';
+import { UNEXPLAINED_SQL } from './batch.repository';
 import { coversSql, holderSql } from './merged-products';
 
 /** What the system says is on the shelf: everything not sold out, also what is expired or in quarantine. */
@@ -317,6 +318,16 @@ export class CycleCountRepository {
     );
     await this.base.run(
       `UPDATE cycle_count_items SET variance = counted_quantity - system_quantity WHERE cycle_count_id = ? AND status = 'counted'`, [countId]
+    );
+  }
+
+  /** Write down what nothing explains: a stock count that sets the stock ends it. */
+  async insertUnexplained(productIds: number[]): Promise<void> {
+    await this.base.run(
+      `INSERT INTO stock_entries (product_id, batch_id, quantity_base, kind)
+       SELECT product_id, id, units, 'unknown'
+       FROM (SELECT b.id, b.product_id, ${UNEXPLAINED_SQL} AS units FROM batches b WHERE b.product_id IN (SELECT value FROM json_each(?)))
+       WHERE units <> 0`, [JSON.stringify(productIds)]
     );
   }
 

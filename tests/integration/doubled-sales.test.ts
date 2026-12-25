@@ -3,7 +3,7 @@
  * first one. The administrator goes through the sales that look like it.
  */
 import { createTestContext, type TestContext } from '../helpers/test-db';
-import { ADMIN, cartLine, createTill, putOnDay } from '../helpers/till';
+import { ADMIN, cartLine, createTill, putOnDay, unexplained } from '../helpers/till';
 import type { Transaction } from '@core/types/models';
 
 let ctx: TestContext;
@@ -32,7 +32,7 @@ async function cancel(...pairs: Array<[Transaction, Transaction]>) {
 const isVoided = async (sale: Transaction) => !!(await ctx.services.transaction.getById(sale.id)).is_voided;
 const stockOf = async (batchId: number) => (await ctx.services.batch.getById(batchId)).quantity_base;
 const difference = async (productId: number) =>
-  (await ctx.services.report.getInventoryReconciliation()).find((r) => r.product_id === productId)?.variance ?? 0;
+  (await unexplained(ctx)).find(([id]) => id === productId)?.[1] ?? 0;
 
 async function box(batches = [50]) {
   const { product, batchIds } = await till.stock({ price: 1000, batches });

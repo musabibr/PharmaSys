@@ -22,6 +22,7 @@ import { CashExchangeService } from './cash-exchange.service';
 import { ClockService }            from './clock.service';
 import { HeldSaleService }    from './held-sale.service';
 import { ReportService }      from './report.service';
+import { StockCheckService }  from './stock-check.service';
 import { DayService }         from './day.service';
 import { DashboardService }   from './dashboard.service';
 import { AuditService }       from './audit.service';
@@ -53,6 +54,7 @@ export class ServiceContainer {
   private _clock?: ClockService;
   private _heldSale?:   HeldSaleService;
   private _report?:     ReportService;
+  private _stockCheck?: StockCheckService;
   private _dashboard?:  DashboardService;
   private _day?:        DayService;
   private _audit?:      AuditService;
@@ -195,6 +197,10 @@ export class ServiceContainer {
       this.repos.heldSale,
       this.bus
     ));
+  }
+
+  get stockCheck(): StockCheckService {
+    return (this._stockCheck ??= new StockCheckService(this.repos.stockCheck));
   }
 
   get report(): ReportService {

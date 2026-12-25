@@ -7,9 +7,10 @@ import type {
   LookAlikePair, LookAlikeProduct, MergeOptions, MissingProduct, ProductMerge, UpdateBatchInput,
   ArrivedItem, ClockDoubt, CopyPlaces, LowProduct, DueDebt, ToDo, Today, WrongDrawer, NeededItem, NeededItemInput, NeededUnit, TransferUse, HeldCart,
   Drawer, OpenInvoice, PaidFrom, PaySupplierInput, SupplierDebt, SupplierPayment,
-  CreateReturnInput, FoundSales, SaleForReturn,
+  CreateReturnInput, FoundSales, SaleForReturn, StockCheckDetails, StockCheckRow, StockDifference, StockMovementKind, StockRecord,
 } from '../../core/types/models';
 export type { ToDo, Today, WrongDrawer, ArrivedItem, Batch, BulkCreateProductInput, ClockDoubt, CopyPlaces, FoundSales, ImportedRow, LowProduct, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge, SaleForReturn, TransferUse };
+export type { StockCheckDetails, StockCheckRow, StockDifference, StockMovementKind, StockRecord };
 export type { Drawer, OpenInvoice, PaidFrom, PaySupplierInput, SupplierDebt, SupplierPayment };
 
 // ─── Domain types (public-facing subset from core/types/models.ts) ──────────
@@ -608,23 +609,7 @@ export interface DeadCapitalItem {
   days_in_inventory: number;
 }
 
-/** One row of the per-product stock reconciliation ledger (all base units). */
-export interface ProductStockLedgerRow {
-  product_id: number;
-  name: string;
-  parent_unit: string;
-  child_unit: string;
-  conversion_factor: number;
-  purchased_base: number;
-  sold_base: number;
-  returned_base: number;
-  adjusted_removed_base: number;
-  on_hand_base: number;
-  expected_base: number;
-  variance_base: number;
-}
-
-/** Drill-down movement history for a single product (Stock Ledger detail). */
+/** Drill-down movement history for a single product (the page of a product). */
 export interface ProductMovements {
   purchases: Array<{
     purchase_number: string; invoice_reference: string | null; purchase_date: string;
@@ -1267,8 +1252,10 @@ export interface PharmaSysApi {
     deadCapital(days: number): Promise<DeadCapitalItem[]>;
     inventoryValuation(filters?: unknown): Promise<InventoryValuationResult>;
     purchaseReport(startDate: string, endDate: string, supplierId?: number, paymentStatus?: string): Promise<PurchaseReport>;
-    inventoryReconciliation(): Promise<any[]>;
-    productStockLedger(opts?: { page?: number; limit?: number; search?: string; onlyVariance?: boolean }): Promise<PaginatedResult<ProductStockLedgerRow> & { varianceCount: number }>;
+    /** `days`: how far back differences count. */
+    stockCheck(days: number): Promise<StockCheckRow[]>;
+    stockCheckOf(productId: number, days: number): Promise<StockCheckDetails>;
+    stockRecords(productId: number, kind: StockMovementKind, page: number): Promise<{ data: StockRecord[]; total: number }>;
     productMovements(productId: number): Promise<ProductMovements>;
   };
 

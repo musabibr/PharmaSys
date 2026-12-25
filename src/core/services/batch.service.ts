@@ -18,6 +18,7 @@ import { editedPrices, packPrice, priceColumns, unitCost, unitPrice } from '../c
 import { usualPrices }            from '../common/purchase-match';
 import { nowLocal }               from '../common/dates';
 import { numberSetting }          from '../common/number-settings';
+import { REASONS }                from '../common/stock-check';
 import { batchExpiry, isExpired } from '../common/expiry';
 import { BatchUndo }              from './batch-undo';
 
@@ -118,14 +119,15 @@ export class BatchService {
    * Goods coming in, however they were entered: batch form, invoice, quick
    * entry or file. Makes the batch and gives the rest of the product's stock
    * its price. Goods without one sell for as much as the product does now, or
-   * for the cost plus the usual markup when that is more (usualPrices). Part of
-   * the caller's transaction.
+   * for the cost plus the usual markup when that is more (usualPrices). Without
+   * an invoice line, which says it `onInvoice`, it is written down as an entry.
+   * Part of the caller's transaction.
    */
   async receive(
     product: Pick<Product, 'id' | 'name' | 'conversion_factor'>,
     goods: ReceivedGoods,
     userId: number,
-    { keepOtherPrices = false }: { keepOtherPrices?: boolean } = {},
+    { keepOtherPrices = false, onInvoice = false }: { keepOtherPrices?: boolean; onInvoice?: boolean } = {},
   ): Promise<Batch> {
     const number = Validate.optionalString(goods.batch_number, 'Batch number', 60);
     const expiryDate = batchExpiry(goods.expiry_date, product.name);
@@ -153,6 +155,7 @@ export class BatchService {
     } catch (err) {
       throw this._saveError(err, number, product.name);
     }
+    if (!onInvoice) await this.repo.insertEntry({ product_id: product.id, batch_id: id, quantity_base: quantity, kind: 'entered', user_id: userId });
 
     const batch = await this.getById(id);
     if (!keepOtherPrices) await this.passOnPrice(batch, userId);
@@ -244,7 +247,7 @@ export class BatchService {
   /**
    * Take units off a product's stock, those that expire first, or add found
    * ones to the batch that lasts longest. Each change of a batch gets its
-   * adjustment, so that the Stock Ledger explains it. Returns the units that
+   * adjustment, so that the stock check explains it. Returns the units that
    * had no place: more than there are to take, or no batch to add them to.
    * Part of the caller's transaction.
    */
@@ -303,10 +306,10 @@ export class BatchService {
     if (known) {
       await this._setQuantity(known, known.quantity_base + units);
       await this.repo.insertAdjustment({
-        product_id: product.id, batch_id: known.id, quantity_base: -units, reason: 'Found at the till', type: 'correction', user_id: userId,
+        product_id: product.id, batch_id: known.id, quantity_base: -units, reason: REASONS.found, type: 'correction', user_id: userId,
       });
     }
-    const batch = await this.getById(known?.id ?? await this._addLike(product, batches, units, expiry!));
+    const batch = await this.getById(known?.id ?? await this._addLike(product, batches, units, expiry!, userId));
     this.bus.emit('entity:mutated', {
       action: 'FOUND_STOCK', table: 'batches', recordId: batch.id, userId,
       newValues: { product_name: product.name, quantity: units, expiry: batch.expiry_date },
@@ -315,13 +318,15 @@ export class BatchService {
   }
 
   /** A batch with another expiry, at the price of now and the cost of the last one. */
-  private async _addLike(product: Product, batches: Batch[], units: number, expiry: string): Promise<number> {
+  private async _addLike(product: Product, batches: Batch[], units: number, expiry: string, userId: number): Promise<number> {
     const last = batches.reduce((a, b) => (b.id > a.id ? b : a));
     const prices = priceColumns({
       cost: last.cost_per_parent, costPerUnit: unitCost(last),
       price: product.selling_price ?? packPrice(last), pricePerUnit: product.selling_price_child ?? unitPrice(last),
     }, product.conversion_factor || 1);
-    return (await this.repo.create({ product_id: product.id, expiry_date: expiry, quantity_base: units, ...prices, status: 'active' })).lastInsertRowid;
+    const { lastInsertRowid: id } = await this.repo.create({ product_id: product.id, expiry_date: expiry, quantity_base: units, ...prices, status: 'active' });
+    await this.repo.insertEntry({ product_id: product.id, batch_id: id, quantity_base: units, kind: 'found', user_id: userId });
+    return id;
   }
 
   /**

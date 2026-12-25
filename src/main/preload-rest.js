@@ -598,11 +598,14 @@ contextBridge.exposeInMainWorld('api', answersFailures({
         start_date: startDate, end_date: endDate, supplier_id: supplierId, payment_status: paymentStatus,
       })}`),
 
-    inventoryReconciliation: async () =>
-      get('/api/v1/reports/inventory-reconciliation'),
+    stockCheck: async (days) =>
+      get(`/api/v1/reports/stock-check${qs({ days })}`),
 
-    productStockLedger: async (opts) =>
-      get(`/api/v1/reports/product-stock-ledger${qs(opts)}`),
+    stockCheckOf: async (productId, days) =>
+      get(`/api/v1/reports/stock-check/${productId}${qs({ days })}`),
+
+    stockRecords: async (productId, kind, page) =>
+      get(`/api/v1/reports/stock-check/${productId}/records${qs({ kind, page })}`),
 
     productMovements: async (productId) =>
       get(`/api/v1/reports/product-movements/${productId}`),

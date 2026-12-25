@@ -162,6 +162,7 @@ export function createMockBatchRepo() {
     getExpiring: jest.fn().mockResolvedValue([]),
     getExpired: jest.fn().mockResolvedValue([]),
     insertAdjustment: jest.fn().mockResolvedValue(runResult(1)),
+    insertEntry: jest.fn().mockResolvedValue(runResult(1)),
     getAdjustments: jest.fn().mockResolvedValue({ data: [], total: 0, page: 1, limit: 20, totalPages: 1 }),
     getAdjustmentById: jest.fn().mockResolvedValue(undefined),
     getLastAdjustmentId: jest.fn().mockResolvedValue(0),

@@ -28,6 +28,7 @@ import type {
   UpdatePurchaseInput,
   SupplierProductFilters, SupplierProductRecord,
   ProductSupplierRecord,
+  StockEntry,
 } from './models';
 
 // ─── Run result ───
@@ -155,6 +156,7 @@ export interface IBatchRepository {
     user_id: number;
     reverses_adjustment_id?: number | null;
   }): Promise<RunResult>;
+  insertEntry(data: Omit<StockEntry, 'id' | 'created_at'>): Promise<RunResult>;
   getAdjustments(filters?: AdjustmentFilters): Promise<PaginatedResult<InventoryAdjustment>>;
   getAdjustmentById(id: number): Promise<InventoryAdjustment | undefined>;
   /** True when some other adjustment already reverses this one (B6). */

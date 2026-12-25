@@ -363,10 +363,13 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('reports.inventoryValuation');
   await ask('reports.purchaseReport', from, today);
   await ask('reports.purchaseReport', from, today, supplier.id, 'unpaid');
-  await ask('reports.inventoryReconciliation');
-  await ask('reports.productStockLedger', { page: 1, limit: 2, search: '0.9%', onlyVariance: false });
-  await ask('reports.productStockLedger', { onlyVariance: true });
-  await ask('reports.productStockLedger');
+  await ask('reports.stockCheck', 90);
+  await ask('reports.stockCheck', 0);
+  await ask('reports.stockCheckOf', product.id, 365);
+  await ask('reports.stockCheckOf', 987654, 90);
+  await ask('reports.stockRecords', product.id, 'sold', 1);
+  await ask('reports.stockRecords', product.id, 'bought', 1);
+  await ask('reports.stockRecords', product.id, 'nonsense', 1);
   await ask('reports.productMovements', product.id);
   await ask('audit.getAll', { table_name: 'products', record_id: product.id, page: 1, limit: 5 });
   await ask('audit.getAll', { user_id: 1, action: 'CREATE_SALE', start_date: from, end_date: today, search: 'a' });

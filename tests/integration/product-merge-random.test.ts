@@ -4,7 +4,7 @@
  * no unit gets lost, and a merge that is taken back at once leaves no trace.
  */
 import { createTestContext, type TestContext } from '../helpers/test-db';
-import { ADMIN, cartLine, createTill } from '../helpers/till';
+import { ADMIN, cartLine, createTill, unexplained } from '../helpers/till';
 
 const SCENARIOS = 12;
 const STEPS = 40;
@@ -113,8 +113,7 @@ it.each(Array.from({ length: SCENARIOS }, (_, i) => i + 1))('keeps every unit in
       if (!(err.statusCode < 500)) throw err;
       expect(everything()).toEqual(before); // refused with a reason, and nothing is half done
     });
-    const { data } = await s.report.getProductStockLedger({ limit: 200 });
-    expect({ after: done, unexplained: data.filter((r) => r.variance_base !== 0 && ids.includes(r.product_id)) }).toEqual({ after: done, unexplained: [] });
+    expect({ after: done, unexplained: (await unexplained(ctx)).filter(([id]) => ids.includes(id)) }).toEqual({ after: done, unexplained: [] });
     expect(all(`SELECT id FROM batches WHERE quantity_base < 0 OR (quantity_base = 0 AND status = 'active') OR (quantity_base > 0 AND status = 'sold_out')`)).toEqual([]);
     expect(all('SELECT i.id FROM transaction_items i JOIN batches b ON b.id = i.batch_id WHERE b.product_id <> i.product_id')).toEqual([]);
   }

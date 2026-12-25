@@ -16,6 +16,7 @@ import { ExpenseRepository }     from './expense.repository';
 import { CashExchangeRepository } from './cash-exchange.repository';
 import { HeldSaleRepository }    from './held-sale.repository';
 import { ReportRepository }      from './report.repository';
+import { StockCheckRepository }  from './stock-check.repository';
 import { AuditRepository }       from './audit.repository';
 import { SettingsRepository }    from './settings.repository';
 import { BackupRepository }      from './backup.repository';
@@ -47,6 +48,7 @@ export interface Repositories {
   cashExchange: CashExchangeRepository;
   heldSale:    HeldSaleRepository;
   report:      ReportRepository;
+  stockCheck:  StockCheckRepository;
   audit:       AuditRepository;
   settings:    SettingsRepository;
   backup:      BackupRepository;
@@ -90,6 +92,7 @@ export function createRepositories(
     cashExchange: new CashExchangeRepository(base),
     heldSale:    new HeldSaleRepository(base),
     report,
+    stockCheck: new StockCheckRepository(base),
     audit,
     settings,
     backup,

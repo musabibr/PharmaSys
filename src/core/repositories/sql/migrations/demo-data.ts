@@ -3,6 +3,7 @@
  * database with it, an installed app never does.
  */
 import type { BaseRepository } from '../base.repository';
+import { UNEXPLAINED_SQL } from '../batch.repository';
 import { toLocalISODate } from '../../../common/dates';
 import { hashPassword } from '../../../common/passwords';
 
@@ -1051,6 +1052,14 @@ export async function seedHistoricalData(base: BaseRepository): Promise<void> {
       );
     }
   }
+  // What didn't come on an invoice was there at the start.
+  await base.rawRun(
+    `INSERT INTO stock_entries (product_id, batch_id, quantity_base, kind, user_id, created_at)
+     SELECT product_id, id, units, CASE WHEN units > 0 THEN 'entered' ELSE 'changed' END, ?, ?
+     FROM (SELECT b.id, b.product_id, ${UNEXPLAINED_SQL} AS units FROM batches b)
+     WHERE units <> 0`,
+    [adminUser.id, `${toLocalISODate(purchaseStart)} 08:00:00`]
+  );
 
   console.log(`[Demo] Seeded ${saleSeq} sales, ${rtnSeq} returns across ${day} working days`);
   console.log(`[Demo] Includes: voids, damage reports, held sales, varied expenses, cash drops`);

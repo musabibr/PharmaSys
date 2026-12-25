@@ -957,7 +957,7 @@ export class PurchaseService {
         ...line,
         // Three boxes and five strips arrive as a fraction of a box.
         quantity_base: Math.round(line.quantity * packSize),
-      }, userId, { keepOtherPrices: item.keep_other_prices });
+      }, userId, { keepOtherPrices: item.keep_other_prices, onInvoice: true });
 
       await this.purchaseRepo.insertItem({
         purchase_id: purchaseId,
@@ -1206,7 +1206,7 @@ export class PurchaseService {
 
       if (item.batch_id) {
         const batch = await this.batches.getById(item.batch_id);
-        // The pack size is the one the line was received in, as in the stock ledger.
+        // The pack size is the one the line was received in, as in the stock check.
         const packSize = item.conversion_factor_snapshot || 1;
         if (packSize !== (batch.conversion_factor || 1) && (updateData.cost_per_parent !== undefined || updateData.selling_price_parent !== undefined)) {
           throw new BusinessRuleError(`The pack size of "${item.product_name}" has changed since this delivery. Change the price or cost on the batch instead.`);

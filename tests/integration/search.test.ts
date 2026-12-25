@@ -62,7 +62,6 @@ const searches: Array<[string, () => Promise<Rows>, string]> = [
   ['batches available for sale', () => ctx.services.batch.getAllAvailable({ search: TEXT }), 'product_name'],
   ['all batches', () => ctx.services.batch.getAll({ search: TEXT }), 'product_name'],
   ['stock adjustments', () => ctx.services.batch.getAdjustments({ search: TEXT }), 'product_name'],
-  ['the stock ledger', () => ctx.services.report.getProductStockLedger({ page: 1, limit: 50, search: TEXT }), 'name'],
   ['the inventory valuation', () => ctx.services.report.getInventoryValuation({ search: TEXT }), 'name'],
   ['transactions', () => ctx.services.transaction.getAll({ search: TEXT }), 'customer_name'],
   ['expenses', () => ctx.services.expense.getAll({ search: TEXT }), 'description'],

@@ -23,7 +23,7 @@ import { ProtectedRoute } from '@/components/layout/ProtectedRoute';
 import { showLanguageOfShop } from '@/lib/language';
 import {
   BulkPriceUpdatePage, CashExchangesPage, DashboardPage, ExpensesPage, InventoryPage, POSPage,
-  ProductProfilePage, ProfitPage, PurchasesPage, QuickStockEntryPage, SettingsPage, ShiftsPage, StockLedgerPage,
+  ProductProfilePage, ProfitPage, PurchasesPage, QuickStockEntryPage, SettingsPage, ShiftsPage,
   TransactionsPage, loadAllPages,
 } from '@/pages';
 
@@ -214,9 +214,9 @@ function Pages() {
         <Route path="/inventory/quick-entry" element={<ProtectedRoute permission="inventory.products.bulk_import"><QuickStockEntryPage /></ProtectedRoute>} />
         <Route path="/inventory/price-update" element={<ProtectedRoute permission="inventory.batches.manage"><BulkPriceUpdatePage /></ProtectedRoute>} />
         <Route path="/inventory/product/:productId" element={<ProtectedRoute permission="inventory.valuation"><ProductProfilePage /></ProtectedRoute>} />
-        <Route path="/stock-ledger" element={<ProtectedRoute permission="inventory.stock_ledger"><StockLedgerPage /></ProtectedRoute>} />
 
         {/* Addresses from before */}
+        <Route path="/stock-ledger" element={<Navigate to="/inventory" state={{ tab: 'stock-check' }} replace />} />
         <Route path="/profit-loss" element={<Navigate to="/profit" replace />} />
         <Route path="/cash-flow" element={<Navigate to="/profit" replace />} />
         <Route path="/users" element={<Navigate to="/settings" state={{ tab: 'users' }} replace />} />

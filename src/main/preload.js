@@ -464,11 +464,14 @@ contextBridge.exposeInMainWorld('api', answersFailures({
                 payment_status: paymentStatus || undefined,
             }),
 
-        inventoryReconciliation: () =>
-            invoke('reports:inventoryReconciliation'),
+        stockCheck: (days) =>
+            invoke('reports:stockCheck', days),
 
-        productStockLedger: (opts) =>
-            invoke('reports:productStockLedger', opts),
+        stockCheckOf: (productId, days) =>
+            invoke('reports:stockCheckOf', productId, days),
+
+        stockRecords: (productId, kind, page) =>
+            invoke('reports:stockRecords', productId, kind, page),
 
         productMovements: (productId) =>
             invoke('reports:productMovements', productId),

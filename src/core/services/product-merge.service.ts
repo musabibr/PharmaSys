@@ -13,6 +13,7 @@ import { priceColumns } from '../common/batch-prices';
 import { findLookAlikes, type LookAlikes } from '../common/product-names';
 import { haveSameUnits, rescaleFor, unitsOf } from '../common/product-merge';
 import { nameKey, type Units } from '../common/purchase-match';
+import { REASONS } from '../common/stock-check';
 import { Validate } from '../common/validation';
 import { stateOf } from './count-round.service';
 
@@ -273,14 +274,14 @@ export class ProductMergeService {
     return restated.filter(({ table, after }) => isSame(now.get(`${table} ${after.id}`), after));
   }
 
-  /** Rounding to other units and back must not leave units that the Stock Ledger can't explain. */
+  /** Rounding to other units and back must not leave units that nobody can explain. */
   private async _explain(before: Before['unexplained'], productIds: number[], userId: number): Promise<void> {
     for (const product_id of productIds) {
       const now = new Map(await this.batchRepo.getUnexplained(product_id));
       for (const [batch_id, units] of before) {
         const quantity_base = units - (now.get(batch_id) ?? units);
         if (quantity_base === 0) continue;
-        await this.batchRepo.insertAdjustment({ product_id, batch_id, quantity_base, type: 'correction', user_id: userId, reason: 'Products separated again' });
+        await this.batchRepo.insertAdjustment({ product_id, batch_id, quantity_base, type: 'correction', user_id: userId, reason: REASONS.separated });
       }
     }
   }
@@ -296,7 +297,7 @@ export class ProductMergeService {
     if (units === 0 && before.status === batch.status) return;
     await this.batchRepo.updateQuantityOptimistic(batch.id, before.quantity_base, before.status, batch.version);
     if (units !== 0) await this.batchRepo.insertAdjustment({
-      product_id: batch.product_id, batch_id: batch.id, quantity_base: -units, type: 'correction', user_id: userId, reason: 'Products separated again',
+      product_id: batch.product_id, batch_id: batch.id, quantity_base: -units, type: 'correction', user_id: userId, reason: REASONS.separated,
     });
   }
 

@@ -9,6 +9,7 @@ import {
   History,
   Search,
   Scale,
+  ClipboardCheck,
 } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { ProductsTab } from './ProductsTab';
@@ -19,6 +20,7 @@ import { SalesHistoryTab } from './SalesHistoryTab';
 import { SupplierProductsTab } from './SupplierProductsTab';
 import { AdjustmentsTab } from './AdjustmentsTab';
 import { StockCountTab } from './stock-count/StockCountTab';
+import { StockCheckTab } from './stock-check/StockCheckTab';
 import { useAnyPermission, usePermission } from '@/hooks/usePermission';
 
 // ---------------------------------------------------------------------------
@@ -36,6 +38,7 @@ export function InventoryPage() {
   const canViewDeadCap      = usePermission('inventory.dead_capital');
   const canViewSalesHistory = usePermission('inventory.batches.view');
   const canViewBySupplier   = usePermission('inventory.products.view');
+  const canCheckStock       = usePermission('inventory.stock_ledger');
 
   // Read initial tab from route state (e.g., navigate('/inventory', { state: { tab: 'reorder' } }))
   const stateTab = (location.state as { tab?: string } | null)?.tab;
@@ -48,6 +51,7 @@ export function InventoryPage() {
     canViewDeadCap      ? 'dead-capital' :
     canViewSalesHistory ? 'sales-history' :
     canViewBySupplier   ? 'by-supplier' :
+    canCheckStock       ? 'stock-check' :
     'products';
 
   // What has expired is part of the batches tab.
@@ -105,6 +109,12 @@ export function InventoryPage() {
               {t('Stock Count')}
             </TabsTrigger>
           )}
+          {canCheckStock && (
+            <TabsTrigger value="stock-check" className="gap-1.5">
+              <ClipboardCheck className="h-4 w-4" />
+              {t('Is the stock right?')}
+            </TabsTrigger>
+          )}
           {canViewBySupplier && (
             <TabsTrigger value="by-supplier" className="gap-1.5">
               <Search className="h-4 w-4" />
@@ -146,6 +156,11 @@ export function InventoryPage() {
         {canViewBatches && (
           <TabsContent value="cycle-counts" className="flex-1 overflow-hidden">
             <StockCountTab />
+          </TabsContent>
+        )}
+        {canCheckStock && (
+          <TabsContent value="stock-check" className="flex-1 min-h-0 overflow-hidden">
+            <StockCheckTab />
           </TabsContent>
         )}
         {canViewBySupplier && (

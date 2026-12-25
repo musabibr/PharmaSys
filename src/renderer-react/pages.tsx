@@ -29,7 +29,6 @@ export const ExpensesPage        = page(() => import('@/components/finance/Expen
 export const CashExchangesPage   = page(() => import('@/components/finance/CashExchangesPage'), 'CashExchangesPage');
 export const ShiftsPage          = page(() => import('@/components/finance/ShiftsPage'), 'ShiftsPage');
 export const ProfitPage          = page(() => import('@/components/reports/ProfitPage'), 'ProfitPage');
-export const StockLedgerPage     = page(() => import('@/components/reports/StockLedgerPage'), 'StockLedgerPage');
 export const SettingsPage        = page(() => import('@/components/admin/SettingsPage'), 'SettingsPage');
 
 /** Load the pages one by one while the app is idle, so that nobody has to wait for them later. */

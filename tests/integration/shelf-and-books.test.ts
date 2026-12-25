@@ -6,7 +6,7 @@
  * yet. Those are known here, so the difference has to be exactly them.
  */
 import { createTestContext, type TestContext } from '../helpers/test-db';
-import { ADMIN, cartLine, createTill } from '../helpers/till';
+import { ADMIN, cartLine, createTill, unexplained } from '../helpers/till';
 import { toLocalISODate } from '@core/common/dates';
 
 const PRICE = 100;
@@ -217,8 +217,7 @@ async function shop(seed: number, ctx: TestContext) {
       if (is !== shouldBe) throw new Error(`Seed ${seed}, step ${step}: ${is} in the system, should be ${shouldBe} after ${history.join(', ')}`);
     }
   }
-  const { data } = await s.report.getProductStockLedger({ page: 1, limit: 200 });
-  for (const product of products) expect(data.find((r) => r.product_id === product)).toMatchObject({ variance_base: 0 });
+  expect((await unexplained(ctx)).filter(([id]) => products.includes(id))).toEqual([]);
   return done;
 }
 

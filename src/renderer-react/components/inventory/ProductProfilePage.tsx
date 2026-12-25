@@ -33,7 +33,7 @@ import { packPrice } from '../../../core/common/batch-prices';
 // ---------------------------------------------------------------------------
 // ProductProfilePage — the single place to see everything about one product
 // (stock, pricing, sales, purchases, adjustments, audit trail) and act on it
-// (edit, manage batches, re-price, deactivate). Reached from Stock Ledger.
+// (edit, manage batches, re-price, deactivate). Opened from the batches and the stock check.
 // ---------------------------------------------------------------------------
 
 export function ProductProfilePage() {
@@ -176,9 +176,9 @@ export function ProductProfilePage() {
       <div className="flex flex-col items-center justify-center gap-3 py-24 text-center">
         <ShieldAlert className="h-12 w-12 text-muted-foreground/40" />
         <p className="text-sm font-medium text-muted-foreground">{t('Product not found')}</p>
-        <Button variant="outline" size="sm" onClick={() => navigate('/stock-ledger')}>
+        <Button variant="outline" size="sm" onClick={() => navigate(-1)}>
           <ArrowLeft className="me-1.5 h-4 w-4" />
-          {t('Back to Stock Ledger')}
+          {t('Back')}
         </Button>
       </div>
     );
@@ -186,9 +186,9 @@ export function ProductProfilePage() {
 
   return (
     <div className="space-y-4">
-      <Button variant="ghost" size="sm" onClick={() => navigate('/stock-ledger')} className="-ms-2 gap-1.5">
+      <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="-ms-2 gap-1.5">
         <ArrowLeft className="h-4 w-4" />
-        {t('Stock Ledger')}
+        {t('Back')}
       </Button>
 
       {/* ---- Profile header ---- */}

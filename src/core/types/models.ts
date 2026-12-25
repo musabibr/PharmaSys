@@ -855,6 +855,84 @@ export interface InventoryAdjustment {
   username?: string;
 }
 
+// ─── Stock Entry ───
+
+/**
+ * `entered` in a form or a file, `found` at the till, `earlier`: from before this was written down, so it
+ * was worked out, `changed` by an earlier version that didn't say why, `unknown`: a difference that nobody can explain.
+ */
+export type StockEntryKind = 'entered' | 'found' | 'earlier' | 'changed' | 'unknown';
+
+/** Units that came into stock without an invoice. */
+export interface StockEntry {
+  id: number;
+  product_id: number;
+  /** Null for what came in with batches that were deleted. */
+  batch_id: number | null;
+  quantity_base: number;
+  kind: StockEntryKind;
+  user_id: number | null;
+  created_at: string | null;
+}
+
+// ─── Stock Check ───
+
+/** Why the stock of a product has changed. `counted`: by stock counts, `corrected`: by hand or by the program, `unknown`: nobody wrote it down. */
+export type StockMovementKind =
+  | 'entered' | 'bought' | 'sold' | 'returned' | 'damaged' | 'expired' | 'found' | 'corrected' | 'counted' | 'unknown';
+
+export interface StockCheckRow {
+  product_id: number;
+  name: string;
+  generic_name: string | null;
+  other_names: string | null;
+  barcode: string | null;
+  parent_unit: string;
+  child_unit: string;
+  conversion_factor: number;
+  is_active: number;
+  on_hand: number;
+  /** What stock counts found: less than 0 is missing, more than 0 too many. */
+  difference: number;
+  /** Units on hand that nobody can explain, more or less than there should be: the product has to be counted. */
+  unexplained: number;
+  /** What the difference cost. Only for users who may see costs. */
+  worth?: number;
+}
+
+/** A difference that is still open. */
+export interface StockDifference {
+  units: number;
+  at: string;
+  count_id: number | null;
+  count_name: string | null;
+  note: string | null;
+  username: string | null;
+  worth?: number;
+}
+
+export interface StockCheckDetails extends StockCheckRow {
+  /** They add up to what there should be. */
+  movements: Array<{ kind: StockMovementKind; units: number; records: number; first_at: string | null }>;
+  differences: StockDifference[];
+  /** Counts that found something else, but left the stock as it was. */
+  not_booked: StockDifference[];
+}
+
+/** One invoice, sale, report, … that has changed the stock of a product. */
+export interface StockRecord {
+  kind: StockMovementKind;
+  at: string | null;
+  units: number;
+  username: string | null;
+  /** Number of the invoice or receipt, name of the count. */
+  number: string | null;
+  /** The supplier, the reason, or how an entry came about. */
+  note: string | null;
+  purchase_id: number | null;
+  transaction_id: number | null;
+}
+
 // ─── Audit Log ───
 
 export interface AuditLog {
