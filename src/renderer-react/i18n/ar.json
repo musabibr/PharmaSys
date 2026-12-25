@@ -187,7 +187,7 @@
   "Confirm": "تأكيد",
   "Yes": "نعم",
   "No": "لا",
-  "OK": "جيدة",
+  "OK": "موافق",
   "Loading...": "جاري التحميل...",
   "Your session has ended": "انتهت جلستك",
   "Locked while you were away": "قُفل البرنامج أثناء غيابك",
@@ -2667,9 +2667,7 @@
   "Transfer number": "رقم العملية",
   "Try fewer letters, or the active ingredient.": "جرّب حروفًا أقل أو الاسم العلمي.",
   "Used before": "مستخدم من قبل",
-  "from the customer’s message": "من رسالة العميل",
   "take the one that expires": "خذ الذي تنتهي صلاحيته",
-  "{{amount}} on {{when}}. Ask to see the message again.": "{{amount}} بتاريخ {{when}}. اطلب رؤية الرسالة مرة أخرى.",
   "{{count}} and more": "{{count}} وأكثر",
   "{{count}} found": "النتائج: {{count}}",
   "{{name}} has no price yet. It is set in Inventory.": "لا يوجد سعر لـ {{name}} بعد. يُحدَّد من المخزون.",
@@ -2782,5 +2780,8 @@
   "Computer": "الجهاز",
   "Folder": "المجلد",
   "Copy From": "نسخة من",
-  "Computer Before": "الجهاز السابق"
+  "Computer Before": "الجهاز السابق",
+  "{{amount}}, {{when}}. Ask to see the message again.": "{{amount}}، {{when}}. اطلب رؤية الرسالة مرة أخرى.",
+  "from the message": "من رسالة العميل",
+  "Cash: less than {{amount}}": "النقدي أقل من {{amount}}"
 }

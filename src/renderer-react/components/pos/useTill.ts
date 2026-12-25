@@ -148,7 +148,7 @@ export function useTill(search: React.RefObject<HTMLInputElement>) {
   }
 
   const hold = useStable(async () => {
-    const note = await prompt({ title: t('Hold sale'), description: t('Customer note (optional)'), placeholder: t('Customer note (optional)') });
+    const note = await prompt({ title: t('Hold sale'), description: t('Customer note (optional)'), confirmLabel: t('Hold') });
     if (note === null) return;
     await inTurn(async () => {
       await putAside(note.trim() || undefined);

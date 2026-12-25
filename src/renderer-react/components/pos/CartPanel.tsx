@@ -38,7 +38,13 @@ export function CartPanel({ till, shiftOpen, onOpenShift, onShowHeld, onLeave, p
   const lines = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(touched);
   useEffect(() => { setOpen(touched); }, [touched, items.length]);
-  useEffect(() => { lines.current?.querySelector(`[data-line="${open}"]`)?.scrollIntoView({ block: 'nearest' }); }, [open, items.length]);
+  useEffect(() => {
+    const box = lines.current!;
+    // Paying takes room from the goods, too.
+    const watch = new ResizeObserver(() => box.querySelector(`[data-line="${open}"]`)?.scrollIntoView({ block: 'nearest' }));
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, [open, items.length]);
 
   return (
     <section aria-label={t('Cart')} className="flex h-full flex-col overflow-hidden rounded-lg border bg-card text-card-foreground shadow-sm">

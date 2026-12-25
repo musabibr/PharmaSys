@@ -189,6 +189,7 @@ export function PayPanel({ shiftOpen, onOpenShift, onFinish, onHold, onLeave, ha
     : !isPaying ? t('Pay')
     : isUsed ? t('Used before')
     : drawer.blocks ? t('Not enough cash in the drawer')
+    : missing === 'cash part' && payment.cashPart ? t('Cash: less than {{amount}}', { amount: formatAmount(total) })
     : missing && missing !== 'goods' ? t(WHAT_IS_MISSING[missing])
     : t('Finish');
   const isReady = shiftOpen && (!isPaying || (!missing && !isUsed && !drawer.blocks));
@@ -209,92 +210,93 @@ export function PayPanel({ shiftOpen, onOpenShift, onFinish, onHold, onLeave, ha
         </p>
       )}
 
-      {isPaying && <>
-      {mayTakeTransfers && (
-        <div role="group" aria-label={t('Payment Method')} className="flex gap-1.5">
-          {METHODS.map(([value, label]) => <Choice key={value} chosen={method === value} onClick={() => setPay({ method: value })} className="flex-1 basis-0">{t(label)}</Choice>)}
-        </div>
-      )}
-
-      {method === 'cash' ? (
-        <div className="flex gap-1.5">
-          <Choice chosen={!payment.received} onClick={() => setPay({ received: 0 })} className="shrink-0">{t('Exact')}</Choice>
-          {likelyAmounts(total).map((amount) => (
-            <Choice key={amount} chosen={payment.received === amount} onClick={() => setPay({ received: amount })} className="flex-1 px-1">{formatAmount(amount)}</Choice>
-          ))}
-        </div>
-      ) : (
+      {isPaying && (
         <>
-          {banks.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {banks.map((bank) => (
-                <Choice key={bank.id || bank.name} data-bank="" chosen={payment.bank === bank.name} className="max-w-full flex-auto truncate px-1.5 text-[13px]"
-                  onClick={() => { setPay({ bank: bank.name }); box(method === 'mixed' && !payment.cashPart ? 'part' : 'transfer')?.focus(); }}>
-                  {bank.name}
-                </Choice>
+          {mayTakeTransfers && (
+            <div role="group" aria-label={t('Payment Method')} className="flex gap-1.5">
+              {METHODS.map(([value, label]) => <Choice key={value} chosen={method === value} onClick={() => setPay({ method: value })} className="flex-1 basis-0">{t(label)}</Choice>)}
+            </div>
+          )}
+
+          {method === 'cash' ? (
+            <div className="flex gap-1.5">
+              <Choice chosen={!payment.received} onClick={() => setPay({ received: 0 })} className="shrink-0">{t('Exact')}</Choice>
+              {likelyAmounts(total).map((amount) => (
+                <Choice key={amount} chosen={payment.received === amount} onClick={() => setPay({ received: amount })} className="flex-1 px-1">{formatAmount(amount)}</Choice>
               ))}
             </div>
-          ) : <Input data-bank="" value={payment.bank} aria-label={t('Bank Name')} placeholder={t('Bank Name')} onChange={(e) => setPay({ bank: e.target.value })} />}
-          {account && (
-            <p className="flex flex-wrap items-baseline justify-between gap-x-2 rounded-md bg-muted px-2.5 py-1.5 text-xs text-muted-foreground">
-              {t('The customer sends it to')} <bdi className="select-text text-base font-bold tracking-wide text-foreground">{account}</bdi>
-            </p>
+          ) : (
+            <>
+              {banks.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {banks.map((bank) => (
+                    <Choice key={bank.id || bank.name} data-bank="" chosen={payment.bank === bank.name} className="max-w-full flex-auto truncate px-1.5 text-[13px]"
+                      onClick={() => { setPay({ bank: bank.name }); box(method === 'mixed' && !payment.cashPart ? 'part' : 'transfer')?.focus(); }}>
+                      {bank.name}
+                    </Choice>
+                  ))}
+                </div>
+              ) : <Input data-bank="" value={payment.bank} aria-label={t('Bank Name')} placeholder={t('Bank Name')} onChange={(e) => setPay({ bank: e.target.value })} />}
+              {account && (
+                <p className="flex flex-wrap items-baseline justify-between gap-x-2 rounded-md bg-muted px-2.5 py-1.5 text-xs text-muted-foreground">
+                  {t('The customer sends it to')} <bdi className="select-text text-base font-bold tracking-wide text-foreground">{account}</bdi>
+                </p>
+              )}
+            </>
           )}
-        </>
-      )}
 
-      {method === 'cash' ? (
-        <div className="flex items-end gap-2">
-          <Amount id="pay-received" label={t('Received')} value={payment.received} placeholder={formatAmount(total)} onChange={(received) => setPay({ received })} />
-          <div className="min-w-0 flex-1 pb-0.5 text-end" aria-live="polite">
-            <div className="text-xs text-muted-foreground">{short > 0 ? t('Still missing') : t('Change')}</div>
-            <div className={cn('text-2xl font-bold leading-8 tabular-nums', short > 0 ? 'text-destructive' : 'text-success')}>{formatAmount(short || change)}</div>
-          </div>
-        </div>
-      ) : (
-        <>
-          <div className="flex items-end gap-2">
-            {method === 'mixed' && <Amount id="pay-part" label={t('Cash')} value={payment.cashPart} placeholder={`< ${formatAmount(total)}`} onChange={(cashPart) => setPay({ cashPart })} />}
-            <label htmlFor="pay-transfer" className="min-w-0 flex-1 text-xs text-muted-foreground">
-              {t('Transfer number')}
-              <Input id="pay-transfer" dir="ltr" autoComplete="off" value={payment.transfer} onChange={(e) => setPay({ transfer: e.target.value })}
-                placeholder={t('from the customer’s message')} className="mt-0.5 h-10 text-base font-semibold tabular-nums text-foreground placeholder:text-xs placeholder:font-normal rtl:text-right" />
-            </label>
-            {method === 'bank_transfer' && <Amount id="pay-received" label={t('Arrived, if more')} value={payment.received} placeholder={formatAmount(total)} onChange={(received) => setPay({ received })} />}
-          </div>
-          {method === 'bank_transfer' && short > 0 && <p className="text-end text-xs font-medium text-destructive">{t('Still missing')}: {formatAmount(short)}</p>}
-          {method === 'mixed' && missing !== 'cash part' && (
-            <p className="flex items-baseline justify-between text-sm">{t('The rest by bank')} <b className="text-xl tabular-nums">{formatAmount(byBank)}</b></p>
+          {method === 'cash' ? (
+            <div className="flex items-end gap-2">
+              <Amount id="pay-received" label={t('Received')} value={payment.received} placeholder={formatAmount(total)} onChange={(received) => setPay({ received })} />
+              <div className="min-w-0 flex-1 pb-0.5 text-end" aria-live="polite">
+                <div className="text-xs text-muted-foreground">{short > 0 ? t('Still missing') : t('Change')}</div>
+                <div className={cn('text-2xl font-bold leading-8 tabular-nums', short > 0 ? 'text-destructive' : 'text-success')}>{formatAmount(short || change)}</div>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-end gap-2">
+                {method === 'mixed' && <Amount id="pay-part" label={t('Cash')} value={payment.cashPart} placeholder={`< ${formatAmount(total)}`} onChange={(cashPart) => setPay({ cashPart })} />}
+                <label htmlFor="pay-transfer" className="min-w-0 flex-1 text-xs text-muted-foreground">
+                  {t('Transfer number')}
+                  <Input id="pay-transfer" dir="ltr" autoComplete="off" value={payment.transfer} onChange={(e) => setPay({ transfer: e.target.value })}
+                    placeholder={t('from the message')} className="mt-0.5 h-10 text-base font-semibold tabular-nums text-foreground placeholder:text-xs placeholder:font-normal rtl:text-right" />
+                </label>
+                {method === 'bank_transfer' && <Amount id="pay-received" label={t('Arrived, if more')} value={payment.received} placeholder={formatAmount(total)} onChange={(received) => setPay({ received })} />}
+              </div>
+              {method === 'bank_transfer' && short > 0 && <p className="text-end text-xs font-medium text-destructive">{t('Still missing')}: {formatAmount(short)}</p>}
+              {method === 'mixed' && missing !== 'cash part' && (
+                <p className="flex items-baseline justify-between text-sm">{t('The rest by bank')} <b className="text-xl tabular-nums">{formatAmount(byBank)}</b></p>
+              )}
+              {method === 'bank_transfer' && change > 0 && (
+                <p className="flex items-baseline justify-between text-sm">{t('Cash back to the customer')} <b className="text-xl tabular-nums text-success">{formatAmount(change)}</b></p>
+              )}
+              {drawer.problem && <p role="alert" className="rounded-md bg-destructive/10 px-2.5 py-1.5 text-xs font-medium text-destructive">{drawer.problem}</p>}
+              {used && isUsed && (
+                <div role="alert" className="rounded-md bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive">
+                  <b>{used.transaction_number
+                    ? t('This transfer has already paid for sale {{number}}.', { number: isolated(used.transaction_number) })
+                    : t('Cash was already handed out for this transfer.')}</b>{' '}
+                  {t('{{amount}}, {{when}}. Ask to see the message again.', { amount: formatAmount(used.amount), when: isolated(whenText(used.created_at)) })}
+                  <Button size="sm" variant="outline" className="mt-1.5 flex h-8 text-foreground" onClick={() => setPaysBoth(payment.transfer)} type="button">{t('It pays both')}</Button>
+                </div>
+              )}
+            </>
           )}
-          {method === 'bank_transfer' && change > 0 && (
-            <p className="flex items-baseline justify-between text-sm">{t('Cash back to the customer')} <b className="text-xl tabular-nums text-success">{formatAmount(change)}</b></p>
-          )}
-          {drawer.problem && <p role="alert" className="rounded-md bg-destructive/10 px-2.5 py-1.5 text-xs font-medium text-destructive">{drawer.problem}</p>}
-          {used && isUsed && (
-            <div role="alert" className="rounded-md bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive">
-              <b>{used.transaction_number
-                ? t('This transfer has already paid for sale {{number}}.', { number: isolated(used.transaction_number) })
-                : t('Cash was already handed out for this transfer.')}</b>{' '}
-              {t('{{amount}} on {{when}}. Ask to see the message again.', { amount: formatAmount(used.amount), when: isolated(whenText(used.created_at)) })}
-              <Button size="sm" variant="outline" className="mt-1.5 flex h-8 text-foreground" onClick={() => setPaysBoth(payment.transfer)} type="button">{t('It pays both')}</Button>
+
+          {isMore && (
+            <div className="flex flex-wrap gap-2 [&>label]:basis-[calc(50%-0.25rem)]">
+              {mayDiscount && <Amount id="pay-discount" label={t('Discount on everything')} value={extras.discount} max={net} onChange={(discount) => setExtras({ discount })} />}
+              {([['customer', 'Customer'], ['phone', 'Phone'], ['notes', 'Notes']] as const).map(([field, label]) => (
+                <label key={field} className="min-w-0 flex-1 text-xs text-muted-foreground">
+                  {t(label)}
+                  <Input value={extras[field]} autoComplete="off" onChange={(e) => setExtras({ [field]: e.target.value })} className="mt-0.5 h-10 text-foreground" />
+                </label>
+              ))}
             </div>
           )}
         </>
       )}
-
-      {isMore && (
-        <div className="flex flex-wrap gap-2 [&>label]:basis-[calc(50%-0.25rem)]">
-          {mayDiscount && <Amount id="pay-discount" label={t('Discount on everything')} value={extras.discount} max={net} onChange={(discount) => setExtras({ discount })} />}
-          {([['customer', 'Customer'], ['phone', 'Phone'], ['notes', 'Notes']] as const).map(([field, label]) => (
-            <label key={field} className="min-w-0 flex-1 text-xs text-muted-foreground">
-              {t(label)}
-              <Input value={extras[field]} autoComplete="off" onChange={(e) => setExtras({ [field]: e.target.value })} className="mt-0.5 h-10 text-foreground" />
-            </label>
-          ))}
-        </div>
-      )}
-
-      </>}
 
       {error && <p role="alert" className="rounded-md bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive">{error}</p>}
 
