@@ -110,6 +110,7 @@ export class AuditRepository implements IAuditRepository {
     const result = await this.base.run(
       `DELETE FROM audit_logs
        WHERE created_at < datetime('now', 'localtime', ?)
+         AND NOT EXISTS (SELECT 1 FROM transactions WHERE id = (SELECT MAX(id) FROM transactions) AND created_at < datetime('now', 'localtime', '-60 days'))
          AND (table_name IS NULL OR table_name = 'held_sales' OR action IN ('LOGIN', 'LOGOUT'))`,
       [`-${days} days`]
     );

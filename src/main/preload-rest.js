@@ -832,6 +832,9 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     getDevices: async () => get('/api/v1/live/devices'),
     /** How far the clock of the main device is ahead of this one, in milliseconds. */
     getClockOffset: async () => clockOffset,
+    getClockDoubt: async () => get('/api/v1/live/clock'),
+    confirmClock: async () => post('/api/v1/live/clock/confirm'),
+    openClock: async () => ipcRenderer.invoke('clock:open'),
   },
 
   // ════════════════════════════════════════

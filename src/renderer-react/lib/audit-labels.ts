@@ -123,6 +123,7 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   DELETE_RECURRING_EXPENSE: 'Recurring Expense Deleted',
 
   UPDATE_SETTING:           'Setting Updated',
+  CONFIRM_CLOCK:            'Date Confirmed',
   MANUAL_BACKUP:            'Backup Created',
   AUTO_BACKUP:              'Automatic Backup Created',
   RESTORE_BACKUP:           'Backup Restored',
@@ -188,6 +189,7 @@ export const FIELD_LABELS: Record<string, string> = {
   cash_amount: 'Cash Amount', bank_amount: 'Bank Amount', bank_name: 'Bank Name', reference_number: 'Reference Number',
   payment: 'Payment Method', payment_method: 'Payment Method', item_count: 'Number of Items', differences: 'Differences', adjusted: 'Stock Adjusted', left_out: 'Left Out', counted_at: 'Counted At',
   order_by: 'Counting Order', part_size: 'Products per Part', count_again: 'To Be Counted Again',
+  computer_date: 'Date of the Computer', last_sale: 'Last Sale',
   opening_amount: 'Opening Amount', expected_cash: 'Expected Cash', actual_cash: 'Actual Cash', variance: 'Variance', variance_type: 'Result',
 
   // Purchases

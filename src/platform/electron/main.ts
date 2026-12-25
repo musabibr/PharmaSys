@@ -645,6 +645,7 @@ app.whenReady().then(async () => {
 
     registerPdfSaving();
     registerWindowBar(isDev);
+    ipcMain.handle('clock:open', () => shell.openExternal('ms-settings:dateandtime'));
 
     // ── IPC handler for device config (available in all modes) ───────────
     ipcMain.handle('device:getConfig', () => ({

@@ -95,6 +95,15 @@ export function nowLocal(): string {
   return `${toLocalISODate(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 }
 
+/** 2026-12-24 as it is read here: 24/12/2026. Slashes, because hyphens turn a date around in Arabic text. */
+export const dayText = (iso: string | null | undefined): string => {
+  const [, y, m, d] = /^(\d{4})-(\d\d)-(\d\d)/.exec(iso ?? '') ?? [];
+  return y ? `${d}/${m}/${y}` : iso ?? '';
+};
+
+/** The time in a timestamp of the database: 14:57. */
+export const timeText = (iso: string | null | undefined): string => /\d[T ](\d\d:\d\d)/.exec(iso ?? '')?.[1] ?? '';
+
 /** Number of days (28–31) in a 1-based month. */
 export function daysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();

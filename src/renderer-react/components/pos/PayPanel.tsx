@@ -5,6 +5,7 @@ import type { PaymentMethod, TransferUse } from '@/api/types';
 import { usePermission } from '@/hooks/usePermission';
 import type { CheckoutForm } from '@/lib/checkout';
 import { cn, formatAmount, formatCurrency, isolated } from '@/lib/utils';
+import { whenText } from '@/lib/when';
 import { useAuthStore } from '@/stores/auth.store';
 import { cartTotals, useCartStore, type CartItem } from '@/stores/cart.store';
 import { useSettingsStore } from '@/stores/settings.store';
@@ -274,7 +275,7 @@ export function PayPanel({ shiftOpen, onOpenShift, onFinish, onHold, onLeave, ha
               <b>{used.transaction_number
                 ? t('This transfer has already paid for sale {{number}}.', { number: isolated(used.transaction_number) })
                 : t('Cash was already handed out for this transfer.')}</b>{' '}
-              {t('{{amount}} on {{when}}. Ask to see the message again.', { amount: formatAmount(used.amount), when: isolated(`${used.created_at.slice(8, 10)}/${used.created_at.slice(5, 7)} ${used.created_at.slice(11, 16)}`) })}
+              {t('{{amount}} on {{when}}. Ask to see the message again.', { amount: formatAmount(used.amount), when: isolated(whenText(used.created_at)) })}
               <Button size="sm" variant="outline" className="mt-1.5 flex h-8 text-foreground" onClick={() => setPaysBoth(payment.transfer)} type="button">{t('It pays both')}</Button>
             </div>
           )}

@@ -353,6 +353,12 @@ export interface Shift {
   total_expenses?: number;
 }
 
+/** The date of the main computer and the day of the last sale, when the two can't both be right. */
+export interface ClockDoubt {
+  now: string;
+  last_sale: string;
+}
+
 // ─── Expense ───
 
 export interface ExpenseCategory {

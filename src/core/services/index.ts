@@ -19,6 +19,7 @@ import { TransactionService } from './transaction.service';
 import { ShiftService }       from './shift.service';
 import { ExpenseService }     from './expense.service';
 import { CashExchangeService } from './cash-exchange.service';
+import { ClockService }            from './clock.service';
 import { HeldSaleService }    from './held-sale.service';
 import { ReportService }      from './report.service';
 import { DashboardService }   from './dashboard.service';
@@ -46,6 +47,7 @@ export class ServiceContainer {
   private _shift?:      ShiftService;
   private _expense?:    ExpenseService;
   private _cashExchange?: CashExchangeService;
+  private _clock?: ClockService;
   private _heldSale?:   HeldSaleService;
   private _report?:     ReportService;
   private _dashboard?:  DashboardService;
@@ -143,8 +145,13 @@ export class ServiceContainer {
       this.bus,
       this.repos.settings,
       this.repos.audit,
-      this.cashExchange
+      this.cashExchange,
+      this.clock,
     ));
+  }
+
+  get clock(): ClockService {
+    return (this._clock ??= new ClockService(this.repos.transaction, this.repos.settings, this.bus));
   }
 
   get shift(): ShiftService {
@@ -221,7 +228,8 @@ export class ServiceContainer {
       this.repos.recurringExpense,
       this.repos.expense,
       this.repos.settings,
-      this.bus
+      this.bus,
+      this.clock,
     ));
   }
 

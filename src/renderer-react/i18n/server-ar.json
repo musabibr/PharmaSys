@@ -422,5 +422,6 @@
   "Discount": "الخصم",
   "Customer": "العميل",
   "The price of \"{{1}}\" was changed to {{2}} by somebody else in the meantime.": "غيّر شخص آخر سعر \"{{1}}\" إلى {{2}} في هذه الأثناء.",
-  "The price of \"{{1}}\" was changed to {{2}} by somebody else in the meantime. Changed like this: {{3}} products.": "غيّر شخص آخر سعر \"{{1}}\" إلى {{2}} في هذه الأثناء. المنتجات التي تغيّرت هكذا: {{3}}."
+  "The price of \"{{1}}\" was changed to {{2}} by somebody else in the meantime. Changed like this: {{3}} products.": "غيّر شخص آخر سعر \"{{1}}\" إلى {{2}} في هذه الأثناء. المنتجات التي تغيّرت هكذا: {{3}}.",
+  "The main computer says it is {{1}}, but the last sale was on {{2}}. Correct the date in Windows first.": "تاريخ الجهاز الرئيسي هو {{1}}، لكن آخر عملية بيع كانت في {{2}}. صحّح التاريخ في ويندوز أولًا."
 }

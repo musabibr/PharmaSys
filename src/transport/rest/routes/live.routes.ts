@@ -28,5 +28,14 @@ export function liveRoutes(services: ServiceContainer): Router {
     res.json({ data: services.live.devices });
   }));
 
+  router.get('/clock', requireAuth, handle(async (_req, res) => {
+    res.json({ data: await services.clock.getDoubt() });
+  }));
+
+  router.post('/clock/confirm', requireAdmin, handle(async (req, res) => {
+    await services.clock.confirm(req.user!.id);
+    res.json({ data: await services.clock.getDoubt() });
+  }));
+
   return router;
 }

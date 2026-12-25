@@ -2731,5 +2731,16 @@
   "Put all old prices back": "أعد كل الأسعار القديمة",
   "Save prices ({{count}})": "احفظ الأسعار ({{count}})",
   "What you typed here last time is still here: {{count}} row(s).": "ما كتبته هنا في المرة السابقة ما زال موجودًا. الصفوف: {{count}}.",
-  "These sound or look like it.": "هذه أسماء قريبة منه في النطق أو الكتابة."
+  "These sound or look like it.": "هذه أسماء قريبة منه في النطق أو الكتابة.",
+  "Date Confirmed": "تأكيد التاريخ",
+  "Date of the Computer": "تاريخ الجهاز",
+  "Last Sale": "آخر عملية بيع",
+  "Is this the right day?": "هل هذا هو اليوم الصحيح؟",
+  "After a power cut, the clock of a computer can start again years ago. With a wrong date, expired medicine could be sold, and sales would be missing in the reports.": "بعد انقطاع الكهرباء قد ترجع ساعة الجهاز سنوات إلى الوراء. ومع تاريخ خاطئ قد تُباع أدوية منتهية الصلاحية وتغيب المبيعات عن التقارير.",
+  "The main computer says": "تاريخ الجهاز الرئيسي",
+  "The last sale was on": "آخر عملية بيع كانت في",
+  "Set the date in Windows on the main computer. As soon as it is right, PharmaSys goes on by itself.": "اضبط التاريخ في ويندوز على الجهاز الرئيسي. وما إن يصبح صحيحًا حتى يتابع PharmaSys وحده.",
+  "Open the clock settings": "افتح إعدادات الساعة",
+  "The date is right": "التاريخ صحيح",
+  "If the date is right, an administrator has to confirm it.": "إن كان التاريخ صحيحًا فيجب أن يؤكده المدير."
 }

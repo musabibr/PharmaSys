@@ -215,6 +215,7 @@ export interface ITransactionItemInsertData {
 
 export interface ITransactionRepository {
   getAll(filters: TransactionFilters): Promise<PaginatedResult<Transaction>>;
+  getLast(): Promise<{ id: number; created_at: string } | undefined>;
   getById(id: number): Promise<Transaction | undefined>;
   getItems(transactionId: number): Promise<TransactionItem[]>;
   getIdByCart(cartId: string): Promise<number | undefined>;

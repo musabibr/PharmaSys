@@ -857,6 +857,12 @@ contextBridge.exposeInMainWorld('api', answersFailures({
         getDevices: () =>
             invoke('live:getDevices'),
         getClockOffset: async () => 0,
+        getClockDoubt: () =>
+            invoke('clock:getDoubt'),
+        confirmClock: () =>
+            invoke('clock:confirm'),
+        openClock: () =>
+            invoke('clock:open'),
     },
 
     // ════════════════════════════════════════

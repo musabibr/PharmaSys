@@ -74,6 +74,11 @@ export class TransactionRepository implements ITransactionRepository {
     return (await this.base.getOne<{ id: number }>('SELECT id FROM transactions WHERE cart_id = ?', [cartId]))?.id;
   }
 
+  /** The one that was saved last, whatever its date says. */
+  async getLast(): Promise<{ id: number; created_at: string } | undefined> {
+    return await this.base.getOne('SELECT id, created_at FROM transactions ORDER BY id DESC LIMIT 1');
+  }
+
   async getById(id: number): Promise<Transaction | undefined> {
     const txn = await this.base.getOne<Transaction>(
       `SELECT t.*, u.username, ${RETURNED_AMOUNT_SQL} AS returned_amount

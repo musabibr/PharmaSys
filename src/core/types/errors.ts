@@ -3,6 +3,8 @@
  * Transport layers map these to HTTP status codes / IPC error responses.
  */
 
+import { dayText } from '../common/dates';
+
 export class AppError extends Error {
   public readonly statusCode: number;
   public readonly code: string;
@@ -87,6 +89,13 @@ export class NotFoundError extends AppError {
 export class ConflictError extends AppError {
   constructor(message: string) {
     super(message, 409, 'CONFLICT');
+  }
+}
+
+/** 409 — The date of the main computer is wrong, or that of the last sale */
+export class WrongClockError extends AppError {
+  constructor({ now, last_sale }: { now: string; last_sale: string }) {
+    super(`The main computer says it is ${dayText(now)}, but the last sale was on ${dayText(last_sale)}. Correct the date in Windows first.`, 409, 'WRONG_CLOCK');
   }
 }
 

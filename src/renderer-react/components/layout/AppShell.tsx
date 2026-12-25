@@ -5,6 +5,7 @@ import { Header } from './Header';
 import { PageBoundary } from './PageBoundary';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { ConnectionOverlay } from './ConnectionOverlay';
+import { WrongClock } from './WrongClock';
 import { useClockCheck } from '@/hooks/useClockCheck';
 import { useIdleLock } from '@/hooks/useIdleLock';
 import { useLiveUpdates } from '@/hooks/useLiveUpdates';
@@ -44,6 +45,7 @@ export function AppShell() {
         open={changePasswordOpen}
         onOpenChange={setChangePasswordOpen}
       />
+      <WrongClock />
       <ConnectionOverlay />
     </div>
   );

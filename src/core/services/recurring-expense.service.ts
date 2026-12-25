@@ -2,6 +2,7 @@ import type { RecurringExpenseRepository } from '../repositories/sql/recurring-e
 import type { ExpenseRepository }          from '../repositories/sql/expense.repository';
 import type { SettingsRepository }         from '../repositories/sql/settings.repository';
 import type { EventBus }                   from '../events/event-bus';
+import type { ClockService } from './clock.service';
 import type {
   RecurringExpense, CreateRecurringExpenseInput, GenerationPreviewItem,
 } from '../types/models';
@@ -53,7 +54,8 @@ export class RecurringExpenseService {
     private readonly repo:         RecurringExpenseRepository,
     private readonly expenseRepo:  ExpenseRepository,
     private readonly settingsRepo: SettingsRepository,
-    private readonly bus:          EventBus
+    private readonly bus:          EventBus,
+    private readonly clock?:       ClockService,
   ) {}
 
   async getAll(): Promise<RecurringExpense[]> {
@@ -228,6 +230,7 @@ export class RecurringExpenseService {
       console.warn('[RecurringExpenses] Waiting for the correction of past records; nothing booked.');
       return 0;
     }
+    if (await this.clock?.getDoubt()) return 0; // or years of rent would be booked with a clock that is ahead
     const today = todayLocalISO();
     return await this.repo.inTransaction(async () => {
       let count = 0;

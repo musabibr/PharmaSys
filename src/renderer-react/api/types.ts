@@ -4,9 +4,9 @@ import type {
   Batch, BulkCreateProductInput, CorrectedCount, CountableProduct, CountEntry, CountPart, CountPartDetails, CountRound, CountRoundDetails,
   CountRoundInput, CountRoundSummary, CreateBatchInput, CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry, FinishCount, ImportedRow,
   LookAlikePair, LookAlikeProduct, MergeOptions, MissingProduct, ProductMerge, UpdateBatchInput,
-  ArrivedItem, LowProduct, NeededItem, NeededItemInput, NeededUnit, TransferUse, HeldCart,
+  ArrivedItem, ClockDoubt, LowProduct, NeededItem, NeededItemInput, NeededUnit, TransferUse, HeldCart,
 } from '../../core/types/models';
-export type { ArrivedItem, Batch, BulkCreateProductInput, ImportedRow, LowProduct, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge, TransferUse };
+export type { ArrivedItem, Batch, BulkCreateProductInput, ClockDoubt, ImportedRow, LowProduct, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge, TransferUse };
 
 // ─── Domain types (public-facing subset from core/types/models.ts) ──────────
 // These are duplicated from the backend to decouple the Vite build pipeline.
@@ -1410,6 +1410,12 @@ export interface PharmaSysApi {
     getDevices(): Promise<ConnectedDevice[]>;
     /** How far the clock of the main device is ahead of this one, in milliseconds. */
     getClockOffset(): Promise<number>;
+    /** The date of the main device and the last sale, if both can't be right. */
+    getClockDoubt(): Promise<ClockDoubt | null>;
+    /** The date of the main device is right. Administrators only. */
+    confirmClock(): Promise<ClockDoubt | null>;
+    /** The clock settings of Windows on this computer. */
+    openClock(): Promise<void>;
   };
 
   discovery: {

@@ -6,6 +6,7 @@ import type { BaseRepository }        from '../repositories/sql/base.repository'
 import { AuditRepository }            from '../repositories/sql/audit.repository';
 import type { SettingsRepository }    from '../repositories/sql/settings.repository';
 import type { CashExchangeService }   from './cash-exchange.service';
+import type { ClockService } from './clock.service';
 import type { EventBus }              from '../events/event-bus';
 import type {
   Transaction, TransactionItem, TransactionFilters, PaginatedResult,
@@ -50,6 +51,7 @@ export class TransactionService {
     private readonly settingsRepo?: SettingsRepository,
     private readonly auditRepo?:  AuditRepository,
     private readonly cashExchangeService?: CashExchangeService,
+    private readonly clock?:     ClockService,
   ) {}
 
   private async _shiftsEnabled(): Promise<boolean> {
@@ -92,6 +94,7 @@ export class TransactionService {
     Validate.id(userId, 'User');
     const earlier = await this._soldBefore(input, userId);
     if (earlier) return earlier;
+    await this.clock?.check();
     if (!input.items || input.items.length === 0) {
       throw new ValidationError('Sale must contain at least one item', 'items');
     }
@@ -165,6 +168,7 @@ export class TransactionService {
     if (!data.items || data.items.length === 0) {
       throw new ValidationError('Return must contain at least one item', 'items');
     }
+    await this.clock?.check();
 
     return await this.base.inTransaction(async () => {
       const original = await this._getReturnableSale(data.original_transaction_id, userId, userRole);

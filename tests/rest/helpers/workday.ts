@@ -117,6 +117,8 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('shifts.getLastCash');
   await ask('shifts.getCurrent');
   await ask('connection.getDevices');
+  await ask('connection.getClockDoubt');
+  await ask('connection.confirmClock');
   const { id: shiftId } = await ask('shifts.open', 10_000);
   await ask('shifts.updateOpeningAmount', shiftId, 20_000, 'miscounted');
   await ask('shifts.getCurrent');

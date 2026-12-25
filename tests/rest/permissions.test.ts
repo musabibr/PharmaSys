@@ -72,7 +72,7 @@ describe('every method', () => {
 
     // Open to everyone who works here: selling needs it, and whoever finds a shelf empty writes it down.
     expect(Object.keys(onServer).filter((m) => onServer[m] === 'nothing special')).toEqual([
-      'app.info', 'categories.getAll', 'orderList.add', 'orderList.addMany', 'orderList.getAll', 'orderList.getLow', 'orderList.remove',
+      'app.info', 'categories.getAll', 'connection.getClockDoubt', 'orderList.add', 'orderList.addMany', 'orderList.getAll', 'orderList.getLow', 'orderList.remove',
       'orderList.restore', 'orderList.update', 'products.findByBarcode', 'products.getAll', 'products.getById', 'products.getList',
       'products.getReplacements', 'products.search', 'settings.get', 'settings.getAll', 'shifts.getCurrent', 'shifts.getLastCash',
     ]);

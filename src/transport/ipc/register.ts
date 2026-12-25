@@ -61,5 +61,10 @@ export function registerAllHandlers(
   registerCycleCountHandlers(router, services);
   registerPurchaseOrderHandlers(router, services);
   router.handle('live:getDevices', async () => services.live.devices, { adminOnly: true });
+  router.handle('clock:getDoubt', async () => await services.clock.getDoubt());
+  router.handle('clock:confirm', async (user) => {
+    await services.clock.confirm(user!.id);
+    return await services.clock.getDoubt();
+  }, { adminOnly: true });
   return router;
 }
