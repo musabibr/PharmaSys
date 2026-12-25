@@ -5,7 +5,7 @@ import { api } from '@/api';
 import type { Batch, StockOverviewRow } from '@/api/types';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { usePermission } from '@/hooks/usePermission';
-import { expiryTone, lasts, SOON_DAYS, TONE_CLASS } from '@/lib/expiry-words';
+import { expiryTone, lasts, soonDays, TONE_CLASS } from '@/lib/expiry-words';
 import { cn, formatQuantity } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -39,7 +39,7 @@ export function BatchesTab({ startWith = 'all' }: { startWith?: 'all' | 'expiry'
   const load = useCallback(async () => {
     try {
       const [rows, expired, soon] = await Promise.all([
-        canViewBatches ? api.batches.getOverview() : [], api.batches.getExpired(), api.batches.getExpiring(SOON_DAYS),
+        canViewBatches ? api.batches.getOverview() : [], api.batches.getExpired(), api.batches.getExpiring(soonDays()),
       ]);
       setData({ rows, expired, soon });
       setError('');
@@ -85,7 +85,7 @@ export function BatchesTab({ startWith = 'all' }: { startWith?: 'all' | 'expiry'
   const chips: Array<[Chip, string, number]> = [
     ...(canViewBatches ? [['all', t('All'), byChip.all.length] as [Chip, string, number]] : []),
     ['expired', t('Expired'), data?.expired.length ?? 0],
-    ['soon', t('Within 3 months'), data?.soon.length ?? 0],
+    ['soon', t('Within {{count}} days', { count: soonDays() }), data?.soon.length ?? 0],
     ...(canViewBatches ? [['low', t('Running low'), byChip.low.length], ['out', t('Sold out'), byChip.out.length]] as Array<[Chip, string, number]> : []),
   ];
   const chipRow = (

@@ -2326,7 +2326,6 @@
   "Another reason": "سبب آخر",
   "Only this batch changes its price. To change it for all, use \"Change price\".": "يتغيّر سعر هذه الدفعة فقط. لتغييره لكل الدفعات استخدم «تغيير السعر».",
   "Add to stock": "إضافة إلى المخزون",
-  "Within 3 months": "خلال 3 أشهر",
   "Running low": "قاربت على النفاد",
   "Name, barcode or batch number": "الاسم أو الباركود أو رقم الدفعة",
   "Nothing found. Try part of the name, or scan the pack.": "لا توجد نتائج. جرّب جزءًا من الاسم، أو امسح باركود العبوة.",
@@ -2336,12 +2335,10 @@
   "Save the price": "حفظ السعر",
   "Batches taken out of stock: {{n}}": "الدفعات التي أُخرجت من المخزون: {{n}}",
   "Expired goods still in stock": "بضاعة منتهية الصلاحية ما زالت في المخزون",
-  "Expires within 3 months": "تنتهي صلاحيتها خلال 3 أشهر",
   "They cannot be sold. Take them off the shelf, then take them out here.": "لا يمكن بيعها. أزلها من الرف، ثم أخرجها من المخزون هنا.",
   "Put these at the front and sell them first.": "ضعها في المقدمة وبِعها أولًا.",
   "Take out {{product}}": "إخراج {{product}}",
   "Nothing expired is left in stock.": "لا توجد بضاعة منتهية الصلاحية في المخزون.",
-  "Nothing expires within 3 months.": "لا شيء تنتهي صلاحيته خلال 3 أشهر.",
   "Take the ticked batches out of stock ({{n}})": "إخراج الدفعات المحددة من المخزون ({{n}})",
   "The batch is on sale again": "عادت الدفعة إلى البيع",
   "Delete this empty batch?": "حذف هذه الدفعة الفارغة؟",
@@ -2769,5 +2766,9 @@
   "Money From": "مصدر المال",
   "The drawer": "الدرج",
   "Own Pocket": "من جيبه",
-  "An Installment on the Same Day": "قسط في اليوم نفسه"
+  "An Installment on the Same Day": "قسط في اليوم نفسه",
+  "Within {{count}} days": "خلال {{count}} يوم",
+  "Expires within {{count}} days": "تنتهي صلاحيتها خلال {{count}} يوم",
+  "Nothing expires within {{count}} days.": "لا شيء تنتهي صلاحيته خلال {{count}} يوم.",
+  "Goods that expire within so many days are marked, so that they are sold first.": "تُميَّز البضاعة التي تنتهي صلاحيتها خلال هذا العدد من الأيام لتُباع أولًا."
 }

@@ -674,8 +674,9 @@ export class BatchService {
     });
   }
 
+  /** What expires within so many days, as many as the setting for it allows. */
   async getExpiring(days: number): Promise<Batch[]> {
-    return await this.repo.getExpiring(Math.max(1, Math.min(365, days)));
+    return await this.repo.getExpiring(numberSetting('expiry_warning_days', String(days)));
   }
 
   /** Every product with what lies on its shelf, for the batches screen. */

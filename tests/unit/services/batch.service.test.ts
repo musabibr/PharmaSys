@@ -453,25 +453,11 @@ describe('BatchService', () => {
   // getExpiring / getExpired
   // ═══════════════════════════════════════════════════════════════════════════
   describe('getExpiring', () => {
-    it('delegates to repo with clamped days', async () => {
+    it.each([[0, 0], [30, 30], [3650, 3650], [3651, 90], [-1, 90], [NaN, 90]])('takes %s days as %s: what the setting allows, or else its default', async (asked, days) => {
       const { svc, batchRepo } = createService();
       batchRepo.getExpiring.mockResolvedValue([sampleBatch]);
-      await svc.getExpiring(30);
-      expect(batchRepo.getExpiring).toHaveBeenCalledWith(30);
-    });
-
-    it('clamps days to minimum 1', async () => {
-      const { svc, batchRepo } = createService();
-      batchRepo.getExpiring.mockResolvedValue([]);
-      await svc.getExpiring(0);
-      expect(batchRepo.getExpiring).toHaveBeenCalledWith(1);
-    });
-
-    it('clamps days to maximum 365', async () => {
-      const { svc, batchRepo } = createService();
-      batchRepo.getExpiring.mockResolvedValue([]);
-      await svc.getExpiring(999);
-      expect(batchRepo.getExpiring).toHaveBeenCalledWith(365);
+      expect(await svc.getExpiring(asked)).toEqual([sampleBatch]);
+      expect(batchRepo.getExpiring).toHaveBeenCalledWith(days);
     });
   });
 

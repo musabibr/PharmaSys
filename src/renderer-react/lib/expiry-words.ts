@@ -1,11 +1,13 @@
 /** Expiry dates in words, so that nobody has to work out how long goods will last. */
+import { useSettingsStore } from '@/stores/settings.store';
 import { EXPIRY_NOTES } from './labels';
 import { monthText } from './when';
 import { daysBetweenISO, todayLocalISO } from '../../core/common/dates';
 import { isExpired, isNoExpiry, normalizeExpiry } from '../../core/common/expiry';
+import { numberSetting } from '../../core/common/number-settings';
 
-/** Sell these first. */
-export const SOON_DAYS = 90;
+/** What expires within so many days is sold first. The number is in Settings. */
+export const soonDays = (): number => numberSetting('expiry_warning_days', useSettingsStore.getState().settings.expiry_warning_days);
 const IN_DAYS = 60;
 const IN_MONTHS = 24;
 
@@ -17,7 +19,7 @@ export type ExpiryTone = 'expired' | 'soon' | 'fine' | 'never';
 export function expiryTone(iso: string, today = todayLocalISO()): ExpiryTone {
   if (isNoExpiry(iso)) return 'never';
   if (iso < today) return 'expired';
-  return daysBetweenISO(today, iso) <= SOON_DAYS ? 'soon' : 'fine';
+  return daysBetweenISO(today, iso) <= soonDays() ? 'soon' : 'fine';
 }
 
 export const TONE_CLASS: Record<ExpiryTone, string> = {

@@ -4,7 +4,7 @@ import { Loader2, Printer } from 'lucide-react';
 import { api } from '@/api';
 import type { Batch } from '@/api/types';
 import { useAnyPermission, usePermission } from '@/hooks/usePermission';
-import { expiryTone, howFar, TONE_CLASS } from '@/lib/expiry-words';
+import { expiryTone, howFar, soonDays, TONE_CLASS } from '@/lib/expiry-words';
 import { cn, formatCurrency, formatExpiryMMYY, formatQuantity } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { stockCost } from '../../../../core/common/batch-prices';
@@ -19,7 +19,7 @@ interface ExpiryListProps {
   onSaved: (text: string, undoId: string) => void;
 }
 
-/** All batches that have expired, or will within three months. */
+/** All batches that have expired, or soon will. */
 export function ExpiryList({ expired, batches, onOpen, onSaved }: ExpiryListProps) {
   const { t, i18n } = useTranslation();
   const canTakeOut = useAnyPermission(['inventory.batches.damage', 'inventory.batches.adjust']) && expired;
@@ -27,6 +27,7 @@ export function ExpiryList({ expired, batches, onOpen, onSaved }: ExpiryListProp
   const [kept, setKept] = useState<ReadonlySet<number>>(new Set()); // everything else is taken out
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const title = expired ? t('Expired goods still in stock') : t('Expires within {{count}} days', { count: soonDays() });
 
   const chosen = batches.filter((b) => !kept.has(b.id));
   const cost = (list: Batch[]) => list.reduce((sum, b) => sum + stockCost(b, b.conversion_factor ?? 1), 0);
@@ -53,13 +54,13 @@ export function ExpiryList({ expired, batches, onOpen, onSaved }: ExpiryListProp
     <div className="flex h-full flex-col gap-3">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">{expired ? t('Expired goods still in stock') : t('Expires within 3 months')}</h2>
+          <h2 className="text-lg font-semibold">{title}</h2>
           <p className="text-sm text-muted-foreground">
             {expired ? t('They cannot be sold. Take them off the shelf, then take them out here.') : t('Put these at the front and sell them first.')}
           </p>
         </div>
         <Button variant="outline" size="icon" disabled={batches.length === 0} title={t('Print this list')} aria-label={t('Print this list')}
-          onClick={() => printExpiry(expired ? t('Expired goods still in stock') : t('Expires within 3 months'), batches, canViewCosts, t, i18n.language)}>
+          onClick={() => printExpiry(title, batches, canViewCosts, t, i18n.language)}>
           <Printer className="h-4 w-4" />
         </Button>
       </div>
@@ -85,7 +86,7 @@ export function ExpiryList({ expired, batches, onOpen, onSaved }: ExpiryListProp
           </li>
         ))}
         {batches.length === 0 && (
-          <li className="py-10 text-center text-sm text-success">{expired ? t('Nothing expired is left in stock.') : t('Nothing expires within 3 months.')}</li>
+          <li className="py-10 text-center text-sm text-success">{expired ? t('Nothing expired is left in stock.') : t('Nothing expires within {{count}} days.', { count: soonDays() })}</li>
         )}
       </ul>
 

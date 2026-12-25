@@ -1,3 +1,4 @@
+jest.mock('@/api', () => ({ api: {} }));
 import { findProducts, isLow, isSearched, opensOn, productsByChip, shelfOf, usualPrice } from '@/components/inventory/batches/shelf';
 import { expiryNote, expiryTone, howFar } from '@/lib/expiry-words';
 import type { Batch, StockOverviewRow } from '@/api/types';

@@ -124,6 +124,13 @@ describe('on the last day of its expiry date', () => {
     expect(await seen()).toEqual({ ...before, expired_count: before.expired_count + 1, listedExpired: true });
   });
 
+  it('the list of what expires soon goes as far as the setting allows', async () => {
+    const { batchIds: [id] } = await till.stock({ price: 1000, batches: [5] });
+    await ctx.repos.base.exec(`UPDATE batches SET expiry_date = '${addDaysISO(todayLocalISO(), 500)}' WHERE id = ${id}`);
+    const listed = async (days: number) => (await ctx.services.batch.getExpiring(days)).some((b) => b.id === id);
+    expect([await listed(499), await listed(500), await listed(3650)]).toEqual([false, true, true]);
+  });
+
   it('new stock goes on sale, and the day after into quarantine', async () => {
     const { product } = await till.stock({ price: 1000, batches: [] });
     const status = async (at: Date) => {

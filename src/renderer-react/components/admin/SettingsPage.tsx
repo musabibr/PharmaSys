@@ -927,6 +927,7 @@ export function SettingsPage() {
                       value={expiryWarningDays}
                       onChange={(e) => setExpiryWarningDays(e.target.value)}
                     />
+                    <p className="text-xs text-muted-foreground">{t('Goods that expire within so many days are marked, so that they are sold first.')}</p>
                   </div>
                 </div>
 
