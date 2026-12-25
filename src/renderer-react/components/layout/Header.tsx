@@ -55,7 +55,7 @@ const BREADCRUMB_MAP: Record<string, string> = {
   '/cash-exchanges': 'Cash Exchanges',
   '/device-setup': 'Device Setup',
   '/inventory/quick-entry': 'Quick Stock Entry',
-  '/inventory/price-update': 'Bulk Price Update',
+  '/inventory/price-update': 'Change Prices',
 };
 
 /** The page's label: an exact route, else its section (e.g. a product's page under Inventory). */

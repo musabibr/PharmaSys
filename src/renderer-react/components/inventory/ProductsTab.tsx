@@ -636,7 +636,7 @@ export function ProductsTab() {
           {canPrice && (
             <Button size="sm" variant="outline" onClick={() => navigate('/inventory/price-update')}>
               <TrendingUp className="me-1.5 h-4 w-4" />
-              {t('Bulk Price Update')}
+              {t('Change Prices')}
             </Button>
           )}
           {canAddCategories && (

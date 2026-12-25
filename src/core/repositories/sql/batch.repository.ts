@@ -394,13 +394,14 @@ export class BatchRepository implements IBatchRepository {
               c.name AS category_name,
               COALESCE(NULLIF(p.conversion_factor, 0), 1) AS conversion_factor,
               lb.cost_per_parent AS latest_cost,
-              (SELECT ${packPriceSql('b2')}
-                 FROM batches b2
-                WHERE b2.product_id = p.id AND b2.status = 'active'
-                  AND b2.quantity_base > 0 AND b2.expiry_date >= ${TODAY_SQL}
-                ORDER BY b2.expiry_date ASC, b2.id ASC LIMIT 1) AS current_sell
+              ${packPriceSql('next')} AS current_sell, ${unitPriceSql('next')} AS current_sell_child
        FROM products p
        LEFT JOIN categories c ON p.category_id = c.id
+       JOIN batches next ON next.id = (
+              SELECT b2.id FROM batches b2
+               WHERE b2.product_id = p.id AND b2.status = 'active'
+                 AND b2.quantity_base > 0 AND b2.expiry_date >= ${TODAY_SQL}
+               ORDER BY b2.expiry_date ASC, b2.id ASC LIMIT 1)
        JOIN batches lb ON lb.id = (
               SELECT b.id FROM batches b
                WHERE b.product_id = p.id AND b.status = 'active'

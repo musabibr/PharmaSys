@@ -771,6 +771,7 @@ export class BatchService {
       conversion_factor: cf,
       basis_cost: basis,
       current_sell: p.current_sell,
+      current_sell_child: p.current_sell_child,
       new_sell_parent: newParent,
       new_sell_child: newChild,
       change_pct: changePct,
@@ -829,11 +830,11 @@ export class BatchService {
   }
 
   /**
-   * Manual (selected-products) price update: set explicit selling prices per
-   * product — parent price required, small-unit price derived by floor
-   * division when not given. All writes in one transaction, one audit event.
+   * New prices for these products, typed or filled in on the price page. A price
+   * that somebody else has changed since it was shown there (`before`) isn't
+   * overwritten: then nothing is saved, and the user looks at it again.
    */
-  async applyManualPriceUpdate(items: ManualPriceUpdateItem[], userId: number): Promise<BulkPriceUpdateResult> {
+  async applyManualPriceUpdate(items: ManualPriceUpdateItem[], userId: number): Promise<Undoable<BulkPriceUpdateResult>> {
     if (!Array.isArray(items) || items.length === 0) {
       throw new ValidationError('At least one product is required', 'items');
     }
@@ -841,43 +842,36 @@ export class BatchService {
       Validate.id(item.product_id, 'Product');
       BatchService._typedPrices(item.selling_price_parent, item.selling_price_child);
     }
+    const { result, undo_id } = await this.undoing.record(items.map((i) => i.product_id), userId, () => this._applyPrices(items, userId));
+    return { ...result, undo_id };
+  }
 
-    return await this.repo.inTransaction(async () => {
-      // D4: capture each product's price BEFORE this update so the event is
-      // reversible — previously only the new prices were recorded.
-      const currentPricing = await this.repo.getLatestBatchPricingPerProduct();
-      const priceById = new Map(currentPricing.map((p) => [p.product_id, p]));
+  private async _applyPrices(items: ManualPriceUpdateItem[], userId: number): Promise<BulkPriceUpdateResult> {
+    const now = new Map((await this.repo.getLatestBatchPricingPerProduct()).map((p) => [p.product_id, p]));
+    const changed = items.map((i) => now.get(i.product_id)).filter((p, i) => p && items[i].before !== undefined && items[i].before !== p.current_sell);
+    if (changed[0]) {
+      const text = `The price of "${changed[0].product_name}" was changed to ${changed[0].current_sell} by somebody else in the meantime.`;
+      throw new ConflictError(changed.length > 1 ? `${text} Changed like this: ${changed.length} products.` : text);
+    }
 
-      let updatedBatches = 0;
-      const oldPrices: Array<{ product_id: number; selling_price_parent: number }> = [];
-      for (const item of items) {
-        const product = await this.productRepo.getById(item.product_id);
-        if (!product) throw new NotFoundError('Product', item.product_id);
-        const { pack, unit } = BatchService._typedPrices(item.selling_price_parent, item.selling_price_child);
-        const fromPack = Money.divideToChild(pack, product.conversion_factor || 1);
-
-        const before = priceById.get(item.product_id);
-        oldPrices.push({
-          product_id: item.product_id,
-          selling_price_parent: before?.current_sell ?? 0,
-        });
-
-        updatedBatches += await this.repo.bulkUpdateSellingPrices(
-          item.product_id, pack, fromPack, unit ?? fromPack
-        );
-      }
-      this.bus.emit('entity:mutated', {
-        action: 'BULK_MANUAL_PRICE_UPDATE', table: 'batches',
-        recordId: null, userId,
-        oldValues: { products: oldPrices },
-        newValues: {
-          scope: 'bulk', updatedProducts: items.length, updatedBatches,
-          product_ids: items.map((i) => i.product_id),
-          products: items.map((i) => ({ product_id: i.product_id, selling_price_parent: i.selling_price_parent, selling_price_child: i.selling_price_child ?? null })),
-        },
-      });
-      return { updatedProducts: items.length, updatedBatches };
+    let updatedBatches = 0;
+    for (const item of items) {
+      const product = await this.productRepo.getById(item.product_id);
+      if (!product) throw new NotFoundError('Product', item.product_id);
+      const { pack, unit } = BatchService._typedPrices(item.selling_price_parent, item.selling_price_child);
+      const fromPack = Money.divideToChild(pack, product.conversion_factor || 1);
+      updatedBatches += await this.repo.bulkUpdateSellingPrices(item.product_id, pack, fromPack, unit ?? fromPack);
+    }
+    this.bus.emit('entity:mutated', {
+      action: 'BULK_MANUAL_PRICE_UPDATE', table: 'batches', recordId: null, userId,
+      oldValues: { products: items.map((i) => ({ product_id: i.product_id, selling_price_parent: now.get(i.product_id)?.current_sell ?? 0 })) },
+      newValues: {
+        scope: 'bulk', updatedProducts: items.length, updatedBatches,
+        product_ids: items.map((i) => i.product_id),
+        products: items.map((i) => ({ product_id: i.product_id, selling_price_parent: i.selling_price_parent, selling_price_child: i.selling_price_child ?? null })),
+      },
     });
+    return { updatedProducts: items.length, updatedBatches };
   }
 
   async deleteBatch(id: number, userId: number): Promise<void> {

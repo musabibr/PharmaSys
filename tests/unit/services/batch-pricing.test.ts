@@ -13,11 +13,11 @@ function createService() {
 
 const P1: LatestBatchPricing = {
   product_id: 1, product_name: 'Amoxicillin', category_id: 5, category_name: 'Antibiotics',
-  conversion_factor: 10, latest_cost: 1000, current_sell: 1150,
+  conversion_factor: 10, latest_cost: 1000, current_sell: 1150, current_sell_child: 0,
 };
 const P2: LatestBatchPricing = {
   product_id: 2, product_name: 'Vitamin C', category_id: 7, category_name: 'Supplements',
-  conversion_factor: 3, latest_cost: 1000, current_sell: 1000,
+  conversion_factor: 3, latest_cost: 1000, current_sell: 1000, current_sell_child: 0,
 };
 
 const opts = (o: Partial<BulkPriceUpdateOptions>): BulkPriceUpdateOptions => ({
@@ -45,7 +45,7 @@ describe('BatchService — bulk margin price update', () => {
 
     it('rounds to the nearest step (1 / 50 / 100)', async () => {
       const { svc, batchRepo } = createService();
-      const row = { ...P1, latest_cost: 1000, current_sell: 0 };
+      const row = { ...P1, latest_cost: 1000, current_sell: 0, current_sell_child: 0 };
       batchRepo.getLatestBatchPricingPerProduct.mockResolvedValue([row]);
 
       const r1 = await svc.previewBulkPriceUpdate(opts({ percent: 15, rounding: 1 }));
@@ -58,7 +58,7 @@ describe('BatchService — bulk margin price update', () => {
 
     it('never returns below one rounding step (min clamp)', async () => {
       const { svc, batchRepo } = createService();
-      batchRepo.getLatestBatchPricingPerProduct.mockResolvedValue([{ ...P1, latest_cost: 20, current_sell: 0 }]);
+      batchRepo.getLatestBatchPricingPerProduct.mockResolvedValue([{ ...P1, latest_cost: 20, current_sell: 0, current_sell_child: 0 }]);
       const [row] = await svc.previewBulkPriceUpdate(opts({ percent: 0, rounding: 100 }));
       expect(row.new_sell_parent).toBe(100); // 20 would round to 0 → clamped to 100
     });
@@ -171,7 +171,7 @@ describe('BatchService — bulk margin price update', () => {
 
       // derived child = floor(1000 / 3) = 333
       expect(batchRepo.bulkUpdateSellingPrices).toHaveBeenCalledWith(1, 1000, 333, 333);
-      expect(result).toEqual({ updatedProducts: 1, updatedBatches: 2 });
+      expect(result).toMatchObject({ updatedProducts: 1, updatedBatches: 2 });
     });
 
     it('uses the explicit small-unit price when provided', async () => {

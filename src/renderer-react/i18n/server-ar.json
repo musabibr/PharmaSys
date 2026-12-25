@@ -420,5 +420,7 @@
   "The transfer {{1}} has already paid for sale {{2}} ({{3}}). Ask to see the message again.": "التحويل {{1}} دُفعت به الفاتورة {{2}} من قبل ({{3}}). اطلب رؤية الرسالة مرة أخرى.",
   "Cash was already handed out for the transfer {{1}} ({{2}}). Ask to see the message again.": "سُلّم نقد مقابل التحويل {{1}} من قبل ({{2}}). اطلب رؤية الرسالة مرة أخرى.",
   "Discount": "الخصم",
-  "Customer": "العميل"
+  "Customer": "العميل",
+  "The price of \"{{1}}\" was changed to {{2}} by somebody else in the meantime.": "غيّر شخص آخر سعر \"{{1}}\" إلى {{2}} في هذه الأثناء.",
+  "The price of \"{{1}}\" was changed to {{2}} by somebody else in the meantime. Changed like this: {{3}} products.": "غيّر شخص آخر سعر \"{{1}}\" إلى {{2}} في هذه الأثناء. المنتجات التي تغيّرت هكذا: {{3}}."
 }

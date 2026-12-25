@@ -1107,6 +1107,7 @@ export interface LatestBatchPricing {
   conversion_factor: number;
   latest_cost: number;
   current_sell: number;
+  current_sell_child: number;
 }
 
 export interface BulkPriceUpdatePreviewRow {
@@ -1116,6 +1117,7 @@ export interface BulkPriceUpdatePreviewRow {
   conversion_factor: number;
   basis_cost: number;
   current_sell: number;
+  current_sell_child: number;
   new_sell_parent: number;
   new_sell_child: number;
   change_pct: number;
@@ -1132,6 +1134,8 @@ export interface ManualPriceUpdateItem {
   selling_price_parent: number;
   /** Small-unit price; derived by floor division from the parent when omitted. */
   selling_price_child?: number | null;
+  /** The price of a pack that was on the screen: refused if somebody has changed it since. */
+  before?: number;
 }
 
 // ─── Filter Types ───

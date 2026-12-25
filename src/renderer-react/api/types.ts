@@ -108,6 +108,7 @@ export interface BulkPriceUpdatePreviewRow {
   conversion_factor: number;
   basis_cost: number;
   current_sell: number;
+  current_sell_child: number;
   new_sell_parent: number;
   new_sell_child: number;
   change_pct: number;
@@ -120,6 +121,7 @@ export interface ManualPriceUpdateItem {
   product_id: number;
   selling_price_parent: number;
   selling_price_child?: number | null;
+  before?: number;
 }
 
 export interface InventoryAdjustment {
@@ -1125,7 +1127,7 @@ export interface PharmaSysApi {
     updatePricesByProduct(data: { productId: number; sellingPriceParent: number; sellingPriceChild?: number }): Promise<{ updated: number } & Undoable>;
     previewBulkPriceUpdate(opts: BulkPriceUpdateOptions): Promise<BulkPriceUpdatePreviewRow[]>;
     applyBulkPriceUpdate(opts: BulkPriceUpdateOptions): Promise<BulkPriceUpdateResult>;
-    applyManualPriceUpdate(items: ManualPriceUpdateItem[]): Promise<BulkPriceUpdateResult>;
+    applyManualPriceUpdate(items: ManualPriceUpdateItem[]): Promise<BulkPriceUpdateResult & { undo_id: string }>;
     getDeleteInfo(id: number): Promise<{ quantity_base: number; txn_count: number; adj_count: number } | undefined>;
     bulkDelete(ids: number[]): Promise<{ deleted: number[]; errors: Array<{ id: number; reason: string }> }>;
   };
