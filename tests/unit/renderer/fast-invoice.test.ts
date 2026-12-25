@@ -1,6 +1,6 @@
 /** An invoice typed by hand: what follows from the little that is typed. */
 import {
-  addLines, amountOf, becomes, blankLine, cancel, change, expiryOf, fold, fromItem, keepInvoice, keptInvoice, lineOfNeeded, lineOfProduct, marginOf,
+  addLines, amountOf, becomes, begunInvoices, blankLine, cancel, change, expiryOf, fold, fromItem, keepInvoice, keptInvoice, lineOfNeeded, lineOfProduct, marginOf,
   missing, newInvoice, newProductLine, next, open, packCost, packs, problemOf, sellPrice, smallPrice, toItem, toItems, typedQuantity, withKnown,
   type FastLine, type Field, type Pricing,
 } from '@/components/purchases/fast-invoice';
@@ -144,6 +144,17 @@ describe('going through it', () => {
     expect(invoice.lines).toMatchObject([{ productId: 1, quantity: '4', price: '4000', expiry: '06/28', per: '10' }]);
     expect(localStorage.getItem('pharmasys_purchase_draft_manual')).toBeNull();
     keepInvoice(null);
+  });
+
+  it('is known to have been begun, typed or from a file', () => {
+    expect(begunInvoices()).toEqual({ typed: false, file: false });
+    localStorage.setItem('pharmasys_purchase_draft', JSON.stringify({ step: 'review', importItems: [{ name: 'Amoxil' }] }));
+    expect(begunInvoices()).toEqual({ typed: false, file: true });
+    localStorage.setItem('pharmasys_purchase_draft_manual', JSON.stringify({ invoiceRef: 'A1' }));
+    expect(begunInvoices()).toEqual({ typed: true, file: true });
+    localStorage.removeItem('pharmasys_purchase_draft_manual');
+    localStorage.setItem('pharmasys_purchase_draft', JSON.stringify({ invoiceRef: 'A1', importItems: [] }));
+    expect(begunInvoices()).toEqual({ typed: true, file: false }); // typed on the import screen of earlier versions
   });
 });
 

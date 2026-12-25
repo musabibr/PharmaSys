@@ -394,6 +394,14 @@ export function keepInvoice(invoice: FastInvoice | null): void {
   } catch { /* nothing can be stored here */ }
 }
 
+/** Which new invoices were begun on this device and wait to be finished. */
+export function begunInvoices(): { typed: boolean; file: boolean } {
+  let isTyped = false;
+  try { isTyped = localStorage.getItem(KEY) !== null; } catch { /* nothing is stored here */ }
+  const file = readDraft(false);
+  return { typed: isTyped || !!readDraft(true) || file?.importItems.length === 0, file: !!file?.importItems.length };
+}
+
 /** The invoice somebody was typing, also from the form that earlier versions had. */
 export function keptInvoice(pricing: Pricing): FastInvoice | null {
   try {

@@ -352,6 +352,8 @@ export interface Shift {
   total_cash_drops?: number;
   /** Given to customers for a bank transfer */
   total_cash_exchanges?: number;
+  /** Paid to suppliers out of the drawer */
+  total_supplier_payments?: number;
 }
 
 export interface Expense {
@@ -728,6 +730,8 @@ export interface Purchase {
   payments?: PurchasePayment[];
   items_count?: number;
   pending_items_count?: number;
+  /** The day of the first instalment that isn't paid, in lists. */
+  next_due?: string | null;
 }
 
 export interface PurchaseItem {

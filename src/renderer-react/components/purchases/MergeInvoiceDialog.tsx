@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { GitMerge, AlertTriangle, Loader2 } from 'lucide-react';
 import { api } from '@/api';
 import type { Purchase } from '@/api/types';
-import { formatCurrency, formatDate, displayInvoiceId } from '@/lib/utils';
+import { formatAmount, formatCurrency, formatDate, displayInvoiceId } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -58,13 +58,10 @@ export function MergeInvoiceDialog({ purchase, open, onOpenChange, onMerged }: M
     setLoading(true);
     api.purchases.getAll({
       supplier_id: purchase.supplier_id,
+      payment_status: 'unpaid',
       limit: 100,
-    } as Record<string, unknown>).then(result => {
-      // Filter out: the target itself, and any paid invoices
-      const candidates = (result.data ?? []).filter(
-        p => p.id !== purchase.id && p.payment_status !== 'paid'
-      );
-      setEligible(candidates);
+    }).then(result => {
+      setEligible(result.data.filter(p => p.id !== purchase.id));
     }).catch(() => {
       setEligible([]);
     }).finally(() => {
@@ -198,7 +195,7 @@ export function MergeInvoiceDialog({ purchase, open, onOpenChange, onMerged }: M
                 <p className="font-medium text-primary">
                   {t('{{n}} invoice(s) will be merged.', { n: selectedIds.size })}
                   {' '}
-                  {t('New total: {{total}} SDG', { total: previewTotal.toLocaleString() })}
+                  {t('New total: {{total}} SDG', { total: formatAmount(previewTotal) })}
                 </p>
                 <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400">
                   <AlertTriangle className="h-3 w-3 shrink-0" />

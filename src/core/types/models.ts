@@ -345,6 +345,7 @@ export interface Shift {
   total_cash_sales?: number;
   total_cash_returns?: number;
   total_cash_exchanges?: number;
+  total_supplier_payments?: number;
   total_bank_sales?: number;
   total_bank_returns?: number;
   total_bank_exchanges?: number;
@@ -1548,6 +1549,8 @@ export interface Purchase {
   payments?: PurchasePayment[];
   items_count?: number;
   pending_items_count?: number;
+  /** The day of the first instalment that isn't paid, in lists. */
+  next_due?: string | null;
 }
 
 export interface PurchaseItem {
@@ -1904,6 +1907,10 @@ export interface PurchaseFilters {
   payment_status_exclude?: PurchasePaymentStatus;
   search?: string;
   has_pending?: boolean;
+  /** Something should have been paid before today. */
+  late?: boolean;
+  /** What is due first on top, instead of the newest. */
+  by_due?: boolean;
   page?: number;
   limit?: number;
 }

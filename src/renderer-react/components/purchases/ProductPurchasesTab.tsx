@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { Search, Download, PlusCircle, ExternalLink, AlertTriangle, Bookmark } from 'lucide-react';
+import { ArrowLeft, Search, Download, PlusCircle, ExternalLink, AlertTriangle, Bookmark } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, Tooltip as ChartTooltip, ResponsiveContainer, CartesianGrid,
 } from 'recharts';
@@ -10,7 +10,8 @@ import type { Product, ProductPurchaseHistory, Supplier } from '@/api/types';
 import { loadProducts } from '@/stores/products.store';
 import { useDebounce } from '@/hooks/useDebounce';
 import { usePermission } from '@/hooks/usePermission';
-import { formatCurrency, formatCost, formatDate, formatQuantity, cn } from '@/lib/utils';
+import { formatCurrency, formatCost, formatQuantity, cn } from '@/lib/utils';
+import { dayText } from '@/lib/when';
 import { saveSheet } from '@/lib/spreadsheet';
 import { Input } from '@/components/ui/input';
 import { DateField } from '@/components/ui/date-field';
@@ -34,6 +35,7 @@ export interface ReorderPrefill {
 
 interface Props {
   initialProductId?: number | null;
+  onBack: () => void;
   onOpenInvoice: (purchaseId: number) => void;
   onReorder?: (prefill: ReorderPrefill) => void;
 }
@@ -60,14 +62,14 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 function ChangeBadge({ pct }: { pct: number | null }) {
   if (pct === null || pct === 0) return <span className="text-muted-foreground">—</span>;
   return (
-    <span className={cn('tabular-nums', pct > 0 ? 'text-destructive' : 'text-green-600')}>
+    <span className={cn('tabular-nums', pct > 0 ? 'text-destructive' : 'text-success')}>
       {pct > 0 ? '+' : ''}{pct}%
     </span>
   );
 }
 
-/** "By product" in Purchases (PL1–PL5): every invoice line for one product. */
-export function ProductPurchasesTab({ initialProductId, onOpenInvoice, onReorder }: Props) {
+/** Every invoice line for one product: what it cost, and who was the cheapest. */
+export function ProductPurchasesTab({ initialProductId, onBack, onOpenInvoice, onReorder }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const canManagePurchases = usePermission('purchases.manage');
@@ -172,6 +174,7 @@ export function ProductPurchasesTab({ initialProductId, onOpenInvoice, onReorder
     <div className="flex h-full flex-col gap-4 overflow-auto p-4">
       {/* Search */}
       <div className="flex flex-wrap items-end gap-3">
+        <Button variant="outline" className="gap-1.5" onClick={onBack}><ArrowLeft className="h-4 w-4" />{t('All Invoices')}</Button>
         <div className="relative min-w-[16rem] flex-1">
           <Label htmlFor="pl-search" className="text-xs">{t('Product')}</Label>
           <div className="relative">
@@ -201,7 +204,7 @@ export function ProductPurchasesTab({ initialProductId, onOpenInvoice, onReorder
                   type="button"
                   role="option"
                   aria-selected={r.id === productId}
-                  className="flex w-full flex-col items-start rounded px-2 py-1.5 text-start hover:bg-accent"
+                  className="flex w-full flex-col items-start rounded px-2 py-1.5 text-start hover:bg-muted"
                   onClick={() => pickProduct(r)}
                 >
                   <span className="text-sm" dir="auto">{r.name}</span>
@@ -242,11 +245,11 @@ export function ProductPurchasesTab({ initialProductId, onOpenInvoice, onReorder
           </div>
           <div className="space-y-1">
             <Label className="text-xs">{t('From')}</Label>
-            <DateField value={startDate} onChange={(v) => setStartDate(v)} className="h-9 w-40" />
+            <DateField value={startDate} onChange={(v) => setStartDate(v)} className="w-36" />
           </div>
           <div className="space-y-1">
             <Label className="text-xs">{t('To')}</Label>
-            <DateField value={endDate} onChange={(v) => setEndDate(v)} className="h-9 w-40" />
+            <DateField value={endDate} onChange={(v) => setEndDate(v)} className="w-36" />
           </div>
           <label className="flex items-center gap-2 pb-2 text-xs">
             <Switch checked={inStockOnly} onCheckedChange={setInStockOnly} />
@@ -293,9 +296,9 @@ export function ProductPurchasesTab({ initialProductId, onOpenInvoice, onReorder
             <Stat label={t('Received')} value={units(Math.round(s.received * p.conversion_factor))}
               hint={s.bonus > 0 ? t('incl. {{count}} bonus', { count: s.bonus }) : undefined} />
             <Stat label={t('Spend')} value={formatCurrency(s.spend)} />
-            <Stat label={t('Last cost')} value={s.last_cost !== null ? formatCost(s.last_cost) : '—'} hint={s.last_date ? formatDate(s.last_date) : undefined} />
+            <Stat label={t('Last cost')} value={s.last_cost !== null ? formatCost(s.last_cost) : '—'} hint={s.last_date ? dayText(s.last_date) : undefined} />
             <Stat label={t('Average cost')} value={s.avg_effective_cost !== null ? formatCost(s.avg_effective_cost) : '—'} />
-            <Stat label={t('Lowest cost')} value={s.lowest_effective_cost !== null ? formatCost(s.lowest_effective_cost) : '—'} hint={s.lowest_cost_date ? formatDate(s.lowest_cost_date) : undefined} />
+            <Stat label={t('Lowest cost')} value={s.lowest_effective_cost !== null ? formatCost(s.lowest_effective_cost) : '—'} hint={s.lowest_cost_date ? dayText(s.lowest_cost_date) : undefined} />
             <Stat label={t('Change since first')} value={s.change_since_first_pct !== null ? `${s.change_since_first_pct > 0 ? '+' : ''}${s.change_since_first_pct}%` : '—'} />
             <Stat label={t('In stock')} value={units(p.on_hand_base)} />
             <Stat label={t('Current price')} value={formatCurrency(p.selling_price)}
@@ -309,6 +312,7 @@ export function ProductPurchasesTab({ initialProductId, onOpenInvoice, onReorder
                 <Table>
                   <TableHeader>
                     <TableRow>
+                      <TableHead className="w-10 text-center">#</TableHead>
                       <TableHead>{t('Supplier')}</TableHead>
                       <TableHead className="text-end">{t('Last cost')}</TableHead>
                       <TableHead className="text-end">{t('Effective cost')}</TableHead>
@@ -319,8 +323,9 @@ export function ProductPurchasesTab({ initialProductId, onOpenInvoice, onReorder
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {history.suppliers.map(x => (
+                    {history.suppliers.map((x, i) => (
                       <TableRow key={String(x.supplier_id)}>
+                        <TableCell className="text-center tabular-nums text-muted-foreground">{i + 1}</TableCell>
                         <TableCell>
                           <span dir="auto">{x.supplier_name ?? t('N/A')}</span>
                           {x.is_cheapest && <Badge variant="success" className="ms-2 text-[10px]">{t('Cheapest')}</Badge>}
@@ -328,7 +333,7 @@ export function ProductPurchasesTab({ initialProductId, onOpenInvoice, onReorder
                         <TableCell className="text-end tabular-nums">{formatCost(x.last_cost)}</TableCell>
                         <TableCell className="text-end tabular-nums">{formatCost(x.last_effective_cost)}</TableCell>
                         <TableCell className="whitespace-nowrap">
-                          {formatDate(x.last_date)}
+                          {dayText(x.last_date)}
                           <span className={cn('ms-1 text-[11px]', x.age_days > 90 ? 'text-amber-600' : 'text-muted-foreground')}>
                             ({t('{{count}} days ago', { count: x.age_days })})
                           </span>
@@ -351,9 +356,9 @@ export function ProductPurchasesTab({ initialProductId, onOpenInvoice, onReorder
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={chartData} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                    <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                    <XAxis dataKey="date" tickFormatter={dayText} tick={{ fontSize: 11 }} />
                     <YAxis tick={{ fontSize: 11 }} width={60} />
-                    <ChartTooltip formatter={(v: unknown) => formatCurrency(Number(v))} labelFormatter={(l: unknown) => formatDate(String(l))} />
+                    <ChartTooltip formatter={(v: unknown) => formatCurrency(Number(v))} labelFormatter={(l: unknown) => dayText(String(l))} />
                     <Line type="monotone" dataKey="cost" name={t('Effective cost')} stroke="hsl(var(--primary))" strokeWidth={2} dot />
                   </LineChart>
                 </ResponsiveContainer>
@@ -370,6 +375,7 @@ export function ProductPurchasesTab({ initialProductId, onOpenInvoice, onReorder
                 <Table>
                   <TableHeader>
                     <TableRow>
+                      <TableHead className="w-10 text-center">#</TableHead>
                       <TableHead>{t('Date')}</TableHead>
                       <TableHead>{t('Invoice')}</TableHead>
                       <TableHead>{t('Supplier')}</TableHead>
@@ -386,9 +392,10 @@ export function ProductPurchasesTab({ initialProductId, onOpenInvoice, onReorder
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {history.lines.map(l => (
+                    {history.lines.map((l, i) => (
                       <TableRow key={l.purchase_item_id}>
-                        <TableCell className="whitespace-nowrap">{formatDate(l.purchase_date)}</TableCell>
+                        <TableCell className="text-center tabular-nums text-muted-foreground">{i + 1}</TableCell>
+                        <TableCell className="whitespace-nowrap">{dayText(l.purchase_date)}</TableCell>
                         <TableCell>
                           <button type="button" className="text-primary hover:underline" onClick={() => onOpenInvoice(l.purchase_id)}>
                             {l.invoice_reference || l.purchase_number}
@@ -397,7 +404,7 @@ export function ProductPurchasesTab({ initialProductId, onOpenInvoice, onReorder
                         <TableCell dir="auto">{l.supplier_name ?? '—'}</TableCell>
                         <TableCell className="whitespace-nowrap text-end tabular-nums">
                           {units(Math.round(l.quantity_received * l.conversion_factor))}
-                          {l.bonus_qty > 0 && <span className="block text-[11px] text-green-600">+{l.bonus_qty} {t('bonus')}</span>}
+                          {l.bonus_qty > 0 && <span className="block text-[11px] text-success">+{l.bonus_qty} {t('bonus')}</span>}
                         </TableCell>
                         <TableCell className="text-end tabular-nums">
                           {formatCost(l.cost_per_parent)}
@@ -414,7 +421,7 @@ export function ProductPurchasesTab({ initialProductId, onOpenInvoice, onReorder
                           {l.batch_number || '—'}
                           {l.expiry_date && l.expiry_date !== '2099-12-31' && (
                             <span className="block text-muted-foreground">
-                              {formatDate(l.expiry_date)}
+                              {dayText(l.expiry_date)}
                               {l.shelf_life_days !== null && ` · ${t('{{count}} days shelf life', { count: l.shelf_life_days })}`}
                             </span>
                           )}
@@ -439,8 +446,8 @@ export function ProductPurchasesTab({ initialProductId, onOpenInvoice, onReorder
               </CardHeader>
               <CardContent className="space-y-1 text-sm">
                 {history.parked.map(x => (
-                  <button key={x.pending_item_id} type="button" className="flex w-full items-center gap-2 rounded px-2 py-1 text-start hover:bg-accent" onClick={() => onOpenInvoice(x.purchase_id)}>
-                    <span className="whitespace-nowrap text-xs text-muted-foreground">{formatDate(x.purchase_date)}</span>
+                  <button key={x.pending_item_id} type="button" className="flex w-full items-center gap-2 rounded px-2 py-1 text-start hover:bg-muted" onClick={() => onOpenInvoice(x.purchase_id)}>
+                    <span className="whitespace-nowrap text-xs text-muted-foreground">{dayText(x.purchase_date)}</span>
                     <span className="font-medium">{x.purchase_number}</span>
                     <span className="text-muted-foreground">{x.supplier_name ?? ''}</span>
                   </button>

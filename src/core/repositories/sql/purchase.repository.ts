@@ -30,6 +30,10 @@ export interface PurchaseMatchContextRow {
   last_cost_supplier: string | null;
 }
 
+/** Null as soon as nothing is owed any more. */
+const NEXT_DUE_SQL = `CASE WHEN p.payment_status != 'paid' THEN (
+  SELECT MIN(pp.due_date) FROM purchase_payments pp WHERE pp.purchase_id = p.id AND pp.is_paid = 0) END`;
+
 export class PurchaseRepository implements IPurchaseRepository {
   constructor(private readonly base: BaseRepository) {}
 
@@ -42,6 +46,7 @@ export class PurchaseRepository implements IPurchaseRepository {
     if (filters.supplier_id)    { conditions.push("p.supplier_id = ?");      params.push(filters.supplier_id); }
     if (filters.payment_status) { conditions.push("p.payment_status = ?");   params.push(filters.payment_status); }
     if (filters.payment_status_exclude) { conditions.push("p.payment_status != ?"); params.push(filters.payment_status_exclude); }
+    if (filters.late) { conditions.push(`${NEXT_DUE_SQL} < ${TODAY_SQL}`); }
     if (filters.has_pending === true) { conditions.push("(SELECT COUNT(*) FROM purchase_pending_items ppi WHERE ppi.purchase_id = p.id) > 0"); }
     if (filters.search) {
       const match = containsText(['p.purchase_number', 'p.invoice_reference', 's.name'], filters.search);
@@ -68,12 +73,13 @@ export class PurchaseRepository implements IPurchaseRepository {
               s.name as supplier_name,
               u.username,
               (SELECT COUNT(*) FROM purchase_items pi WHERE pi.purchase_id = p.id) AS items_count,
-              (SELECT COUNT(*) FROM purchase_pending_items ppi WHERE ppi.purchase_id = p.id) AS pending_items_count
+              (SELECT COUNT(*) FROM purchase_pending_items ppi WHERE ppi.purchase_id = p.id) AS pending_items_count,
+              ${NEXT_DUE_SQL} AS next_due
        FROM purchases p
        LEFT JOIN suppliers s ON p.supplier_id = s.id
        JOIN users u ON p.user_id = u.id
        ${where}
-       ORDER BY p.created_at DESC, p.id DESC
+       ORDER BY ${filters.by_due ? 'next_due IS NULL, next_due' : 'p.created_at DESC'}, p.id DESC
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );

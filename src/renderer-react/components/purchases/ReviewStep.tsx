@@ -117,7 +117,7 @@ const ReviewRow = memo(function ReviewRow({ line, number, edited, parked, usualM
       <TableCell className="text-muted-foreground text-xs">
         <button
           type="button"
-          className={cn('inline-flex items-center gap-1 hover:text-primary', edited && 'text-emerald-600 font-semibold')}
+          className={cn('inline-flex items-center gap-1 hover:text-primary', edited && 'text-success font-semibold')}
           onClick={() => onEdit(line)}
           title={t('Edit item details')}
         >

@@ -98,7 +98,8 @@ export class ShiftRepository implements IShiftRepository {
          COALESCE(totals.total_sales, 0) as total_sales,
          COALESCE(totals.total_returns, 0) as total_returns,
          COALESCE((SELECT SUM(amount) FROM expenses WHERE shift_id = listed.id AND ${CASH_EXPENSE_SQL}), 0) as total_cash_expenses,
-         COALESCE((SELECT SUM(amount) FROM cash_drops WHERE shift_id = listed.id), 0) as total_cash_drops
+         COALESCE((SELECT SUM(amount) FROM cash_drops WHERE shift_id = listed.id), 0) as total_cash_drops,
+         COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE shift_id = listed.id AND undone_at IS NULL), 0) as total_supplier_payments
        FROM listed LEFT JOIN totals ON totals.shift_id = listed.id
        ORDER BY listed.opened_at DESC, listed.id DESC`,
       [...params, limit, offset]

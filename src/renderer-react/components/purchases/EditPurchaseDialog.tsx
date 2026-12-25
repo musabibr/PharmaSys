@@ -35,8 +35,7 @@ import {
 } from '@/components/ui/table';
 
 interface EditPurchaseDialogProps {
-  purchase: Purchase | null;
-  open: boolean;
+  purchase: Purchase;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
 }
@@ -59,20 +58,31 @@ interface NewInstallment {
 }
 
 
-export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: EditPurchaseDialogProps) {
+const editable = (purchase: Purchase): EditablePayment[] => (purchase.payments ?? []).map(p => ({
+  id: p.id,
+  amount: p.amount,
+  due_date: p.due_date,
+  is_paid: !!p.is_paid,
+  paid_amount: p.paid_amount,
+  paid_date: p.paid_date,
+  original_amount: p.amount,
+  original_due_date: p.due_date,
+}));
+
+export function EditPurchaseDialog({ purchase, onOpenChange, onSaved }: EditPurchaseDialogProps) {
   const { t } = useTranslation();
   const confirm = useConfirm();
   const { data: suppliers } = useApiCall(() => api.suppliers.getAll(), []);
   const [saving, setSaving] = useState(false);
 
-  const [supplierId, setSupplierId] = useState<string>('none');
-  const [invoiceRef, setInvoiceRef] = useState('');
-  const [purchaseDate, setPurchaseDate] = useState('');
+  const [supplierId, setSupplierId] = useState(purchase.supplier_id ? String(purchase.supplier_id) : 'none');
+  const [invoiceRef, setInvoiceRef] = useState(purchase.invoice_reference ?? '');
+  const [purchaseDate, setPurchaseDate] = useState(purchase.purchase_date);
   const [dateValid, setDateValid] = useState(true);
-  const [notes, setNotes] = useState('');
-  const [alertDays, setAlertDays] = useState(7);
-  const [totalAmount, setTotalAmount] = useState(0);
-  const [editablePayments, setEditablePayments] = useState<EditablePayment[]>([]);
+  const [notes, setNotes] = useState(purchase.notes ?? '');
+  const [alertDays, setAlertDays] = useState(purchase.alert_days_before ?? 7);
+  const [totalAmount, setTotalAmount] = useState(purchase.total_amount);
+  const [editablePayments, setEditablePayments] = useState(() => editable(purchase));
   const [newInstallments, setNewInstallments] = useState<NewInstallment[]>([]);
   const [removedIds, setRemovedIds] = useState<Set<number>>(new Set());
   const [pendingItems, setPendingItems] = useState<PurchasePendingItem[]>([]);
@@ -81,46 +91,13 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
   const [completingPendingId, setCompletingPendingId] = useState<number | null>(null);
   /** The parked item in the edit dialog. */
   const [editingParked, setEditingParked] = useState<PurchasePendingItem | null>(null);
-  // Inline paid payment editing
-  const [editingPaidId, setEditingPaidId] = useState<number | null>(null);
-  const [editPaidAmount, setEditPaidAmount] = useState(0);
-  const [savingPaid, setSavingPaid] = useState(false);
 
   useEffect(() => {
-    if (purchase && open) {
-      setSupplierId(purchase.supplier_id ? String(purchase.supplier_id) : 'none');
-      setInvoiceRef(purchase.invoice_reference ?? '');
-      setPurchaseDate(purchase.purchase_date);
-      setNotes(purchase.notes ?? '');
-      setAlertDays(purchase.alert_days_before ?? 7);
-      setTotalAmount(purchase.total_amount);
-
-      const payments = (purchase.payments ?? []).map(p => ({
-        id: p.id,
-        amount: p.amount,
-        due_date: p.due_date,
-        is_paid: !!p.is_paid,
-        paid_amount: p.paid_amount,
-        paid_date: p.paid_date,
-        original_amount: p.amount,
-        original_due_date: p.due_date,
-      }));
-      setEditablePayments(payments);
-      setNewInstallments([]);
-      setRemovedIds(new Set());
-      setPendingItems([]);
-      setPendingExpanded(false);
-      setEditingParked(null);
-
-      // Load pending items asynchronously
-      api.purchases.getPendingItems(purchase.id).then(items => {
-        setPendingItems(items);
-        if (items.length > 0) setPendingExpanded(true);
-      }).catch(() => { /* non-critical */ });
-    }
-  }, [purchase, open]);
-
-  if (!purchase) return null;
+    api.purchases.getPendingItems(purchase.id).then(items => {
+      setPendingItems(items);
+      if (items.length > 0) setPendingExpanded(true);
+    }).catch(() => { /* non-critical */ });
+  }, [purchase.id]);
 
   const paidPayments = editablePayments.filter(p => p.is_paid);
   const unpaidPayments = editablePayments.filter(p => !p.is_paid && !removedIds.has(p.id));
@@ -250,6 +227,11 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
       toast.error(t('Installment amounts must equal purchase total'));
       return;
     }
+    const undated = [...unpaidPayments, ...newInstallments].findIndex(p => !p.due_date);
+    if (undated >= 0) {
+      toast.error(t('Installment {{n}} is missing a due date', { n: paidPayments.length + undated + 1 }));
+      return;
+    }
 
     setSaving(true);
     try {
@@ -309,13 +291,13 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[92vh] flex-col sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t('Edit Purchase')} — {purchase.invoice_reference?.trim() || purchase.purchase_number}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="-mx-1 min-h-0 flex-1 space-y-4 overflow-y-auto px-1 pb-1">
           {/* Identification first: Date + Invoice # */}
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
@@ -390,18 +372,14 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {/* Paid installments — now editable with edit/delete buttons */}
+                    {/* Paid installments can only be taken back */}
                     {paidPayments.map((p, idx) => {
-                      const isEditingPaid = editingPaidId === p.id;
                       return (
                       <TableRow key={p.id}>
                         <TableCell className="text-center text-muted-foreground">{idx + 1}</TableCell>
                         <TableCell className="text-sm">{formatDate(p.paid_date ?? p.due_date)}</TableCell>
                         <TableCell className="text-end text-sm tabular-nums">
-                          {isEditingPaid ? (
-                            <Input type="number" min={0} className="h-7 w-28 text-end" value={editPaidAmount}
-                              onChange={e => setEditPaidAmount(Math.max(0, parseInt(e.target.value, 10) || 0))} />
-                          ) : p.paid_amount === 0
+                          {p.paid_amount === 0
                             ? <span className="text-xs text-muted-foreground">{t('Covered by overpayment')}</span>
                             : formatCurrency(p.paid_amount ?? p.amount)}
                         </TableCell>
@@ -409,26 +387,6 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                           <Badge variant="default" className="text-[10px]">{t('Paid')}</Badge>
                         </TableCell>
                         <TableCell>
-                          {isEditingPaid ? (
-                            <div className="flex gap-1">
-                              <Button size="sm" className="h-7 px-2 text-xs" disabled={savingPaid}
-                                onClick={async () => {
-                                  setSavingPaid(true);
-                                  try {
-                                    await api.purchases.updatePayment(p.id, { amount: editPaidAmount });
-                                    toast.success(t('Payment updated'));
-                                    setEditingPaidId(null);
-                                    onSaved();
-                                  } catch (err: unknown) { toast.error(err instanceof Error ? err.message : t('Failed')); }
-                                  finally { setSavingPaid(false); }
-                                }}
-                              >{savingPaid ? <Loader2 className="h-3 w-3 animate-spin" /> : t('Save')}</Button>
-                              <Button variant="ghost" size="sm" className="h-7 px-2 text-xs"
-                                onClick={() => setEditingPaidId(null)}
-                              >{t('Cancel')}</Button>
-                            </div>
-                          ) : (
-                          <div className="flex gap-1">
                             <Button variant="ghost" size="icon" className="h-7 w-7 text-amber-600" title={t('Mark as unpaid')}
                               onClick={async () => {
                                 if (!(await confirm({ description: t('Revert this payment to unpaid?') }))) return;
@@ -436,30 +394,12 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                                   await api.purchases.unmarkPaymentPaid(p.id);
                                   toast.success(t('Payment reverted to unpaid'));
                                   onSaved();
+                                  setEditablePayments(editable(await api.purchases.getById(purchase.id)));
                                 } catch (err: unknown) { toast.error(err instanceof Error ? err.message : t('Failed')); }
                               }}
                             >
                               <Undo2 className="h-3.5 w-3.5" />
                             </Button>
-                            <Button variant="ghost" size="icon" className="h-7 w-7" title={t('Edit payment')}
-                              onClick={() => { setEditingPaidId(p.id); setEditPaidAmount(p.paid_amount ?? p.amount); }}
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" title={t('Delete payment')}
-                              onClick={async () => {
-                                if (!(await confirm({ description: t('Delete this paid payment? This cannot be undone.'), destructive: true }))) return;
-                                try {
-                                  await api.purchases.deletePayment(p.id);
-                                  toast.success(t('Payment deleted'));
-                                  onSaved();
-                                } catch (err: unknown) { toast.error(err instanceof Error ? err.message : t('Failed')); }
-                              }}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
-                          )}
                         </TableCell>
                       </TableRow>
                       );
@@ -469,12 +409,8 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                       <TableRow key={p.id}>
                         <TableCell className="text-center text-muted-foreground">{paidPayments.length + idx + 1}</TableCell>
                         <TableCell>
-                          <Input
-                            type="date"
-                            className="h-8 w-36"
-                            value={p.due_date}
-                            onChange={e => updatePayment(p.id, 'due_date', e.target.value)}
-                          />
+                          <DateField className="w-36" aria-label={t('Due Date')} value={p.due_date} onChange={day => updatePayment(p.id, 'due_date', day)}
+                            onValidityChange={isReadable => { if (!isReadable && p.due_date) updatePayment(p.id, 'due_date', ''); }} />
                         </TableCell>
                         <TableCell className="text-end">
                           <Input
@@ -507,12 +443,8 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                       <TableRow key={inst._key}>
                         <TableCell className="text-center text-muted-foreground">{paidPayments.length + unpaidPayments.length + idx + 1}</TableCell>
                         <TableCell>
-                          <Input
-                            type="date"
-                            className="h-8 w-36"
-                            value={inst.due_date}
-                            onChange={e => updateNewInstallment(inst._key, 'due_date', e.target.value)}
-                          />
+                          <DateField className="w-36" aria-label={t('Due Date')} value={inst.due_date} onChange={day => updateNewInstallment(inst._key, 'due_date', day)}
+                            onValidityChange={isReadable => { if (!isReadable && inst.due_date) updateNewInstallment(inst._key, 'due_date', ''); }} />
                         </TableCell>
                         <TableCell className="text-end">
                           <Input
@@ -569,7 +501,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                 {(hasScheduleChanges || remainingToAllocate !== 0) && (
                   <div className={`text-xs rounded-md px-3 py-2 ${
                     isScheduleValid
-                      ? 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400'
+                      ? 'bg-success/10 text-success'
                       : 'bg-destructive/10 text-destructive'
                   }`}>
                     {isScheduleValid ? (
@@ -653,7 +585,7 @@ export function EditPurchaseDialog({ purchase, open, onOpenChange, onSaved }: Ed
                             </Button>
                             <Button
                               variant="ghost" size="icon"
-                              className="h-7 w-7 text-muted-foreground hover:text-emerald-600"
+                              className="h-7 w-7 text-muted-foreground hover:text-success"
                               title={t('Complete — add to inventory')} disabled={isBusy}
                               onClick={async () => {
                                 if (!parsed.name.trim()) { toast.error(t('Name is required')); return; }

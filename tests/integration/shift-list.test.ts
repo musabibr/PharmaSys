@@ -25,6 +25,9 @@ async function shiftWithEverything() {
   await expense(700, 'cash');
   await expense(400, 'bank_transfer');
   await ctx.services.expense.createCashDrop({ amount: 2000, reason: 'To the safe' } as never, ADMIN);
+  const { id, total_amount } = await ctx.services.purchase.createPurchase({ purchase_date: todayLocalISO(), total_amount: 900, items: [] , payment_plan: { type: 'installments', installments: [{ due_date: todayLocalISO(), amount: 900 }] } } as never, ADMIN);
+  await ctx.services.supplierPayment.pay({ invoices: [{ id, open: total_amount, amount: 300 }], taken_from: 'drawer' }, { id: ADMIN, role: 'admin' });
+  await ctx.services.supplierPayment.pay({ invoices: [{ id, open: 600, amount: 100 }], taken_from: 'own' }, { id: ADMIN, role: 'admin' });
   await ctx.services.cashExchange.create({ cash_amount: 500, bank_amount: 500, bank_name: 'BOK', reference_number: '11223344' } as never, ADMIN, 'admin');
   return shift;
 }
@@ -33,12 +36,12 @@ it('adds up to the cash that is expected, whatever was paid by bank', async () =
   const shift = await shiftWithEverything();
   const [row] = await listed();
   const { opening, cash, bank, expenses, takenOut, counted } = shiftAmounts(row);
-  expect({ opening, cash, bank, expenses, takenOut, counted }).toEqual({ opening: 5000, cash: 7000, bank: 3000, expenses: 700, takenOut: 2500, counted: null });
+  expect({ opening, cash, bank, expenses, takenOut, counted }).toEqual({ opening: 5000, cash: 7000, bank: 3000, expenses: 700, takenOut: 2800, counted: null });
   expect(opening + cash - expenses - takenOut).toBe((await ctx.services.shift.getExpectedCash(shift.id)).expected_cash);
   expect(drawerResult(row, words)).toEqual({ text: 'Open', tone: 'open' });
 });
 
-it.each([[7800, '1,000 missing', 'missing'], [8800, 'Matches', 'right'], [9050, '250 too much', 'extra']])('says in words what a count of %i means', async (counted, text, tone) => {
+it.each([[7500, '1,000 missing', 'missing'], [8500, 'Matches', 'right'], [8750, '250 too much', 'extra']])('says in words what a count of %i means', async (counted, text, tone) => {
   const shift = await shiftWithEverything();
   await ctx.services.shift.close(shift.id, counted, '', ADMIN);
   const [row] = await listed();

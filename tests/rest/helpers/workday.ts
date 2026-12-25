@@ -212,7 +212,8 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   const [item] = await ask('purchases.getItems', purchase.id);
   await ask('purchases.getAll', { supplier_id: supplier.id, payment_status: 'unpaid', has_pending: true, page: 1, limit: 5 });
   await ask('purchases.getAll', { has_pending: false, search: '78' });
-  await ask('purchases.getAll', { payment_status_exclude: 'paid' });
+  await ask('purchases.getAll', { payment_status_exclude: 'paid', by_due: true });
+  await ask('purchases.getAll', { late: true });
   await ask('purchases.getAll');
   const [first, last] = await ask('purchases.getPayments', purchase.id);
   await ask('purchases.updatePaymentSchedule', purchase.id, [{ id: first.id, amount: 25_000, due_date: today }, { id: last.id, amount: 25_000, due_date: addDaysISO(today, 5) }]);

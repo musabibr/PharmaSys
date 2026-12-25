@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { AlertCircle, Bookmark, ChevronLeft, ChevronRight, FileText, FolderOpen, Loader2, PenLine, Save } from 'lucide-react';
+import { AlertCircle, Bookmark, ChevronLeft, ChevronRight, FileText, FolderOpen, Loader2, Save } from 'lucide-react';
 import { api } from '@/api';
 import { formatCurrency } from '@/lib/utils';
 import { invalidateProducts } from '@/stores/products.store';
@@ -22,14 +22,8 @@ import { NextToMatch, ReviewStep, ReviewSummary } from './ReviewStep';
 import { StepFooter, Stepper } from './steps';
 import { useInvoiceLines, type InvoiceLines } from './useInvoiceLines';
 
-interface CreatePurchaseFlowProps {
-  onComplete: () => void;
-  /** Goes to the invoice that is typed by hand. */
-  onManual: () => void;
-}
-
 /** An invoice from a file: read, reviewed, matched with the shop's products, and saved. */
-export function CreatePurchaseFlow({ onComplete, onManual }: CreatePurchaseFlowProps) {
+export function CreatePurchaseFlow({ onComplete }: { onComplete: () => void }) {
   const { t } = useTranslation();
   const [step, setStep] = useState<PurchaseStep>('import');
   const invoice = useInvoiceLines();
@@ -43,7 +37,7 @@ export function CreatePurchaseFlow({ onComplete, onManual }: CreatePurchaseFlowP
 
   // ─── Kept on this device until it is saved ───
 
-  /** A purchase kept earlier, until it is resumed or discarded. */
+  /** A purchase kept earlier, until it is shown. */
   const [found, setFound] = useState(() => {
     const draft = readDraft(false);
     return draft?.importItems.length ? draft : null;
@@ -55,7 +49,7 @@ export function CreatePurchaseFlow({ onComplete, onManual }: CreatePurchaseFlowP
   // eslint-disable-next-line react-hooks/exhaustive-deps -- everything `keep` stores
   }, [found, step, pdfFileName, kept, details]);
 
-  function resume() {
+  useEffect(() => {
     if (!found) return;
     const { step: at, pdfFileName: file, manualItems: _typed, manualMode: _mode, importItems, matchedItems, parkedKeys, editedKeys, matchMarkup, savedAt: _, ...rest } = found;
     setStep(at);
@@ -63,7 +57,8 @@ export function CreatePurchaseFlow({ onComplete, onManual }: CreatePurchaseFlowP
     invoice.resume({ importItems, matchedItems, parkedKeys, editedKeys, matchMarkup });
     setDetails(rest);
     setFound(null);
-  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when it opens
+  }, []);
 
   /** Not wanted any more, or saved. */
   const forget = () => clearDraft(false);
@@ -179,7 +174,7 @@ export function CreatePurchaseFlow({ onComplete, onManual }: CreatePurchaseFlowP
       </div>
 
       <div className="flex-1 overflow-y-auto min-h-0 space-y-4 px-4 py-3">
-        {step === 'import' && <ImportStep onLines={review} onFile={file => void readFile(file)} onManual={onManual} />}
+        {step === 'import' && <ImportStep onLines={review} onFile={file => void readFile(file)} />}
 
         {step === 'review' && (
           <Card>
@@ -262,25 +257,6 @@ export function CreatePurchaseFlow({ onComplete, onManual }: CreatePurchaseFlowP
         </StepFooter>
       )}
 
-      {/* It has to be decided first: anything entered now would be kept in its place. */}
-      <Dialog open={!!found} onOpenChange={() => {}}>
-        <DialogContent className="max-w-sm" onPointerDownOutside={e => e.preventDefault()}>
-          <DialogHeader>
-            <DialogTitle>{t('Resume unsaved draft?')}</DialogTitle>
-            <DialogDescription>
-              {t('You have an unsaved purchase from {{when}} with {{count}} items. Resume where you left off?', {
-                when: found?.savedAt ? new Date(found.savedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '',
-                count: found?.importItems.length ?? 0,
-              })}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => { forget(); setFound(null); }}>{t('Discard')}</Button>
-            <Button onClick={resume}>{t('Resume')}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       <Dialog open={confirmMismatch} onOpenChange={setConfirmMismatch}>
         <DialogContent>
           <DialogHeader>
@@ -321,11 +297,10 @@ export function CreatePurchaseFlow({ onComplete, onManual }: CreatePurchaseFlowP
   );
 }
 
-/** From a PDF, from a file saved by this app, or by hand. */
-function ImportStep({ onLines, onFile, onManual }: {
+/** From a PDF, or from a file saved by this app. */
+function ImportStep({ onLines, onFile }: {
   onLines: (lines: ImportItem[], fileName: string) => void;
   onFile: (file: File) => void;
-  onManual: () => void;
 }) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
@@ -333,7 +308,7 @@ function ImportStep({ onLines, onFile, onManual }: {
     <Card>
       <CardHeader><CardTitle>{t('Import Invoice')}</CardTitle></CardHeader>
       <CardContent className="space-y-4">
-        <p className="text-sm text-muted-foreground">{t('Upload PDF invoice or skip to enter manually')}</p>
+        <p className="text-sm text-muted-foreground">{t('The PDF that the supplier sent, or an invoice that this program saved.')}</p>
         <PdfDropZone onLines={onLines} />
         <input
           ref={input} type="file" accept=".json" className="hidden"
@@ -345,13 +320,6 @@ function ImportStep({ onLines, onFile, onManual }: {
             <div className="flex flex-col items-start">
               <span className="text-sm font-medium">{t('Import from Saved File')}</span>
               <span className="text-xs text-muted-foreground">{t('Load a previously exported PharmaSys invoice')}</span>
-            </div>
-          </Button>
-          <Button variant="outline" size="lg" onClick={onManual} className="gap-2 w-full sm:w-auto">
-            <PenLine className="h-4 w-4" />
-            <div className="flex flex-col items-start">
-              <span className="text-sm font-medium">{t('Enter Invoice Manually')}</span>
-              <span className="text-xs text-muted-foreground">{t('Type a few letters or scan, the rest is filled in')}</span>
             </div>
           </Button>
         </div>

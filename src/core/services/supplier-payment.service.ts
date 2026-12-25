@@ -184,9 +184,9 @@ export class SupplierPaymentService {
     if (user_id !== user.id && user.role !== 'admin') throw new PermissionError('Only the person who paid, or an administrator, can undo this.');
     if (undone_at) throw new BusinessRuleError('This payment was undone already.');
     if (shift_status === 'closed') throw new BusinessRuleError('The shift is closed: its cash was counted without this money.');
-    for (const { id, number, after } of invoices) {
+    for (const { id, number, reference, after } of invoices) {
       const now = await this.repo.getState(id);
-      if (!now || moneyOf(now) !== moneyOf(after)) throw new BusinessRuleError(`Invoice ${number} was paid or changed since.`);
+      if (!now || moneyOf(now) !== moneyOf(after)) throw new BusinessRuleError(`Invoice ${reference ?? number} was paid or changed since.`);
     }
   }
 

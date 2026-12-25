@@ -319,7 +319,7 @@ function ProductSearch({ line, onClose, onChoose }: { line: MatchedItem; onClose
         <Input value={query} onChange={e => setQuery(e.target.value)} placeholder={t('Search products...')} autoFocus className="h-9" />
         <div className="max-h-64 overflow-y-auto space-y-0.5">
           {found.map(p => (
-            <button key={p.id} type="button" className="w-full text-start px-3 py-2 hover:bg-accent rounded-md text-sm flex items-center justify-between" onClick={() => onChoose(p)}>
+            <button key={p.id} type="button" className="w-full text-start px-3 py-2 hover:bg-muted rounded-md text-sm flex items-center justify-between" onClick={() => onChoose(p)}>
               <span>{p.name}</span>
               {p.category_name && <span className="text-xs text-muted-foreground">{p.category_name}</span>}
             </button>

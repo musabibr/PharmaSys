@@ -261,6 +261,11 @@ export function CloseShiftDialog({ open, onOpenChange, onComplete }: CloseShiftD
                   sign="-"
                 />
                 <BreakdownRow
+                  label={t('Paid to suppliers')}
+                  amount={expected.total_supplier_payments}
+                  sign="-"
+                />
+                <BreakdownRow
                   label={t('Cash Exchanges (given to customers)')}
                   amount={expected.total_cash_exchanges}
                   sign="-"

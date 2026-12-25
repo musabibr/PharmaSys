@@ -4,7 +4,8 @@ import { ChevronLeft } from 'lucide-react';
 import { api } from '@/api';
 import { useApiCall } from '@/api/hooks';
 import type { PurchaseOrderDetail, PurchaseOrderDisplayStatus } from '@/api/types';
-import { formatCost, formatCurrency, formatDate, unitLabel } from '@/lib/utils';
+import { formatCost, formatCurrency, unitLabel } from '@/lib/utils';
+import { dayText } from '@/lib/when';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { PageTurner } from '@/components/ui/data-pagination';
@@ -42,7 +43,7 @@ export function EarlierOrders({ onClose, onOpenInvoice }: { onClose: () => void;
         <DialogHeader>
           <DialogTitle>{order ? order.po_number : t('Earlier orders')}</DialogTitle>
           <DialogDescription>
-            {order ? <><bdi>{order.supplier_name}</bdi> · <bdi>{formatDate(order.order_date)}</bdi> · {t(PURCHASE_ORDER_STATUS_LABELS[order.display_status])}</>
+            {order ? <><bdi>{order.supplier_name}</bdi> · <bdi>{dayText(order.order_date)}</bdi> · {t(PURCHASE_ORDER_STATUS_LABELS[order.display_status])}</>
               : t('From before the list of what we need. What was still open is on that list now.')}
           </DialogDescription>
         </DialogHeader>
@@ -57,7 +58,7 @@ export function EarlierOrders({ onClose, onOpenInvoice }: { onClose: () => void;
                 {orders?.data.map((po) => (
                   <TableRow key={po.id}>
                     <TableCell><button type="button" className="font-medium text-primary hover:underline" onClick={() => setOpenId(po.id)}>{po.po_number}</button></TableCell>
-                    <TableCell><bdi>{formatDate(po.order_date)}</bdi></TableCell>
+                    <TableCell><bdi>{dayText(po.order_date)}</bdi></TableCell>
                     <TableCell><bdi>{po.supplier_name}</bdi></TableCell>
                     <TableCell><Badge variant="outline">{t(PURCHASE_ORDER_STATUS_LABELS[po.display_status])}</Badge></TableCell>
                   </TableRow>
@@ -89,7 +90,7 @@ export function EarlierOrders({ onClose, onOpenInvoice }: { onClose: () => void;
                     <h4 className="mb-1 text-sm font-semibold">{t('Invoices received against this order')}</h4>
                     {order.purchases.map((p) => (
                       <button key={p.id} type="button" className="flex w-full items-center justify-between rounded border px-2 py-1.5 text-start text-sm hover:bg-muted/50" onClick={() => onOpenInvoice(p.id)}>
-                        <span><bdi>{p.invoice_reference || p.purchase_number}</bdi> · <bdi className="text-muted-foreground">{formatDate(p.purchase_date)}</bdi></span>
+                        <span><bdi>{p.invoice_reference || p.purchase_number}</bdi> · <bdi className="text-muted-foreground">{dayText(p.purchase_date)}</bdi></span>
                         <bdi className="tabular-nums">{formatCurrency(p.total_amount)}</bdi>
                       </button>
                     ))}

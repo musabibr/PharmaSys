@@ -206,7 +206,7 @@ export function AlreadyPaid({ details, onChange, total }: FormPart & { total: nu
       {total > 0 && paid > 0 && (
         <div className="flex items-center gap-3 text-xs pt-1 border-t flex-wrap">
           <span>{t('Total')}: <strong>{formatCurrency(total)}</strong></span>
-          <span>{t('Already Paid')}: <strong className="text-emerald-600 dark:text-emerald-400">{formatCurrency(paid)}</strong></span>
+          <span>{t('Already Paid')}: <strong className="text-success">{formatCurrency(paid)}</strong></span>
           {paid > total ? (
             <span className="text-amber-600 dark:text-amber-400 font-medium">
               {t('Overpaying by {{amount}}', { amount: formatCurrency(paid - total) })}
@@ -275,7 +275,9 @@ export function Schedule({ details, onChange, total }: FormPart & { total: numbe
                   <TableRow key={inst._key}>
                     <TableCell className="text-muted-foreground">{i + 1}</TableCell>
                     <TableCell>
-                      <Input type="date" value={inst.dueDate} onChange={e => change(inst._key, { dueDate: e.target.value })} className="h-8" />
+                      {/* A date that can't be read is none, and saving asks for it. */}
+                      <DateField aria-label={t('Due Date')} value={inst.dueDate} onChange={dueDate => change(inst._key, { dueDate })}
+                        onValidityChange={isReadable => { if (!isReadable && inst.dueDate) change(inst._key, { dueDate: '' }); }} />
                     </TableCell>
                     <TableCell>
                       <Input
@@ -320,7 +322,7 @@ export function Schedule({ details, onChange, total }: FormPart & { total: numbe
               {paid > 0 && (
                 <div>
                   <span className="text-muted-foreground">{t('Already Paid')}: </span>
-                  <span className="font-medium text-emerald-600 dark:text-emerald-400">{formatCurrency(paid)}</span>
+                  <span className="font-medium text-success">{formatCurrency(paid)}</span>
                 </div>
               )}
               <div>

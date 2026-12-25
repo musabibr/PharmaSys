@@ -2,7 +2,8 @@
 import type { NeededItem, Product } from '@/api/types';
 import { html, type Html } from '@/lib/print';
 import type { ReceiptShop } from '@/lib/receipt';
-import { formatDate, unitLabel } from '@/lib/utils';
+import { unitLabel } from '@/lib/utils';
+import { dayText } from '@/lib/when';
 import { searchProducts } from '../../../core/common/product-search';
 
 /** What a scanner reads, rather than the name of a medicine. */
@@ -32,13 +33,10 @@ export function listMessage(items: NeededItem[], t: Translate): string {
   ].join('\n');
 }
 
-// With slashes, as hyphens turn a date around next to Arabic text
-const day = (iso: string) => formatDate(iso).replace(/-/g, '/');
-
 /** The list on paper, without prices. */
 export function listPage(items: NeededItem[], shop: ReceiptShop, today: string, t: Translate): Html {
   return html`<div class="header"><div><h2>${shop.name}</h2>${[shop.address, shop.phone].filter(Boolean).join(' · ')}</div>
-    <div><h2>${t('What we need')}</h2>${t('Products: {{count}}', { count: items.length })} · <bdi>${day(today)}</bdi></div></div>
+    <div><h2>${t('What we need')}</h2>${t('Products: {{count}}', { count: items.length })} · <bdi>${dayText(today)}</bdi></div></div>
     <table><thead><tr><th style="width:36px">#</th><th>${t('Product')}</th><th style="width:150px">${t('Quantity')}</th></tr></thead>
     <tbody>${items.map((item, i) => html`<tr><td>${i + 1}</td><td><bdi>${item.name}</bdi></td><td>${wantedText(item)}</td></tr>`)}</tbody></table>`;
 }

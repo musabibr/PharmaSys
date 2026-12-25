@@ -4,6 +4,7 @@ import { CalendarPlus, Check, SlidersHorizontal } from 'lucide-react';
 import type { Product } from '@/api/types';
 import { howFar, soonDays } from '@/lib/expiry-words';
 import { cn, formatQuantity, isolated, typedExpiry, UNIT_NAMES, unitLabel } from '@/lib/utils';
+import { monthText } from '@/lib/when';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { daysBetweenISO, todayLocalISO } from '../../../core/common/dates';
@@ -85,7 +86,7 @@ export function FastLineCard({ line, lines, pricing, finder, problem, onChange, 
     if (/\/20$/.test(line.expiry)) return null; // on its way to "06/2028"
     if (isExpired(iso)) return { text: t('Expired!'), tone: 'bad' };
     if (daysBetweenISO(todayLocalISO(), iso) <= soonDays()) return { text: howFar(iso, i18n.language), tone: 'warn' };
-    return { text: new Date(`${iso}T12:00`).toLocaleDateString(i18n.language === 'ar' ? 'ar-u-nu-latn' : 'en-GB', { month: 'short', year: 'numeric' }) };
+    return { text: monthText(iso) };
   }
   const was = (now: number, before: number | null | undefined): Hint => (before && now && now !== before ? { text: t('was {{amount}}', { amount: amount(before) }), tone: 'warn' } : null);
 

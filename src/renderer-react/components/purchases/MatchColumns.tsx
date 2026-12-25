@@ -59,7 +59,7 @@ function Chips({ options }: { options: ChipOption[] }) {
 }
 
 function SameMark({ label }: { label: string }) {
-  return <span className="mt-1 flex items-center gap-0.5 text-[10px] text-emerald-600"><Check className="h-3 w-3" />{label}</span>;
+  return <span className="mt-1 flex items-center gap-0.5 text-[10px] text-success"><Check className="h-3 w-3" />{label}</span>;
 }
 
 type UnitField = 'parentUnit' | 'childUnit' | 'convFactor';
@@ -214,7 +214,7 @@ export function PriceCells({ pick, result, isExisting, todayIsLast, defaultMarku
   }
 
   const m = result.markup;
-  const markupTone = m === null ? '' : m < 0 ? 'text-destructive' : m + 0.5 < defaultMarkup ? 'text-amber-600' : 'text-emerald-600';
+  const markupTone = m === null ? '' : m < 0 ? 'text-destructive' : m + 0.5 < defaultMarkup ? 'text-amber-600' : 'text-success';
   const markupValue = pick.priceSource === 'markup' && pick.lineMarkup !== null ? pick.lineMarkup : m;
 
   return (

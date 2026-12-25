@@ -5,7 +5,7 @@ import { api } from '@/api';
 import type { NeededItem } from '@/api/types';
 import { paperPage, printHtml } from '@/lib/print';
 import { receiptShop } from '@/lib/receipt';
-import { formatDate } from '@/lib/utils';
+import { dayText } from '@/lib/when';
 import { useSettingsStore } from '@/stores/settings.store';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -35,7 +35,7 @@ export function SendListDialog({ items, onClose }: { items: NeededItem[]; onClos
   async function savePdf() {
     setSaving(true);
     try {
-      const { saved, path } = await api.pdf.save(paperPage(page(), { portrait: true }), `${t('What we need')} ${formatDate(todayLocalISO()).replace(/\//g, '-')}`);
+      const { saved, path } = await api.pdf.save(paperPage(page(), { portrait: true }), `${t('What we need')} ${dayText(todayLocalISO()).replace(/\//g, '-')}`);
       if (saved) setNotice({ text: t('Saved: {{file}}', { file: path ?? '' }) });
     } catch (err) {
       setNotice({ text: err instanceof Error ? err.message : String(err), isError: true });

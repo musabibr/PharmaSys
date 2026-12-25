@@ -8,7 +8,8 @@ import { usePermission } from '@/hooks/usePermission';
 import { useRowsThatFit } from '@/hooks/useRowsThatFit';
 import { useStable } from '@/hooks/useStable';
 import { useStartIn } from '@/hooks/useStartIn';
-import { cn, formatDate, formatQuantity, isolated, pageOf, UNIT_NAMES, unitLabel } from '@/lib/utils';
+import { cn, formatQuantity, isolated, pageOf, UNIT_NAMES, unitLabel } from '@/lib/utils';
+import { dayText } from '@/lib/when';
 import { useAuthStore } from '@/stores/auth.store';
 import { loadProducts } from '@/stores/products.store';
 import { Badge } from '@/components/ui/badge';
@@ -224,7 +225,7 @@ export function OrderListTab({ onArrived, onOpenInvoice, news }: OrderListTabPro
               <bdi className="truncate">{formatQuantity(item.quantity_base, item.parent_unit, item.child_unit, item.conversion_factor)}</bdi>
               <bdi className="truncate">{item.supplier_name ?? t('No supplier')}</bdi>
               <button type="button" className="truncate text-start text-primary hover:underline" onClick={() => onOpenInvoice(item.purchase_id)}>
-                <bdi>{formatDate(item.arrived_at.slice(0, 10))}</bdi> · <bdi>{item.invoice_reference || item.purchase_number}</bdi>
+                <bdi>{dayText(item.arrived_at)}</bdi> · <bdi>{item.invoice_reference || item.purchase_number}</bdi>
               </button>
             </div>
           ))}
@@ -313,7 +314,7 @@ const NeededRow = memo(function NeededRow({ item, number, isMarked, canChange, o
           onChange={(unit) => onSave(item, isNew ? { unit_name: unit } : { unit: unit as NeededUnit })}
         />
       </div>
-      <span className="truncate text-xs text-muted-foreground"><bdi>{formatDate(item.created_at.slice(0, 10))}</bdi>{item.username && <> · <bdi>{item.username}</bdi></>}{item.source === 'till' && ` · ${t('till')}`}</span>
+      <span className="truncate text-xs text-muted-foreground"><bdi>{dayText(item.created_at)}</bdi>{item.username && <> · <bdi>{item.username}</bdi></>}{item.source === 'till' && ` · ${t('till')}`}</span>
       {canChange ? (
         <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground hover:text-destructive" aria-label={t('Remove {{name}}', { name: item.name })} onClick={() => onRemove(item)}><X className="h-4 w-4" /></Button>
       ) : <span />}

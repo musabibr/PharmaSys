@@ -11,6 +11,7 @@ import { cartTotals, useCartStore, type CartItem } from '@/stores/cart.store';
 import { useSettingsStore } from '@/stores/settings.store';
 import { useShiftStore } from '@/stores/shift.store';
 import { Button } from '@/components/ui/button';
+import { Choice } from '@/components/ui/choice';
 import { Input } from '@/components/ui/input';
 import { isTransferNumber } from '../../../core/common/transfer-number';
 import { likelyAmounts, NOTHING_PAID, settle, type Missing, type Payment } from './pay';
@@ -49,16 +50,6 @@ function Amount({ label, id, value, onChange, ...box }: {
         className="mt-0.5 h-10 text-base font-semibold tabular-nums text-foreground" {...box}
       />
     </label>
-  );
-}
-
-function Choice({ chosen, className, ...props }: { chosen: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  return (
-    <button
-      type="button" aria-pressed={chosen} {...props}
-      className={cn('min-h-9 min-w-0 rounded-md border px-2 text-sm font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-        chosen ? 'border-primary bg-primary/10 text-primary' : 'bg-background hover:bg-muted', className)}
-    />
   );
 }
 

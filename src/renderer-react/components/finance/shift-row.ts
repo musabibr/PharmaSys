@@ -8,7 +8,7 @@ export function shiftAmounts(shift: Shift) {
     cash: (shift.total_cash_sales ?? 0) - (shift.total_cash_returns ?? 0),
     bank: (shift.total_bank_sales ?? 0) - (shift.total_bank_returns ?? 0),
     expenses: shift.total_cash_expenses ?? 0,
-    takenOut: (shift.total_cash_drops ?? 0) + (shift.total_cash_exchanges ?? 0),
+    takenOut: (shift.total_cash_drops ?? 0) + (shift.total_cash_exchanges ?? 0) + (shift.total_supplier_payments ?? 0),
     counted: shift.status === 'closed' ? shift.actual_cash : null,
   };
 }

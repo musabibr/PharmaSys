@@ -419,6 +419,11 @@ function ShiftReportSheet({ open, onOpenChange, shift }: ShiftReportSheetProps) 
                     sign="-"
                   />
                   <ReportRow
+                    label={t('Paid to suppliers')}
+                    amount={expected.total_supplier_payments}
+                    sign="-"
+                  />
+                  <ReportRow
                     label={t('Cash Exchanges (given to customers)')}
                     amount={expected.total_cash_exchanges}
                     sign="-"
@@ -540,6 +545,7 @@ function ShiftReportSheet({ open, onOpenChange, shift }: ShiftReportSheetProps) 
                 { label: `- ${t('Cash Returns')}`, value: formatCurrency(expected.total_cash_returns) },
                 { label: `- ${t('Cash Expenses')}`, value: formatCurrency(expected.total_cash_expenses) },
                 { label: `- ${t('Cash Withdrawals')}`, value: formatCurrency(expected.total_cash_drops) },
+                { label: `- ${t('Paid to suppliers')}`, value: formatCurrency(expected.total_supplier_payments) },
                 { label: `- ${t('Cash Exchanges (given to customers)')}`, value: formatCurrency(expected.total_cash_exchanges) },
                 { label: t('Expected Cash'), value: formatCurrency(expected.expected_cash) },
               ] : [];
