@@ -301,11 +301,6 @@ describe('Settings', () => {
 // ─── Reports ─────────────────────────────────────────────────────────────────
 
 describe('Reports', () => {
-  it('reorder recommendations return array', async () => {
-    const recs = await ctx.services.report.getReorderRecommendations();
-    expect(Array.isArray(recs)).toBe(true);
-  });
-
   it('inventory valuation returns data', async () => {
     const val = await ctx.services.report.getInventoryValuation({});
     expect(val).toBeDefined();

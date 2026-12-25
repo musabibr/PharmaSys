@@ -1,12 +1,13 @@
 import { useState, useCallback, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useLocation, useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { api, localMessage } from '@/api';
 import { invalidateProducts } from '@/stores/products.store';
 import type { Product, Batch, ProductMovements, AuditEntry } from '@/api/types';
-import { formatCurrency, formatCost, formatDate, formatQuantity, unitLabel, displayInvoiceId } from '@/lib/utils';
-import { momentText } from '@/lib/when';
+import { cn, formatCurrency, formatCost, formatDate, formatQuantity, unitLabel, displayInvoiceId } from '@/lib/utils';
+import { expiryTone, TONE_CLASS } from '@/lib/expiry-words';
+import { momentText, monthText } from '@/lib/when';
 import { actionLabel, actionBadgeVariant, summarizeFieldNames, onlyProduct } from '@/lib/audit';
 import { ADJUSTMENT_LABELS, BATCH_STATUS_LABELS } from '@/lib/labels';
 import { AuditDetailDialog } from '@/components/admin/AuditDetailDialog';
@@ -14,6 +15,7 @@ import { useAnyPermission, usePermission, useIsAdmin } from '@/hooks/usePermissi
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { ProductForm } from './ProductForm';
 import { BatchForm } from './BatchForm';
+import { shelfOf } from './batches/shelf';
 import { ChangePriceDialog } from './batches/ChangePrice';
 import { TakeOutDialog } from './batches/TakeOut';
 import { Button } from '@/components/ui/button';
@@ -25,25 +27,30 @@ import {
   Table, TableHeader, TableBody, TableHead, TableRow, TableCell,
 } from '@/components/ui/table';
 import {
-  ArrowLeft, Pencil, Plus, DollarSign, Power, PowerOff,
+  ArrowLeft, ChevronDown, Pencil, Plus, DollarSign, Power, PowerOff,
   AlertTriangle, Trash2, ShieldAlert,
 } from 'lucide-react';
 import { packPrice } from '../../../core/common/batch-prices';
+import { isNoExpiry } from '../../../core/common/expiry';
 
 // ---------------------------------------------------------------------------
 // ProductProfilePage — the single place to see everything about one product
 // (stock, pricing, sales, purchases, adjustments, audit trail) and act on it
-// (edit, manage batches, re-price, deactivate). Opened from the batches and the stock check.
+// (edit, manage batches, re-price, deactivate).
 // ---------------------------------------------------------------------------
 
 export function ProductProfilePage() {
   const { productId } = useParams<{ productId: string }>();
   const id = Number(productId);
   const navigate = useNavigate();
+  // Whoever opened the page by its address has nothing to go back to.
+  const isFirstPage = useLocation().key === 'default';
+  const goBack = () => (isFirstPage ? navigate('/inventory') : navigate(-1));
   const { t } = useTranslation();
   const confirm = useConfirm();
   const isAdmin = useIsAdmin();
   const canManageProducts = usePermission('inventory.products.manage');
+  const canViewCosts = usePermission('inventory.view_costs');
   const canDeleteProduct = usePermission('inventory.products.delete');
   const canManageBatches = usePermission('inventory.batches.manage');
   const canReportDamage = useAnyPermission(['inventory.batches.damage', 'inventory.batches.adjust']);
@@ -64,6 +71,7 @@ export function ProductProfilePage() {
   const [priceDialogOpen, setPriceDialogOpen] = useState(false);
   const [detailEntry, setDetailEntry] = useState<AuditEntry | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [showsEmpty, setShowsEmpty] = useState(false);
 
   /** Any change here can touch the price, the stock, the movements and the history. */
   const refresh = useCallback(async () => {
@@ -93,6 +101,7 @@ export function ProductProfilePage() {
   const cUnit = unitLabel(product?.child_unit);
   const cf = product?.conversion_factor ?? 1;
   const qtyBase = (base: number) => formatQuantity(base, pUnit, cUnit, cf);
+  const { here, soldOut } = shelfOf(batches);
   const totalStock = batches.filter(b => b.status === 'active').reduce((s, b) => s + b.quantity_base, 0);
 
   // ---- Actions ----
@@ -176,7 +185,7 @@ export function ProductProfilePage() {
       <div className="flex flex-col items-center justify-center gap-3 py-24 text-center">
         <ShieldAlert className="h-12 w-12 text-muted-foreground/40" />
         <p className="text-sm font-medium text-muted-foreground">{t('Product not found')}</p>
-        <Button variant="outline" size="sm" onClick={() => navigate(-1)}>
+        <Button variant="outline" size="sm" onClick={goBack}>
           <ArrowLeft className="me-1.5 h-4 w-4" />
           {t('Back')}
         </Button>
@@ -186,7 +195,7 @@ export function ProductProfilePage() {
 
   return (
     <div className="space-y-4">
-      <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="-ms-2 gap-1.5">
+      <Button variant="ghost" onClick={goBack} className="-ms-2 gap-1.5">
         <ArrowLeft className="h-4 w-4" />
         {t('Back')}
       </Button>
@@ -256,7 +265,7 @@ export function ProductProfilePage() {
             )}
             <div>
               <p className="text-xs text-muted-foreground">{t('Min stock level')}</p>
-              <p className="text-lg font-semibold tabular-nums">{qtyBase(product.min_stock_level)}</p>
+              <p className="text-lg font-semibold tabular-nums">{qtyBase(product.min_stock_level * cf)}</p>
             </div>
           </div>
         </CardContent>
@@ -281,7 +290,7 @@ export function ProductProfilePage() {
                   <TableHead>{t('Batch')}</TableHead>
                   <TableHead>{t('Expiry')}</TableHead>
                   <TableHead className="text-end">{t('Quantity')}</TableHead>
-                  <TableHead className="text-end">{t('Cost')}</TableHead>
+                  {canViewCosts && <TableHead className="text-end">{t('Cost')}</TableHead>}
                   <TableHead className="text-end">{t('Selling Price')}</TableHead>
                   <TableHead>{t('Status')}</TableHead>
                   <TableHead className="text-end">{t('Actions')}</TableHead>
@@ -292,12 +301,12 @@ export function ProductProfilePage() {
                   <TableRow><TableCell colSpan={7} className="py-8 text-center text-muted-foreground">{t('Loading...')}</TableCell></TableRow>
                 ) : batches.length === 0 ? (
                   <TableRow><TableCell colSpan={7} className="py-8 text-center text-muted-foreground">{t('No batches yet')}</TableCell></TableRow>
-                ) : batches.map((b) => (
+                ) : [...here, ...(showsEmpty || here.length === 0 ? soldOut : [])].map((b) => (
                   <TableRow key={b.id}>
                     <TableCell className="font-medium">{b.batch_number || `#${b.id}`}</TableCell>
-                    <TableCell>{formatDate(b.expiry_date)}</TableCell>
+                    <TableCell className={b.quantity_base > 0 ? TONE_CLASS[expiryTone(b.expiry_date)] : 'text-muted-foreground'}>{isNoExpiry(b.expiry_date) ? '–' : monthText(b.expiry_date)}</TableCell>
                     <TableCell className="text-end tabular-nums">{qtyBase(b.quantity_base)}</TableCell>
-                    <TableCell className="text-end tabular-nums">{formatCost(b.cost_per_parent)}</TableCell>
+                    {canViewCosts && <TableCell className="text-end tabular-nums">{formatCost(b.cost_per_parent)}</TableCell>}
                     <TableCell className="text-end tabular-nums">{formatCurrency(packPrice(b))}</TableCell>
                     <TableCell>
                       <Badge variant={b.status === 'active' ? 'success' : b.status === 'quarantine' ? 'warning' : 'secondary'}>
@@ -325,6 +334,15 @@ export function ProductProfilePage() {
                     </TableCell>
                   </TableRow>
                 ))}
+                {here.length > 0 && soldOut.length > 0 && (
+                  <TableRow>
+                    <TableCell colSpan={7} className="p-1">
+                      <Button variant="ghost" className="w-full gap-1.5 text-muted-foreground" aria-expanded={showsEmpty} onClick={() => setShowsEmpty((now) => !now)}>
+                        <ChevronDown className={cn('h-4 w-4 transition-transform', showsEmpty && 'rotate-180')} />{t('Empty batches: {{count}}', { count: soldOut.length })}
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                )}
               </TableBody>
             </Table>
           </div>
@@ -340,8 +358,8 @@ export function ProductProfilePage() {
                   <TableHead>{t('Invoice')}</TableHead>
                   <TableHead>{t('Supplier')}</TableHead>
                   <TableHead className="text-end">{t('Qty')}</TableHead>
-                  <TableHead className="text-end">{t('Cost')}</TableHead>
-                  <TableHead className="text-end">{t('Total')}</TableHead>
+                  {canViewCosts && <TableHead className="text-end">{t('Cost')}</TableHead>}
+                  {canViewCosts && <TableHead className="text-end">{t('Total')}</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -355,8 +373,8 @@ export function ProductProfilePage() {
                     <TableCell>{displayInvoiceId({ invoice_reference: p.invoice_reference, purchase_number: p.purchase_number })}</TableCell>
                     <TableCell>{p.supplier_name ?? '—'}</TableCell>
                     <TableCell className="text-end tabular-nums">{p.quantity_received} {pUnit}</TableCell>
-                    <TableCell className="text-end tabular-nums">{formatCost(p.cost_per_parent)}</TableCell>
-                    <TableCell className="text-end tabular-nums">{formatCurrency(p.line_total)}</TableCell>
+                    {canViewCosts && <TableCell className="text-end tabular-nums">{formatCost(p.cost_per_parent)}</TableCell>}
+                    {canViewCosts && <TableCell className="text-end tabular-nums">{formatCurrency(p.line_total)}</TableCell>}
                   </TableRow>
                 ))}
               </TableBody>

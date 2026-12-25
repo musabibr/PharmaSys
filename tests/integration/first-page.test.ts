@@ -136,9 +136,9 @@ it('what runs out within a week, until it is on the order list', async () => {
   const ends = await sell(5, 30);
   const over = await sell(0, 30);
   expect(await page()).toEqual(['Products that run out this week: 2 | Sold out already: 1. Nobody has put them on the order list yet.']);
-  await ctx.services.orderList.addMany([over], ADMIN);
+  await ctx.services.orderList.addMany([{ product_id: over }], ADMIN);
   expect(await page()).toEqual(['Products that run out this week: 1 | Going by the last 30 days. Nobody has put them on the order list yet.']);
-  await ctx.services.orderList.addMany([ends], ADMIN);
+  await ctx.services.orderList.addMany([{ product_id: ends }], ADMIN);
   expect(await page()).toEqual([]);
 });
 

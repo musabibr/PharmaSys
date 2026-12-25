@@ -21,6 +21,9 @@ import { STOCK_COUNT_PERMISSIONS, hasAnyPermission, resolvePermissions, type Per
 /** A drawer that was wrong, or goods that were found: news for so many days, today included. */
 const NEWS_DAYS = 3;
 
+/** What is used up within so many days is worth a line. */
+const SOON_GONE_DAYS = 7;
+
 /** The days of the small chart. */
 const CHART_DAYS = 14;
 
@@ -108,8 +111,7 @@ export class DashboardService {
   }
 
   private async _runningOut(): Promise<Pick<ToDo, 'running_out'>> {
-    const products = (await this.orderList.getLow()).filter((p) => p.stock_base <= p.weekly_base);
-    return { running_out: { products: products.length, sold_out: products.filter((p) => p.stock_base <= 0).length } };
+    return { running_out: await this.orderList.getRunningOut(SOON_GONE_DAYS) };
   }
 
   private async _counts(today: string): Promise<Pick<ToDo, 'full_count' | 'daily_count' | 'forgotten_counts'>> {

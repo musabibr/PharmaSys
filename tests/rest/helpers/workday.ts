@@ -62,6 +62,7 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('products.getList', { category_id: category.id, sort_by: 'name', sort_dir: 'desc', page: 1, limit: 5 });
   await ask('products.getList', { search: '0.9%' });
   await ask('products.getList');
+  await ask('products.getStockList', { show: 'soon', category_id: category.id, page: 1, limit: 5 });
   await ask('products.getById', product.id);
   await ask('products.search', '0.9%');
   await ask('products.findByBarcode', '0123456');
@@ -82,6 +83,7 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('batches.getAllAvailable', { category_id: category.id, page: 1, limit: 10 });
   await ask('batches.getAllAvailable', { search: 'B-1' });
   await ask('batches.getExpiring', 60);
+  await ask('batches.getReturns', 6);
   await ask('batches.getExpired');
   await ask('batches.updatePricesByProduct', { productId: product.id, sellingPriceParent: 8000 });
   const prices = { mode: 'increase_current', percent: 10, rounding: 50, exclude_category_ids: [category.id] };
@@ -272,9 +274,12 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('orderList.add', { product_id: product.id, quantity: 3 });
   const { item: unknown } = await ask('orderList.add', { name: 'Thermometer', quantity: 2, unit_name: 'Piece', source: 'till' });
   await ask('orderList.add', { name: '' });
-  await ask('orderList.addMany', [product.id, other.id]);
+  await ask('orderList.addMany', [{ product_id: product.id, quantity: 4 }, { product_id: other.id }]);
   await ask('orderList.addMany', []);
   await ask('orderList.getLow');
+  await ask('orderList.getToBuy');
+  await ask('orderList.getToBuy', 7);
+  await ask('orderList.getToBuy', -1);
   await ask('orderList.update', needed.id, { quantity: 5, unit: 'child' });
   await ask('orderList.update', needed.id, { quantity: null });
   await ask('orderList.update', needed.id, { quantity: -1 });
@@ -356,7 +361,6 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('reports.getProfit', today, from);
   await ask('reports.getDay');
   await ask('reports.getDay', from);
-  await ask('reports.reorderRecommendations');
   await ask('reports.deadCapital', 1);
   await ask('reports.deadCapital', 3000);
   await ask('reports.inventoryValuation', { category_id: category.id, search: '0.9%', page: 1, limit: 5 });

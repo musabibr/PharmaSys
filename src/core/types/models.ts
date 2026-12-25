@@ -8,6 +8,7 @@ import type { PartOrder } from '../common/count-parts';
 import type { PermissionKey } from '../common/permissions';
 import type { Likeness } from '../common/product-names';
 import type { FoundHow, SearchedProduct } from '../common/product-search';
+import type { ToBuy } from '../common/to-buy';
 
 // ─── Enums ───
 
@@ -1350,6 +1351,76 @@ export interface ProductFilters {
   limit?: number;
 }
 
+/** A product in the list of the stock, with what lies on its shelf. */
+export type StockListRow = Product & Pick<StockOverviewRow, 'on_shelf' | 'next_expiry'>;
+
+/** Which products the list shows: those without anything to sell, with goods that expire soon, that hardly sell, or that are in stock without a price. */
+export type StockFilter = 'sold-out' | 'soon' | 'slow' | 'no-price';
+
+export interface StockListFilters extends Omit<ProductFilters, 'sort_by' | 'sort_dir'> {
+  show?: StockFilter;
+  sort_by?: 'name' | 'created_at';
+}
+
+export interface StockListPage extends PaginatedResult<StockListRow> {
+  how?: FoundHow;
+  /** How many of the products found each filter has. `slow` only for those who may see what hardly sells. */
+  counts: { all: number } & Partial<Record<StockFilter, number>>;
+}
+
+/** What the filters of that list go by. */
+export interface ShelfFacts {
+  id: number;
+  /** What can be sold, and what lies there. */
+  stock: number;
+  on_shelf: number;
+  next_expiry: string | null;
+  /** The next expiry from today on. */
+  expires: string | null;
+  price: number;
+  is_slow: number;
+}
+
+/** A line of an invoice, and the batch its goods went into. */
+export interface BatchDelivery {
+  batch_id: number;
+  units: number;
+  purchase_id: number;
+  purchase_number: string;
+  invoice_reference: string | null;
+  purchase_date: string;
+  supplier_id: number | null;
+  supplier_name: string | null;
+}
+
+/** Goods that expire soon, as they came on one invoice. */
+export interface ReturnItem {
+  batch_id: number;
+  batch_number: string | null;
+  product_id: number;
+  product_name: string;
+  parent_unit: string;
+  child_unit: string;
+  conversion_factor: number;
+  expiry_date: string;
+  /** What is left of that delivery, in small units. */
+  quantity_base: number;
+  purchase_id: number | null;
+  purchase_number: string | null;
+  /** The number the supplier gave it. */
+  invoice_reference: string | null;
+  purchase_date: string | null;
+  /** What the goods have cost. Only for those who may see costs. */
+  cost?: number;
+}
+
+/** What could go back to one supplier. Without a name nobody knows who sold it. */
+export interface SupplierReturns {
+  supplier_id: number | null;
+  supplier_name: string | null;
+  items: ReturnItem[];
+}
+
 export interface AuditLogFilters {
   start_date?: string;
   end_date?: string;
@@ -1469,18 +1540,6 @@ export interface DayReport {
   sold_out?: string[];
   /** Can still be sold today, but not after this month. */
   expiring?: string[];
-}
-
-export interface ReorderRecommendation {
-  id: number;
-  name: string;
-  parent_unit: string;
-  child_unit: string;
-  conversion_factor: number;
-  min_stock_level: number;
-  current_stock_base: number;
-  daily_velocity_base: number;
-  recommended_order: number;
 }
 
 export interface DeadCapitalItem {
@@ -1951,8 +2010,8 @@ export interface NeededItem {
   created_at: string;
   /** Sellable stock, in small units. */
   stock_base: number;
-  /** Sold per week over the last four, in small units. */
-  weekly_base: number;
+  /** Small units it sells a day: see core/common/to-buy.ts. */
+  daily: number;
 }
 
 export interface NeededItemInput {
@@ -1980,7 +2039,7 @@ export interface ArrivedItem {
   supplier_name: string | null;
 }
 
-/** A product that sells and runs out soon. */
+/** A product that should be bought. */
 export interface LowProduct {
   product_id: number;
   name: string;
@@ -1988,7 +2047,28 @@ export interface LowProduct {
   child_unit: string;
   conversion_factor: number;
   stock_base: number;
-  weekly_base: number;
+  /** How many packs to buy. */
+  packs: number;
+}
+
+/** A product that should be bought, and why. See core/common/to-buy.ts. */
+export interface ProductToBuy extends LowProduct, ToBuy {
+  min_stock_level: number;
+  /** Its entry on the order list. */
+  needed_id: number | null;
+  /** Only for people who may see costs; null if it is on no invoice. */
+  last_bought?: { supplier_name: string | null; cost_per_parent: number; purchase_date: string } | null;
+}
+
+export interface ToBuyList {
+  days: number;
+  products: ProductToBuy[];
+}
+
+/** A product that goes on the order list, with a number of packs if somebody knows it. */
+export interface ToBuyItem {
+  product_id: number;
+  quantity?: number | null;
 }
 
 export interface CreatePaymentPlanInput {
@@ -2053,12 +2133,11 @@ export interface PurchaseFilters {
 
 // ─── Products by Supplier (smart inventory view) ───
 
-export type SupplierProductStockStatus = 'all' | 'in_stock' | 'low_stock' | 'out_of_stock' | 'expired';
+export type SupplierProductStockStatus = 'all' | 'in_stock' | 'out_of_stock' | 'expired';
 
 export type SupplierProductPreset =
   | 'all'
   | 'out_of_stock'
-  | 'low_stock'
   | 'never_reordered'
   | 'sole_source'
   | 'price_increased'
@@ -2190,4 +2269,22 @@ export interface AppInfo {
   isDev: boolean;
   isFirstLaunch: boolean;
   businessName: string;
+}
+
+/** What moved the stock of one product. */
+export interface ProductMovements {
+  purchases: Array<{
+    purchase_number: string; invoice_reference: string | null; purchase_date: string;
+    supplier_name: string | null; quantity_received: number; cost_per_parent?: number;
+    line_total?: number; expiry_date: string | null; batch_number: string | null;
+  }>;
+  sales: Array<{
+    transaction_number: string; transaction_type: string; created_at: string;
+    is_voided: number; quantity_base: number; unit_type: string;
+    unit_price: number; line_total: number;
+  }>;
+  adjustments: Array<{
+    created_at: string; type: string; reason: string | null;
+    quantity_base: number; batch_id: number | null; username: string | null;
+  }>;
 }

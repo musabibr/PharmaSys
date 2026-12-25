@@ -6,11 +6,11 @@ import type {
   Batch, BulkCreateProductInput, CorrectedCount, CountableProduct, CountEntry, CountPart, CountPartDetails, CountRound, CountRoundDetails,
   CountRoundInput, CountRoundSummary, CreateBatchInput, CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry, FinishCount, ImportedRow,
   LookAlikePair, LookAlikeProduct, MergeOptions, MissingProduct, ProductMerge, UpdateBatchInput,
-  ArrivedItem, ClockDoubt, CopyPlaces, LowProduct, DueDebt, ToDo, Today, WrongDrawer, NeededItem, NeededItemInput, NeededUnit, TransferUse, HeldCart,
+  ArrivedItem, ClockDoubt, CopyPlaces, LowProduct, ProductToBuy, ToBuyItem, ToBuyList, DueDebt, ToDo, Today, WrongDrawer, NeededItem, NeededItemInput, NeededUnit, TransferUse, HeldCart,
   Drawer, OpenInvoice, PaidFrom, PaySupplierInput, SupplierDebt, SupplierPayment,
   CreateReturnInput, FoundSales, SaleForReturn, StockCheckDetails, StockCheckRow, StockDifference, StockMovementKind, StockRecord,
 } from '../../core/types/models';
-export type { ToDo, Today, WrongDrawer, ArrivedItem, Batch, BulkCreateProductInput, ClockDoubt, CopyPlaces, FoundSales, ImportedRow, LowProduct, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge, SaleForReturn, TransferUse };
+export type { ToDo, Today, WrongDrawer, ArrivedItem, Batch, BulkCreateProductInput, ClockDoubt, CopyPlaces, FoundSales, ImportedRow, LowProduct, ProductToBuy, ToBuyItem, ToBuyList, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge, SaleForReturn, TransferUse };
 export type { StockCheckDetails, StockCheckRow, StockDifference, StockMovementKind, StockRecord };
 export type { Drawer, OpenInvoice, PaidFrom, PaySupplierInput, SupplierDebt, SupplierPayment };
 
@@ -207,6 +207,34 @@ export interface StockOverviewRow extends Product {
   next_expiry: string | null;
   /** Numbers of all batches, one a line. */
   batch_numbers: string | null;
+}
+
+/** Goods that expire soon, as they came on one invoice. */
+export interface ReturnItem {
+  batch_id: number;
+  batch_number: string | null;
+  product_id: number;
+  product_name: string;
+  parent_unit: string;
+  child_unit: string;
+  conversion_factor: number;
+  expiry_date: string;
+  /** What is left of that delivery, in small units. */
+  quantity_base: number;
+  purchase_id: number | null;
+  purchase_number: string | null;
+  /** The number the supplier gave it. */
+  invoice_reference: string | null;
+  purchase_date: string | null;
+  /** What the goods have cost. Only for those who may see costs. */
+  cost?: number;
+}
+
+/** What could go back to one supplier. Without a name nobody knows who sold it. */
+export interface SupplierReturns {
+  supplier_id: number | null;
+  supplier_name: string | null;
+  items: ReturnItem[];
 }
 
 /** What a saved change answers, for "Undo". */
@@ -584,18 +612,6 @@ export interface ProductSaleRecord {
   child_unit: string;
 }
 
-export interface ReorderRecommendation {
-  id: number;
-  name: string;
-  parent_unit: string;
-  child_unit: string;
-  conversion_factor: number;
-  min_stock_level: number;
-  current_stock_base: number;
-  daily_velocity_base: number;
-  recommended_order: number;
-}
-
 export interface DeadCapitalItem {
   id: number;
   name: string;
@@ -614,8 +630,8 @@ export interface DeadCapitalItem {
 export interface ProductMovements {
   purchases: Array<{
     purchase_number: string; invoice_reference: string | null; purchase_date: string;
-    supplier_name: string | null; quantity_received: number; cost_per_parent: number;
-    line_total: number; expiry_date: string | null; batch_number: string | null;
+    supplier_name: string | null; quantity_received: number; cost_per_parent?: number;
+    line_total?: number; expiry_date: string | null; batch_number: string | null;
   }>;
   sales: Array<{
     transaction_number: string; transaction_type: string; created_at: string;
@@ -985,12 +1001,11 @@ export interface AgingPayment {
 
 // ─── Products by Supplier (smart inventory view) ────────────────────────────
 
-export type SupplierProductStockStatus = 'all' | 'in_stock' | 'low_stock' | 'out_of_stock' | 'expired';
+export type SupplierProductStockStatus = 'all' | 'in_stock' | 'out_of_stock' | 'expired';
 
 export type SupplierProductPreset =
   | 'all'
   | 'out_of_stock'
-  | 'low_stock'
   | 'never_reordered'
   | 'sole_source'
   | 'price_increased'
@@ -1126,6 +1141,8 @@ export interface PharmaSysApi {
   products: {
     getAll(): Promise<Product[]>;
     getList(filters?: ProductFilters): Promise<ProductPage>;
+    /** The list of the stock: with filters, their numbers, and the nearest expiry. */
+    getStockList(filters?: StockListFilters): Promise<StockListPage>;
     getById(id: number): Promise<Product>;
     create(productData: Partial<Product>): Promise<Product>;
     update(id: number, data: Partial<Product> & { rescaleStock?: 'keep_units' | 'keep_packs' }): Promise<Product>;
@@ -1155,6 +1172,8 @@ export interface PharmaSysApi {
     undo(undoId: string): Promise<{ success: boolean }>;
     /** In the hand, although the records say that there is none. Fails with EXPIRY_NEEDED when the date on the box is needed. */
     addFound(productId: number, units: number, expiry?: string | null): Promise<Batch & Undoable>;
+    /** What expires within so many months, by the supplier it came from. */
+    getReturns(months: number): Promise<SupplierReturns[]>;
     getExpiring(days: number): Promise<(Batch & { product_name: string; parent_unit: string; child_unit: string; conversion_factor: number })[]>;
     getExpired(): Promise<Batch[]>;
     updatePricesByProduct(data: { productId: number; sellingPriceParent: number; sellingPriceChild?: number }): Promise<{ updated: number } & Undoable>;
@@ -1249,7 +1268,6 @@ export interface PharmaSysApi {
     getProfit(from: string, to: string): Promise<Profit>;
     /** Without a day: the last one on which something happened. */
     getDay(date?: string): Promise<DayReport>;
-    reorderRecommendations(): Promise<ReorderRecommendation[]>;
     deadCapital(days: number): Promise<DeadCapitalItem[]>;
     inventoryValuation(filters?: unknown): Promise<InventoryValuationResult>;
     purchaseReport(startDate: string, endDate: string, supplierId?: number, paymentStatus?: string): Promise<PurchaseReport>;
@@ -1364,12 +1382,14 @@ export interface PharmaSysApi {
   /** What is needed, whoever may bring it. Everybody may write on it. */
   orderList: {
     getAll(): Promise<NeededItem[]>;
+    /** What isn't enough for so many days, or for as many as the shop has chosen. */
+    getToBuy(days?: number): Promise<ToBuyList>;
     getLow(): Promise<LowProduct[]>;
     /** Needs purchases.view or purchases.manage. */
     getArrived(filters?: { page?: number; limit?: number }): Promise<PaginatedResult<ArrivedItem>>;
     /** `already`: it was on the list, and is returned as it is. */
     add(input: NeededItemInput): Promise<{ item: NeededItem; already: boolean }>;
-    addMany(productIds: number[]): Promise<{ ids: number[] }>;
+    addMany(items: ToBuyItem[]): Promise<{ ids: number[] }>;
     /** One's own entries, or any with purchases.manage. The same for the two below. */
     update(id: number, change: { quantity?: number | null; unit?: NeededUnit; unit_name?: string | null }): Promise<NeededItem>;
     remove(id: number): Promise<{ success: boolean }>;
@@ -1582,6 +1602,23 @@ export interface ProductFilters {
 
 /** `how`: whether what was typed is in there, or only something that looks or sounds like it. */
 export interface ProductPage extends PaginatedResult<Product> { how?: FoundHow }
+
+/** A product in the list of the stock, with what lies on its shelf. */
+export type StockListRow = Product & Pick<StockOverviewRow, 'on_shelf' | 'next_expiry'>;
+
+/** Which products the list shows: those without anything to sell, with goods that expire soon, that hardly sell, or that are in stock without a price. */
+export type StockFilter = 'sold-out' | 'soon' | 'slow' | 'no-price';
+
+export interface StockListFilters extends Omit<ProductFilters, 'sort_by' | 'sort_dir'> {
+  show?: StockFilter;
+  sort_by?: 'name' | 'created_at';
+}
+
+export interface StockListPage extends PaginatedResult<StockListRow> {
+  how?: FoundHow;
+  /** How many of the products found each filter has. `slow` only for those who may see what hardly sells. */
+  counts: { all: number } & Partial<Record<StockFilter, number>>;
+}
 
 // ─── Paginated result wrapper ────────────────────────────────────────────────
 

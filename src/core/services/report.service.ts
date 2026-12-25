@@ -1,7 +1,8 @@
+import { HARDLY_SOLD_DAYS } from '../common/constants';
 import type { ReportRepository }  from '../repositories/sql/report.repository';
 import type {
   Profit, ProfitSums, UserPublic,
-  ReorderRecommendation, DeadCapitalItem,
+  DeadCapitalItem, ProductMovements,
   InventoryValuationResult, InventoryValuationFilters,
   PurchaseReport, PurchaseReportFilters,
 } from '../types/models';
@@ -50,11 +51,7 @@ export class ReportService {
     });
   }
 
-  async getReorderRecommendations(): Promise<ReorderRecommendation[]> {
-    return await this.repo.getReorderRecommendations();
-  }
-
-  async getDeadCapital(daysThreshold = 90): Promise<DeadCapitalItem[]> {
+  async getDeadCapital(daysThreshold = HARDLY_SOLD_DAYS): Promise<DeadCapitalItem[]> {
     return await this.repo.getDeadCapital(daysThreshold);
   }
 
@@ -68,9 +65,10 @@ export class ReportService {
     return await this.repo.getPurchaseReport(filters);
   }
 
-  /** Drill-down: purchases, sales/returns, and adjustments (with reasons) for one product. */
-  async getProductMovements(productId: number) {
-    Validate.id(productId);
-    return await this.repo.getProductMovements(productId);
+  /** Everything that moved the stock of a product, with what it cost only for those who may know. */
+  async getProductMovements(productId: number, user: UserPublic): Promise<ProductMovements> {
+    const movements = await this.repo.getProductMovements(Validate.id(productId));
+    if (hasPermission(user.role, resolvePermissions(user), 'inventory.view_costs')) return movements;
+    return { ...movements, purchases: movements.purchases.map(({ cost_per_parent, line_total, ...delivery }) => delivery) };
   }
 }

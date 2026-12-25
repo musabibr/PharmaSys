@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { ServiceContainer } from '../../../core/services/index';
-import type { ProductFilters } from '../../../core/types/models';
+import type { ProductFilters, StockListFilters } from '../../../core/types/models';
 import { assertImportAllowed } from '../../../core/common/product-permissions';
 import { requireAuth, requireMicroPerm } from '../../middleware/auth.middleware';
 import { filtersFrom, handle } from '../../middleware/route-helpers';
@@ -15,6 +15,10 @@ export function productRoutes(services: ServiceContainer): Router {
 
   router.get('/list', requireAuth, handle(async (req, res) => {
     res.json({ data: await services.product.getList(filtersFrom<ProductFilters>(req)) });
+  }));
+
+  router.get('/stock-list', requireMicroPerm('inventory.products.view'), handle(async (req, res) => {
+    res.json({ data: await services.product.getStockList(filtersFrom<StockListFilters>(req), req.user!) });
   }));
 
   router.get('/search', requireAuth, handle(async (req, res) => {

@@ -8,15 +8,18 @@ import type {
   InventoryAdjustment, AdjustmentFilters, AdjustmentType, BatchFilters,
   LatestBatchPricing, BulkPriceUpdateOptions, BulkPriceUpdatePreviewRow, BulkPriceUpdateResult,
   ManualPriceUpdateItem, PaginatedResult, BatchStatus, PurchaseItem, StockOverviewRow,
+  BatchDelivery, SupplierReturns, UserPublic,
 } from '../types/models';
 import { Validate }               from '../common/validation';
 import { diffValues }             from '../common/audit-diff';
-import { NotFoundError, ValidationError, ConflictError, BusinessRuleError, ExpiryNeededError } from '../types/errors';
+import { NotFoundError, ValidationError, ConflictError, BusinessRuleError, ExpiryNeededError, PermissionError } from '../types/errors';
 import { translateSqlError }     from '../common/sql-errors';
 import { Money }                  from '../common/money';
-import { editedPrices, packPrice, priceColumns, unitCost, unitPrice } from '../common/batch-prices';
+import { editedPrices, packPrice, priceColumns, stockCost, unitCost, unitPrice } from '../common/batch-prices';
 import { usualPrices }            from '../common/purchase-match';
-import { nowLocal }               from '../common/dates';
+import { daysBetweenISO, nowLocal, todayLocalISO } from '../common/dates';
+import { addMonths, leftOf }      from '../common/give-back';
+import { hasAnyPermission, hasPermission, resolvePermissions } from '../common/permissions';
 import { numberSetting }          from '../common/number-settings';
 import { REASONS }                from '../common/stock-check';
 import { batchExpiry, isExpired } from '../common/expiry';
@@ -35,6 +38,9 @@ export interface ReceivedGoods {
   selling_price_parent?: number | null;
   selling_price_child?: number | null;
 }
+
+/** What expires later is not worth a question to the supplier. */
+const MOST_MONTHS = 24;
 
 /** What a correction of the stock says about itself. */
 interface CorrectionNote {
@@ -682,6 +688,48 @@ export class BatchService {
   /** What expires within so many days, as many as the setting for it allows. */
   async getExpiring(days: number): Promise<Batch[]> {
     return await this.repo.getExpiring(numberSetting('expiry_warning_days', String(days)));
+  }
+
+  /** What expires within so many months, by the supplier it came from, to ask him whether he takes it back. */
+  async getReturns(months: number, user: UserPublic): Promise<SupplierReturns[]> {
+    const may = resolvePermissions(user);
+    if (!hasAnyPermission(user.role, may, ['purchases.view', 'purchases.manage'])) throw new PermissionError();
+    const today = todayLocalISO();
+    const within = Math.min(MOST_MONTHS, Validate.positiveInteger(months, 'Months'));
+    const batches = await this.repo.getExpiring(daysBetweenISO(today, addMonths(today, within)));
+    const deliveries = await this.repo.getDeliveries(batches.map((b) => b.id));
+    const maySeeCosts = hasPermission(user.role, may, 'inventory.view_costs');
+
+    const suppliers = new Map<number | null, SupplierReturns>();
+    for (const b of batches) {
+      const { parts, rest } = leftOf(b.quantity_base, deliveries.filter((d) => d.batch_id === b.id));
+      const pieces: Array<{ delivery: BatchDelivery | null; units: number }> = rest > 0 ? [...parts, { delivery: null, units: rest }] : parts;
+      const packSize = b.conversion_factor || 1;
+      for (const { delivery, units } of pieces) {
+        const id = delivery?.supplier_id ?? null;
+        const supplier = suppliers.get(id) ?? { supplier_id: id, supplier_name: delivery?.supplier_name ?? null, items: [] };
+        suppliers.set(id, supplier);
+        const before = supplier.items.find((item) => item.batch_id === b.id && item.purchase_id === (delivery?.purchase_id ?? null));
+        if (before) before.quantity_base += units; // two lines of the same invoice
+        else {
+          supplier.items.push({
+            batch_id: b.id, batch_number: b.batch_number, product_id: b.product_id, product_name: b.product_name ?? '',
+            parent_unit: b.parent_unit ?? '', child_unit: b.child_unit ?? '', conversion_factor: packSize, expiry_date: b.expiry_date, quantity_base: units,
+            purchase_id: delivery?.purchase_id ?? null, purchase_number: delivery?.purchase_number ?? null,
+            invoice_reference: delivery?.invoice_reference ?? null, purchase_date: delivery?.purchase_date ?? null,
+          });
+        }
+      }
+    }
+    if (maySeeCosts) {
+      const batchOf = new Map(batches.map((b) => [b.id, b]));
+      for (const { items } of suppliers.values()) {
+        for (const item of items) item.cost = stockCost({ ...batchOf.get(item.batch_id)!, quantity_base: item.quantity_base }, item.conversion_factor);
+      }
+    }
+    // Goods that nobody can be asked about come last.
+    return [...suppliers.values()].sort((a, b) =>
+      Number(a.supplier_id === null) - Number(b.supplier_id === null) || b.items.length - a.items.length || (a.supplier_name ?? '').localeCompare(b.supplier_name ?? ''));
   }
 
   /** Every product with what lies on its shelf, for the batches screen. */

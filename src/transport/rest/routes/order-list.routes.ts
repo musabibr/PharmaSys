@@ -11,6 +11,10 @@ export function orderListRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.orderList.getAll() });
   }));
 
+  router.get('/to-buy', requireAnyMicroPerm(['inventory.reorder', 'inventory.low_stock']), handle(async (req, res) => {
+    res.json({ data: await services.orderList.getToBuy(req.user!, filtersFrom<{ days?: number }>(req).days) });
+  }));
+
   router.get('/low', requireAuth, handle(async (_req, res) => {
     res.json({ data: await services.orderList.getLow() });
   }));
@@ -24,7 +28,7 @@ export function orderListRoutes(services: ServiceContainer): Router {
   }));
 
   router.post('/many', requireAuth, handle(async (req, res) => {
-    res.status(201).json({ data: await services.orderList.addMany(req.body?.product_ids, req.user!.id) });
+    res.status(201).json({ data: await services.orderList.addMany(req.body?.items, req.user!.id) });
   }));
 
   router.put('/:id', requireAuth, handle(async (req, res) => {

@@ -11,6 +11,7 @@ export const STOCK_CHECK_DAYS = [30, 90, 365] as const;
 export const REASONS = {
   found: 'Found at the till',
   separated: 'Products separated again',
+  givenBack: (supplier: string) => `Given back to ${supplier}`,
   packSize: (from: number | string, to: number | string) => `Pack size changed from ${from} to ${to}`,
   reopened: (count: string) => `Stock count opened again (${count})`,
   forced: (returnId: number | string, units: number | string) => `Force-void of return #${returnId}: ${units} units could not be re-deducted`,

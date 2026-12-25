@@ -41,12 +41,12 @@ describe('writing on it', () => {
     }
   });
 
-  it('shows the stock that can be sold and what goes in a week', async () => {
+  it('shows the stock that can be sold and how fast it goes', async () => {
     const till = createTill(ctx);
     const { product } = await till.stock({ price: 1000, cf: 10, batches: [100] });
     await till.sell([cartLine(product.id, { conversion_factor: 10, quantity: 2 })]);
     await list().add({ product_id: product.id }, admin.id);
-    expect((await list().getAll())[0]).toMatchObject({ stock_base: 80, weekly_base: 5 });
+    expect((await list().getAll())[0]).toMatchObject({ stock_base: 80, daily: 20 / 7 });
   });
 
   it('lets people change what they wrote, and those who purchase everything', async () => {
@@ -76,8 +76,8 @@ describe('writing on it', () => {
     makeProduct('Never sold');
     await till.sell([cartLine(product.id, { conversion_factor: 10, quantity: 1 })]);
     expect((await list().getLow()).map((p) => p.product_id)).toEqual([product.id]);
-    expect((await list().addMany([product.id, product.id], admin.id)).ids).toHaveLength(1);
-    expect((await list().addMany([product.id], admin.id)).ids).toEqual([]);
+    expect((await list().addMany([{ product_id: product.id }, { product_id: product.id }], admin.id)).ids).toHaveLength(1);
+    expect((await list().addMany([{ product_id: product.id }], admin.id)).ids).toEqual([]);
     expect(await list().getLow()).toEqual([]);
   });
 });
@@ -85,7 +85,7 @@ describe('writing on it', () => {
 describe('goods arrive', () => {
   it('ticks them off with the invoice that brings them', async () => {
     const [amox, para] = [makeProduct('Amoxil'), makeProduct('Paracetamol')];
-    await list().addMany([amox, para], admin.id);
+    await list().addMany([{ product_id: amox }, { product_id: para }], admin.id);
     const { id: supplierId } = await ctx.services.purchase.createSupplier({ name: 'Blue Nile' }, admin.id);
     const purchase = await invoice([line({ product_id: amox, quantity: 3.5 })], supplierId);
     expect(await names()).toEqual(['Paracetamol']);
@@ -115,7 +115,7 @@ describe('goods arrive', () => {
 
   it('puts back what a deleted line brought', async () => {
     const [amox, para] = [makeProduct('Amoxil'), makeProduct('Paracetamol')];
-    await list().addMany([amox, para], admin.id);
+    await list().addMany([{ product_id: amox }, { product_id: para }], admin.id);
     const { id } = await invoice([line({ product_id: amox }), line({ product_id: amox, expiry_date: '2031-01-31' }), line({ product_id: para })]);
     const [first, second] = (await ctx.services.purchase.getById(id)).items!.filter((i) => i.product_id === amox);
     await ctx.services.purchase.deletePurchaseItem(first.id, admin.id);

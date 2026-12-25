@@ -66,24 +66,6 @@ describe('GET /api/v1/reports/day', () => {
   });
 });
 
-// ─── GET /api/v1/reports/reorder ─────────────────────────────────────────────
-
-describe('GET /api/v1/reports/reorder', () => {
-  it('returns reorder recommendations', async () => {
-    const res = await authRequest(ctx.app, ctx.tokens.admin)
-      .get('/api/v1/reports/reorder')
-      .expect(200);
-
-    expect(res.body.data).toBeInstanceOf(Array);
-  });
-
-  it('rejects cashier', async () => {
-    await authRequest(ctx.app, ctx.tokens.cashier)
-      .get('/api/v1/reports/reorder')
-      .expect(403);
-  });
-});
-
 // ─── GET /api/v1/reports/dead-capital ────────────────────────────────────────
 
 describe('GET /api/v1/reports/dead-capital', () => {

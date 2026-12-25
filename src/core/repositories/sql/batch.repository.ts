@@ -1,11 +1,11 @@
-import { lostCostSql } from './report.repository';
+import { lostCostSql, RECEIVED_BASE } from './report.repository';
 import type { BaseRepository } from './base.repository';
 import { containsText } from './search';
 import { packPriceSql, unitPriceSql } from './price-sql';
 import { coversSql, holderSql } from './merged-products';
 import type { IBatchRepository, IFIFOBatch } from '../../types/repositories';
 import type {
-  Batch, BatchStatus, CreateBatchInput, UpdateBatchInput,
+  Batch, BatchDelivery, BatchStatus, CreateBatchInput, UpdateBatchInput,
   InventoryAdjustment, AdjustmentFilters, AdjustmentType, BatchFilters,
   LatestBatchPricing, PaginatedResult, StockEntry,
 } from '../../types/models';
@@ -238,6 +238,19 @@ export class BatchRepository implements IBatchRepository {
          AND b.expiry_date <= date('now', 'localtime', ?)
        ORDER BY b.expiry_date, p.name, b.id`,
       [`+${days} days`]
+    );
+  }
+
+  /** The invoices that brought goods into batches, the latest first. Units are small units. */
+  async getDeliveries(batchIds: number[]): Promise<BatchDelivery[]> {
+    return await this.base.getAll<BatchDelivery>(
+      `SELECT pi.batch_id, ${RECEIVED_BASE} AS units, pu.id AS purchase_id, pu.purchase_number, pu.invoice_reference, pu.purchase_date,
+              s.id AS supplier_id, s.name AS supplier_name
+       FROM purchase_items pi
+       JOIN purchases pu ON pu.id = pi.purchase_id
+       LEFT JOIN suppliers s ON s.id = pu.supplier_id
+       WHERE pi.batch_id IN (SELECT value FROM json_each(?))
+       ORDER BY pu.purchase_date DESC, pi.id DESC`, [JSON.stringify(batchIds)]
     );
   }
 

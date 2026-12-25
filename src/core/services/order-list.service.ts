@@ -1,14 +1,19 @@
 import type { NeededItemRepository, NeededItemRow } from '../repositories/sql/needed-item.repository';
 import type { ProductRepository } from '../repositories/sql/product.repository';
-import type { ReportRepository } from '../repositories/sql/report.repository';
+import type { SettingsRepository } from '../repositories/sql/settings.repository';
 import type { EventBus } from '../events/event-bus';
-import type { ArrivedItem, LowProduct, NeededItem, NeededItemInput, NeededUnit, PaginatedResult, UserPublic } from '../types/models';
+import type { ArrivedItem, LowProduct, NeededItem, NeededItemInput, NeededUnit, PaginatedResult, ProductToBuy, ToBuyItem, ToBuyList, UserPublic } from '../types/models';
+import { baseUnitPrice } from '../common/batch-prices';
+import { addDaysISO, todayLocalISO } from '../common/dates';
+import { numberSetting } from '../common/number-settings';
+import { LOOK_BACK_DAYS, paceOf, toBuy } from '../common/to-buy';
 import { Validate } from '../common/validation';
 import { hasPermission, resolvePermissions } from '../common/permissions';
 import { nameKey } from '../common/purchase-match';
 import { BusinessRuleError, NotFoundError, PermissionError, ValidationError } from '../types/errors';
 
 const MAX_AT_ONCE = 500;
+const MOST_DAYS = 365;
 
 /** What an invoice line says about the list. */
 export interface ArrivedLine {
@@ -25,12 +30,12 @@ export class OrderListService {
   constructor(
     private readonly repo: NeededItemRepository,
     private readonly products: ProductRepository,
-    private readonly reports: Pick<ReportRepository, 'getReorderRecommendations'>,
+    private readonly settings: SettingsRepository,
     private readonly bus: EventBus,
   ) {}
 
   async getAll(): Promise<NeededItem[]> {
-    return await this.repo.getOpen();
+    return await this._withPace(await this.repo.getOpen());
   }
 
   async getArrived(filters: { page?: number; limit?: number } = {}): Promise<PaginatedResult<ArrivedItem>> {
@@ -39,15 +44,73 @@ export class OrderListService {
     return await this.repo.getArrived(page, limit);
   }
 
-  /** Products that sell and run out within two weeks, without those that are on the list. */
+  /**
+   * What isn't enough for `days` days (without them: as many as the shop has
+   * chosen), what hurts most first. What is on the list already says so.
+   */
+  async getToBuy(user: UserPublic, days?: number): Promise<ToBuyList> {
+    const forDays = days === undefined ? await this._days() : Math.min(MOST_DAYS, Validate.positiveInteger(days, 'Days'));
+    const products = await this._short(forDays);
+    if (hasPermission(user.role, resolvePermissions(user), 'inventory.view_costs')) {
+      const last = new Map((await this.repo.getLastPurchases(products.map((p) => p.product_id))).map(({ product_id, ...bought }) => [product_id, bought]));
+      for (const p of products) p.last_bought = last.get(p.product_id) ?? null;
+    }
+    return { days: forDays, products };
+  }
+
+  /** The same without those that are on the list, for everybody who writes on it. */
   async getLow(): Promise<LowProduct[]> {
-    const listed = new Set((await this.repo.getOpenRows()).map((row) => row.product_id));
-    return (await this.reports.getReorderRecommendations())
-      .filter((p) => p.daily_velocity_base > 0 && !listed.has(p.id))
-      .map((p) => ({
-        product_id: p.id, name: p.name, parent_unit: p.parent_unit, child_unit: p.child_unit, conversion_factor: p.conversion_factor || 1,
-        stock_base: p.current_stock_base, weekly_base: p.daily_velocity_base * 7,
-      }));
+    return (await this._short(await this._days())).filter((p) => p.needed_id === null).map((p) => ({
+      product_id: p.product_id, name: p.name, parent_unit: p.parent_unit, child_unit: p.child_unit, conversion_factor: p.conversion_factor,
+      stock_base: p.stock_base, packs: p.packs,
+    }));
+  }
+
+  /** How many products sell and are used up within `days` days, and how many of them are sold out. Not those on the list. */
+  async getRunningOut(days: number): Promise<{ products: number; sold_out: number }> {
+    const missing = (await this._short(days)).filter((p) => p.needed_id === null && p.daily > 0 && p.why !== 'below_minimum');
+    return { products: missing.length, sold_out: missing.filter((p) => p.why === 'sold_out').length };
+  }
+
+  private async _days(): Promise<number> {
+    return numberSetting('buy_for_days', await this.settings.get('buy_for_days'));
+  }
+
+  private async _withPace(items: Array<Omit<NeededItem, 'daily'>>): Promise<NeededItem[]> {
+    const ids = items.flatMap((item) => item.product_id ?? []);
+    if (ids.length === 0) return items.map((item) => ({ ...item, daily: 0 }));
+    const today = todayLocalISO();
+    const { batches, moves } = await this.repo.getSupplyFacts(addDaysISO(today, 1 - LOOK_BACK_DAYS), ids);
+    const batchesOf = grouped(batches, (b) => b.product_id);
+    const movesOf = grouped(moves, (m) => m.batch_id);
+    return items.map((item) => {
+      const own = batchesOf.get(item.product_id ?? 0) ?? [];
+      return { ...item, daily: paceOf(own, own.flatMap((b) => movesOf.get(b.id) ?? []), today).daily };
+    });
+  }
+
+  private async _short(forDays: number): Promise<ProductToBuy[]> {
+    const today = todayLocalISO();
+    const { products, batches, moves } = await this.repo.getSupplyFacts(addDaysISO(today, 1 - LOOK_BACK_DAYS));
+    const needed = new Map((await this.repo.getOpenRows()).map((row) => [row.product_id, row.id]));
+    const batchesOf = grouped(batches, (b) => b.product_id);
+    const movesOf = grouped(moves, (m) => m.batch_id);
+    const short: Array<ProductToBuy & { missed: number }> = [];
+    for (const { id, name, ...product } of products) {
+      const own = batchesOf.get(id) ?? [];
+      const buy = toBuy(product, own, own.flatMap((b) => movesOf.get(b.id) ?? []), forDays, today);
+      if (!buy) continue;
+      const forSale = own.filter((b) => !b.aside && b.quantity_base > 0 && b.expiry_date >= today);
+      const latest = own[own.length - 1];
+      short.push({
+        product_id: id, name, ...product, ...buy, stock_base: forSale.reduce((sum, b) => sum + b.quantity_base, 0), needed_id: needed.get(id) ?? null,
+        missed: latest ? buy.daily * baseUnitPrice(latest, product.conversion_factor) : 0,
+      });
+    }
+    const place = (p: ProductToBuy) => (p.why === 'sold_out' ? -1 : p.why === 'runs_out' ? Math.floor(p.lasts!) : forDays);
+    return short
+      .sort((a, b) => place(a) - place(b) || b.missed - a.missed || a.name.localeCompare(b.name))
+      .map(({ missed: _missed, ...p }) => p);
   }
 
   /** What is on the list already is not written twice: `already` says so. */
@@ -71,16 +134,16 @@ export class OrderListService {
   }
 
   /** Returns what was added, so that it can be taken back. */
-  async addMany(productIds: number[], userId: number): Promise<{ ids: number[] }> {
-    if (!Array.isArray(productIds) || productIds.length === 0) throw new ValidationError('Choose at least one product', 'product_ids');
-    if (productIds.length > MAX_AT_ONCE) throw new ValidationError(`At most ${MAX_AT_ONCE} products at a time`, 'product_ids');
-    const wanted = productIds.map((id) => Validate.id(id, 'Product'));
+  async addMany(items: ToBuyItem[], userId: number): Promise<{ ids: number[] }> {
+    if (!Array.isArray(items) || items.length === 0) throw new ValidationError('Choose at least one product', 'items');
+    if (items.length > MAX_AT_ONCE) throw new ValidationError(`At most ${MAX_AT_ONCE} products at a time`, 'items');
+    const wanted = new Map(items.map((item) => [Validate.id(item?.product_id, 'Product'), quantityOf(item?.quantity)]));
     return await this.repo.inTransaction(async () => {
       const listed = new Set((await this.repo.getOpenRows()).map((row) => row.product_id));
       const ids: number[] = [];
-      for (const product of await this.repo.getActiveProducts(wanted)) {
+      for (const product of await this.repo.getActiveProducts([...wanted.keys()])) {
         if (listed.has(product.id)) continue;
-        ids.push(await this.repo.insert({ product_id: product.id, name: product.name, quantity: null, unit: 'parent', unit_name: null, source: 'list', user_id: userId }));
+        ids.push(await this.repo.insert({ product_id: product.id, name: product.name, quantity: wanted.get(product.id)!, unit: 'parent', unit_name: null, source: 'list', user_id: userId }));
       }
       if (ids.length > 0) this.bus.emit('entity:mutated', { action: 'ADD_TO_ORDER_LIST', table: 'needed_items', recordId: null, userId, newValues: { lines: ids.length } });
       return { ids };
@@ -182,7 +245,7 @@ export class OrderListService {
   }
 
   private async _item(id: number): Promise<NeededItem> {
-    const [item] = await this.repo.getOpen(id);
+    const [item] = await this._withPace(await this.repo.getOpen(id));
     if (!item) throw new NotFoundError('Item on the list', id);
     return item;
   }
@@ -196,6 +259,16 @@ export class OrderListService {
     }
     return row;
   }
+}
+
+function grouped<T>(list: T[], keyOf: (item: T) => number): Map<number, T[]> {
+  const groups = new Map<number, T[]>();
+  for (const item of list) {
+    const group = groups.get(keyOf(item));
+    if (group) group.push(item);
+    else groups.set(keyOf(item), [item]);
+  }
+  return groups;
 }
 
 function sameThing(a: NeededItemRow, b: NeededItemRow): boolean {

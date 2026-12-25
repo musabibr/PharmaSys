@@ -665,9 +665,6 @@ export class PurchaseRepository implements IPurchaseRepository {
     const SALES_OF_PRODUCT = `transaction_items ti CROSS JOIN transactions t ON t.id = ti.transaction_id
       WHERE ti.product_id = p.id AND t.is_voided = 0 AND t.transaction_type = 'sale'`;
 
-    // Stock is counted in small units, the minimum in boxes.
-    const lowStock = 'COALESCE(cs.stock, 0) > 0 AND cs.stock < p.min_stock_level * COALESCE(NULLIF(p.conversion_factor, 0), 1)';
-
     // Stock-status filter — applied as HAVING/WHERE on derived columns
     switch (filters.stock_status) {
       case 'in_stock':
@@ -675,9 +672,6 @@ export class PurchaseRepository implements IPurchaseRepository {
         break;
       case 'out_of_stock':
         conditions.push('COALESCE(cs.stock, 0) = 0');
-        break;
-      case 'low_stock':
-        conditions.push(lowStock);
         break;
       case 'expired':
         // Product has stock in expired-only batches: lifetime-stock > active-stock
@@ -694,9 +688,6 @@ export class PurchaseRepository implements IPurchaseRepository {
     switch (filters.preset) {
       case 'out_of_stock':
         conditions.push('COALESCE(cs.stock, 0) = 0');
-        break;
-      case 'low_stock':
-        conditions.push(lowStock);
         break;
       case 'never_reordered':
         conditions.push('COALESCE(sl.cnt, 0) = 1');

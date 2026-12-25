@@ -2,7 +2,6 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ClipboardCopy, FileDown, Printer } from 'lucide-react';
 import { api } from '@/api';
-import type { NeededItem } from '@/api/types';
 import { practiceName, practiceText } from '@/lib/practice';
 import { paperPage, printHtml } from '@/lib/print';
 import { receiptShop } from '@/lib/receipt';
@@ -13,10 +12,10 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Textarea } from '@/components/ui/textarea';
 import { todayLocalISO } from '../../../core/common/dates';
 import { Notice, type NoticeText } from './Notice';
-import { listMessage, listPage } from './order-list';
+import { listMessage, listPage, type ListedItem } from './order-list';
 
 /** The list for everybody who is asked: as a message, a PDF, or on paper. */
-export function SendListDialog({ items, onClose }: { items: NeededItem[]; onClose: () => void }) {
+export function SendListDialog({ items, onClose }: { items: ListedItem[]; onClose: () => void }) {
   const { t } = useTranslation();
   const settings = useSettingsStore((s) => s.settings);
   const [notice, setNotice] = useState<NoticeText | null>(null);

@@ -1,9 +1,9 @@
 import type { BaseRepository } from './base.repository';
 import { addDaysISO, todayLocalISO } from '../../common/dates';
-import { containsText, sinceDay, untilDay } from './search';
+import { containsText, sinceDay, SOLD_SINCE_SQL, untilDay } from './search';
 import type { IReportRepository } from '../../types/repositories';
 import type {
-  MoneyMoved, Profit, ProfitDay, ProfitProduct, ReorderRecommendation,
+  MoneyMoved, ProductMovements, Profit, ProfitDay, ProfitProduct,
   DeadCapitalItem, InventoryValuationResult, InventoryValuationFilters,
   PurchaseReport, PurchaseReportFilters,
 } from '../../types/models';
@@ -104,27 +104,8 @@ export class ReportRepository implements IReportRepository {
    * every purchase, every sale/return, and every inventory adjustment (with its
    * reason, e.g. "Manual batch quantity edit") that explains stock changes.
    */
-  async getProductMovements(productId: number): Promise<{
-    purchases: Array<{
-      purchase_number: string; invoice_reference: string | null; purchase_date: string;
-      supplier_name: string | null; quantity_received: number; cost_per_parent: number;
-      line_total: number; expiry_date: string | null; batch_number: string | null;
-    }>;
-    sales: Array<{
-      transaction_number: string; transaction_type: string; created_at: string;
-      is_voided: number; quantity_base: number; unit_type: string;
-      unit_price: number; line_total: number;
-    }>;
-    adjustments: Array<{
-      created_at: string; type: string; reason: string | null;
-      quantity_base: number; batch_id: number | null; username: string | null;
-    }>;
-  }> {
-    const purchases = await this.base.getAll<{
-      purchase_number: string; invoice_reference: string | null; purchase_date: string;
-      supplier_name: string | null; quantity_received: number; cost_per_parent: number;
-      line_total: number; expiry_date: string | null; batch_number: string | null;
-    }>(
+  async getProductMovements(productId: number): Promise<ProductMovements> {
+    const purchases = await this.base.getAll<ProductMovements['purchases'][number]>(
       `SELECT pu.purchase_number, pu.invoice_reference, pu.purchase_date,
               s.name AS supplier_name, pi.quantity_received, pi.cost_per_parent,
               pi.line_total, pi.expiry_date, pi.batch_number
@@ -135,11 +116,7 @@ export class ReportRepository implements IReportRepository {
        ORDER BY pu.purchase_date DESC, pu.id DESC`,
       [productId]
     );
-    const sales = await this.base.getAll<{
-      transaction_number: string; transaction_type: string; created_at: string;
-      is_voided: number; quantity_base: number; unit_type: string;
-      unit_price: number; line_total: number;
-    }>(
+    const sales = await this.base.getAll<ProductMovements['sales'][number]>(
       `SELECT t.transaction_number, t.transaction_type, t.created_at, t.is_voided,
               ti.quantity_base, ti.unit_type, ti.unit_price, ti.line_total
        FROM transaction_items ti
@@ -148,10 +125,7 @@ export class ReportRepository implements IReportRepository {
        ORDER BY t.created_at DESC, t.id DESC`,
       [productId]
     );
-    const adjustments = await this.base.getAll<{
-      created_at: string; type: string; reason: string | null;
-      quantity_base: number; batch_id: number | null; username: string | null;
-    }>(
+    const adjustments = await this.base.getAll<ProductMovements['adjustments'][number]>(
       `SELECT ia.created_at, ia.type, ia.reason, ia.quantity_base, ia.batch_id, u.username
        FROM inventory_adjustments ia
        LEFT JOIN users u ON ia.user_id = u.id
@@ -254,51 +228,6 @@ export class ReportRepository implements IReportRepository {
     );
   }
 
-  async getReorderRecommendations(): Promise<ReorderRecommendation[]> {
-    // E2: expired/quarantined stock used to count as "on hand" here, so a
-    // product whose entire stock expired last month looked fully stocked
-    // and was never recommended for reorder — it silently went out of
-    // stock on the shelf with no warning. Also, velocity was always
-    // SUM(sold in last 30 days) / 30 regardless of how long the product has
-    // actually been stocked, so a product introduced 3 days ago got a
-    // velocity ~10x too low (its true daily rate divided by a 30-day window
-    // it wasn't even stocked for). Divide by the actual number of days
-    // stocked instead, capped at 30 and floored at 1.
-    const daysStockedSql = `MAX(1, MIN(30, CAST(JULIANDAY('now','localtime') - JULIANDAY(p.created_at) AS INTEGER)))`;
-    return await this.base.getAll<ReorderRecommendation>(`
-      WITH velocity AS (
-        SELECT ti.product_id, SUM(ti.quantity_base) as sold_base_30d
-        FROM transaction_items ti
-        JOIN transactions t ON ti.transaction_id = t.id
-        WHERE t.is_voided = 0 AND t.transaction_type = 'sale'
-          AND t.created_at >= datetime('now', 'localtime', '-30 days')
-        GROUP BY ti.product_id
-      )
-      SELECT p.id, p.name, p.parent_unit, p.child_unit, p.conversion_factor,
-             p.min_stock_level,
-             COALESCE(SUM(b.quantity_base), 0) as current_stock_base,
-             (COALESCE(v.sold_base_30d, 0) * 1.0 / ${daysStockedSql}) as daily_velocity_base,
-             MAX(0, COALESCE(
-               CASE WHEN (COALESCE(v.sold_base_30d, 0) * 1.0 / ${daysStockedSql}) > 0
-                    THEN CAST(((COALESCE(v.sold_base_30d, 0) * 1.0 / ${daysStockedSql}) * 14 - COALESCE(SUM(b.quantity_base), 0))
-                         / COALESCE(NULLIF(p.conversion_factor, 0), 1) AS INTEGER)
-                    ELSE p.min_stock_level - CAST(COALESCE(SUM(b.quantity_base), 0)
-                         / COALESCE(NULLIF(p.conversion_factor, 0), 1) AS INTEGER)
-               END, 0)) as recommended_order
-      FROM products p
-      LEFT JOIN batches b ON p.id = b.product_id AND b.quantity_base > 0 AND ${SELLABLE_BATCH_SQL}
-      LEFT JOIN velocity v ON v.product_id = p.id
-      WHERE p.is_active = 1
-      GROUP BY p.id
-      HAVING COALESCE(SUM(b.quantity_base), 0) <= (p.min_stock_level * COALESCE(NULLIF(p.conversion_factor, 0), 1))
-         OR ((COALESCE(v.sold_base_30d, 0) * 1.0 / ${daysStockedSql}) > 0
-             AND COALESCE(SUM(b.quantity_base), 0) / (COALESCE(v.sold_base_30d, 0) * 1.0 / ${daysStockedSql}) <= 14)
-      ORDER BY CASE WHEN (COALESCE(v.sold_base_30d, 0) * 1.0 / ${daysStockedSql}) > 0
-                    THEN COALESCE(SUM(b.quantity_base), 0) / (COALESCE(v.sold_base_30d, 0) * 1.0 / ${daysStockedSql})
-                    ELSE 9999 END ASC, p.name, p.id
-    `);
-  }
-
   async getDeadCapital(daysThreshold: number): Promise<DeadCapitalItem[]> {
     const days = Math.max(1, Math.min(365, daysThreshold));
     const cutoff = addDaysISO(todayLocalISO(), -days);
@@ -311,9 +240,7 @@ export class ReportRepository implements IReportRepository {
           SELECT MAX(t.created_at) FROM transaction_items ti CROSS JOIN transactions t ON t.id = ti.transaction_id
           WHERE ti.product_id = p.id AND t.is_voided = 0 AND t.transaction_type = 'sale') AS last_sold
         FROM products p
-        WHERE p.is_active = 1 AND p.id NOT IN (
-          SELECT ti.product_id FROM transactions t CROSS JOIN transaction_items ti ON ti.transaction_id = t.id
-          WHERE ${sinceDay('t.created_at')} AND t.is_voided = 0 AND t.transaction_type = 'sale')
+        WHERE p.is_active = 1 AND p.id NOT IN (${SOLD_SINCE_SQL})
       )
       SELECT p.id, p.name, p.parent_unit, p.child_unit, p.conversion_factor,
              SUM(b.quantity_base) as stock_quantity,

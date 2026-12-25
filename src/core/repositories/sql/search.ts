@@ -21,3 +21,7 @@ export function containsText(columns: readonly string[], text: unknown): { sql: 
  */
 export const sinceDay = (column: string): string => `${column} >= ?`;
 export const untilDay = (column: string): string => `${column} < DATE(?, '+1 day')`;
+
+/** The products of which something was sold since a day, its only parameter. Looks through the sales by date. */
+export const SOLD_SINCE_SQL = `SELECT ti.product_id FROM transactions t CROSS JOIN transaction_items ti ON ti.transaction_id = t.id
+          WHERE ${sinceDay('t.created_at')} AND t.is_voided = 0 AND t.transaction_type = 'sale'`;

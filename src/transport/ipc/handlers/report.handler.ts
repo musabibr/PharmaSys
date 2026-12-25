@@ -11,10 +11,6 @@ export function registerReportHandlers(router: IpcRouter, services: ServiceConta
     return await services.report.getProfit(from, to, user!);
   }, { anyPermission: ['reports.profit_loss', 'reports.cash_flow'] });
 
-  router.handle('reports:reorderRecommendations', async (_user) => {
-    return await services.report.getReorderRecommendations();
-  }, { anyPermission: ['inventory.reorder', 'inventory.low_stock'] });
-
   // Frontend sends days param
   router.handle('reports:deadCapital', async (_user, days?: number) => {
     return await services.report.getDeadCapital(days);
@@ -40,8 +36,8 @@ export function registerReportHandlers(router: IpcRouter, services: ServiceConta
     return await services.stockCheck.getRecords(productId, kind, page);
   }, { anyPermission: ['inventory.stock_ledger', 'inventory.valuation'] });
 
-  router.handle('reports:productMovements', async (_user, productId: number) => {
-    return await services.report.getProductMovements(productId);
+  router.handle('reports:productMovements', async (user, productId: number) => {
+    return await services.report.getProductMovements(productId, user!);
   }, { anyPermission: ['inventory.stock_ledger', 'inventory.valuation'] });
 
   router.handle('dashboard:getToday', async (user) => {

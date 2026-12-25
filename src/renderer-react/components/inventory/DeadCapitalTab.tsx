@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/api';
+import { HARDLY_SOLD_DAYS } from '../../../core/common/constants';
 import type { DeadCapitalItem } from '@/api/types';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -148,7 +149,7 @@ export function DeadCapitalTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [threshold, setThreshold] = useState(90);
+  const [threshold, setThreshold] = useState(HARDLY_SOLD_DAYS);
   const [page, setPage] = useState(1);
 
   // --- Data fetching ---

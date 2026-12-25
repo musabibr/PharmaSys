@@ -56,13 +56,13 @@ export function displayInvoiceId(purchase: { invoice_reference?: string | null; 
  * The name of a unit in the user's language. Units are typed freely and stored
  * as typed ("Box", "strips", "Bottl."); one without a translation stays as it is.
  */
-export function unitLabel(unit: string | null | undefined, fallback = ''): string {
+export function unitLabel(unit: string | null | undefined, fallback = '', language = i18n.language): string {
   const name = keptUnit((unit ?? '').trim()) || fallback;
   if (!name) return '';
   const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
   const key = unitKey(name);
   for (const text of [name.toLowerCase(), capital(name), key, capital(key)]) {
-    const translated = i18n.getResource(i18n.language, 'translation', text);
+    const translated = i18n.getResource(language, 'translation', text);
     if (translated) return translated;
   }
   return name;
@@ -85,11 +85,12 @@ export function formatQuantity(
   quantityBase: number,
   packUnit: string | null | undefined,
   smallUnit: string | null | undefined,
-  conversionFactor: number | null | undefined
+  conversionFactor: number | null | undefined,
+  language = i18n.language
 ): string {
   const cf = conversionFactor || 1;
-  const parentUnit = unitLabel(packUnit, 'unit');
-  const childUnit = unitLabel(smallUnit, 'unit');
+  const parentUnit = unitLabel(packUnit, 'unit', language);
+  const childUnit = unitLabel(smallUnit, 'unit', language);
   if (cf <= 1) return `${quantityBase} ${parentUnit}`;
 
   const base = Math.abs(quantityBase);

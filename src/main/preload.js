@@ -137,6 +137,9 @@ contextBridge.exposeInMainWorld('api', answersFailures({
         getList: (filters) =>
             invoke('products:getList', filters),
 
+        getStockList: (filters) =>
+            invoke('products:getStockList', filters),
+
         getById: (id) =>
             invoke('products:getById', id),
 
@@ -210,6 +213,9 @@ contextBridge.exposeInMainWorld('api', answersFailures({
 
         addFound: (productId, units, expiry) =>
             invoke('batches:addFound', { productId, units, expiry }),
+
+        getReturns: (months) =>
+            invoke('batches:getReturns', months),
 
         getExpiring: (days) =>
             invoke('batches:getExpiring', days),
@@ -457,9 +463,6 @@ contextBridge.exposeInMainWorld('api', answersFailures({
 
         getDay: (date) =>
             invoke('reports:getDay', date),
-
-        reorderRecommendations: () =>
-            invoke('reports:reorderRecommendations'),
 
         deadCapital: (days) =>
             invoke('reports:deadCapital', days),
@@ -722,6 +725,9 @@ contextBridge.exposeInMainWorld('api', answersFailures({
         getAll: () =>
             invoke('orderList:getAll'),
 
+        getToBuy: (days) =>
+            invoke('orderList:getToBuy', days),
+
         getLow: () =>
             invoke('orderList:getLow'),
 
@@ -731,8 +737,8 @@ contextBridge.exposeInMainWorld('api', answersFailures({
         add: (input) =>
             invoke('orderList:add', input),
 
-        addMany: (productIds) =>
-            invoke('orderList:addMany', productIds),
+        addMany: (items) =>
+            invoke('orderList:addMany', items),
 
         update: (id, change) =>
             invoke('orderList:update', id, change),

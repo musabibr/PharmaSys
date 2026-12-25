@@ -59,7 +59,7 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   UPDATE_BATCH:             'Stock Batch Updated',
   DELETE_BATCH:             'Stock Batch Deleted',
   RESTORE_BATCH:            'Batch Restored (Return)',
-  REPORT_DAMAGE:            'Damage Reported',
+  REPORT_DAMAGE:            'Taken out of stock',
   FOUND_STOCK:              'Stock Found at the Till',
   REVERSE_ADJUSTMENT:       'Adjustment Reversed',
   BULK_UPDATE_BATCH_PRICES: 'Prices Updated by Product',

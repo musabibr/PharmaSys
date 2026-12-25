@@ -19,14 +19,12 @@ import { answerRow, groupErrors, invoiceLine, isImported, isOpen, planImport, re
 import { TEMPLATE_EXAMPLE_ROW, TEMPLATE_HEADERS } from './productIeSchema';
 
 interface ProductImportDialogProps {
-  /** Ask first what to do with products that exist already, and which invoice the stock came with. */
-  withOptions: boolean;
   onClose: () => void;
   onImported: () => void;
 }
 
 /** Products and stock from an Excel or CSV file: choose it, check its rows, import them. */
-export function ProductImportDialog({ withOptions, onClose, onImported }: ProductImportDialogProps) {
+export function ProductImportDialog({ onClose, onImported }: ProductImportDialogProps) {
   const { t } = useTranslation();
   const mayEdit = usePermission('inventory.products.manage');
   const mayPrice = usePermission('inventory.batches.manage');
@@ -34,7 +32,7 @@ export function ProductImportDialog({ withOptions, onClose, onImported }: Produc
   const canUpdate = mayEdit && mayPrice;
 
   const [options, setOptions] = useState<ImportOptions>(() => ({
-    action: withOptions && canUpdate ? 'both' : 'stock', invoice: 'none', supplierId: 'none', reference: '', date: todayLocalISO(), dateValid: true,
+    action: 'stock', invoice: 'none', supplierId: 'none', reference: '', date: todayLocalISO(), dateValid: true,
   }));
   const [file, setFile] = useState<{ name: string; rows: ImportRow[]; key: string } | null>(null);
   /** How many of how many rows are done, while importing. */
@@ -119,7 +117,7 @@ export function ProductImportDialog({ withOptions, onClose, onImported }: Produc
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FileSpreadsheet className="h-5 w-5" />
-            {withOptions ? t('Smart Import Products') : t('Bulk Import Products')}
+            {t('Import from Excel')}
           </DialogTitle>
           <DialogDescription>
             {step === 'choose' && t('Choose an Excel or CSV file, or download the template to get started.')}
@@ -132,7 +130,7 @@ export function ProductImportDialog({ withOptions, onClose, onImported }: Produc
         {step === 'choose' && (
           <>
             <div className="min-h-0 space-y-4 overflow-y-auto p-0.5">
-              {withOptions && (canUpdate || canInvoice) && (
+              {(canUpdate || canInvoice) && (
                 <ImportOptionsForm options={options} onChange={change => setOptions(prev => ({ ...prev, ...change }))} canUpdate={canUpdate} canInvoice={canInvoice} />
               )}
               <FileDropZone
@@ -141,7 +139,7 @@ export function ProductImportDialog({ withOptions, onClose, onImported }: Produc
                 busyLabel={t('Reading the file...')}
                 wrongKind={t('Please upload an Excel or CSV file')}
                 onFile={read}
-                className={withOptions ? 'min-h-[130px]' : undefined}
+                className="min-h-[130px]"
               />
             </div>
             <DialogFooter className="sm:justify-between">

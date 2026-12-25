@@ -30,12 +30,3 @@ it('lists them with the last and the previous cost', async () => {
     product_id: productId, last_cost: 650, previous_cost: 600, total_qty_bought: 6, purchase_count: 3, supplier_count: 1,
   })]);
 });
-
-it('compares stock in small units with a minimum in boxes', async () => {
-  // 60 strips are 6 boxes: enough for a minimum of 5, too little for 7.
-  await ctx.services.product.update(productId, { min_stock_level: 5 } as any, ADMIN);
-  expect(await list({ stock_status: 'low_stock' })).toHaveLength(0);
-  await ctx.services.product.update(productId, { min_stock_level: 7 } as any, ADMIN);
-  expect(await list({ stock_status: 'low_stock' })).toHaveLength(1);
-  expect(await list({ preset: 'low_stock' })).toHaveLength(1);
-});

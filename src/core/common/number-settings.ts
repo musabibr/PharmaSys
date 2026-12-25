@@ -13,6 +13,7 @@ const limits = {
   session_timeout_minutes:          { fallback: 0,  min: 0, max: 1440 }, // 0: never
   auto_backup_hours:                { fallback: 2,  min: 0, max: 168 },  // 0: off
   recurring_generation_hour:        { fallback: 0,  min: 0, max: 23 },
+  buy_for_days:                     { fallback: 30, min: 1, max: 365 },
   daily_count_products:             { fallback: 0,  min: 0, max: 500 },  // 0: off
   cash_exchange_min_threshold:      { fallback: 0,  min: 0, max: 1e12 },
   cash_reserve_amount:              { fallback: 0,  min: 0, max: 1e12 },

@@ -172,6 +172,21 @@ describe.each([['the server\'s window', () => office], ['a LAN client', () => ti
     await expect(ask().suppliers.undoPayment(payment.id!)).resolves.toEqual({ success: true });
   });
 
+  it('says what a product has cost only with that permission', async () => {
+    await ctx.services.purchase.createPurchase({
+      purchase_date: '2026-01-31', total_amount: 500, payment_plan: { type: 'full', payment_method: 'cash' },
+      items: [{ product_id: product, quantity: 1, cost_per_parent: 500, selling_price_parent: 1000, expiry_date: '2040-01-31' }],
+    } as any, 1);
+    const cost = { cost_per_parent: 500, line_total: 500 };
+    await mayDo('inventory.valuation', 'inventory.view_costs');
+    expect((await ask().reports.productMovements(product)).purchases[0]).toMatchObject({ quantity_received: 1, ...cost });
+    await mayDo('inventory.valuation');
+    const { purchases, sales } = await ask().reports.productMovements(product);
+    expect(purchases[0]).toMatchObject({ quantity_received: 1 });
+    for (const key of Object.keys(cost)) expect(purchases[0]).not.toHaveProperty(key);
+    expect(sales[0]).toHaveProperty('line_total');
+  });
+
   it('changes a product\'s units with an invoice only with the right to manage products', async () => {
     const line = {
       product_id: product, quantity: 1, cost_per_parent: 500, selling_price_parent: 1000, expiry_date: '2040-01-31',

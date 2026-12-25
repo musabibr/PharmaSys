@@ -26,6 +26,10 @@ export function registerBatchHandlers(router: IpcRouter, services: ServiceContai
     return await services.batch.update(payload.id, payload.data, user!.id);
   }, { permission: 'inventory.batches.manage' });
 
+  router.handle('batches:getReturns', async (user, months: number) => {
+    return await services.batch.getReturns(months, user!);
+  }, { anyPermission: ['inventory.batches.view', 'inventory.expiry_alerts'] });
+
   router.handle('batches:getExpiring', async (_user, days: number) => {
     return await services.batch.getExpiring(days);
   }, { anyPermission: ['inventory.batches.view', 'inventory.expiry_alerts'] });

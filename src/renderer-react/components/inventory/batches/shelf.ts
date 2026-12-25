@@ -7,17 +7,13 @@ import { isExpired } from '../../../../core/common/expiry';
 
 export type Chip = 'all' | 'expired' | 'soon' | 'low' | 'out';
 
-/** Few packs left, but some. Without a minimum nothing is ever low. */
-export const isLow = (p: StockOverviewRow): boolean =>
-  (p.total_stock_base ?? 0) > 0 && p.min_stock_level > 0 && (p.total_stock_base ?? 0) <= p.min_stock_level * (p.conversion_factor || 1);
-
-/** The products behind each chip. `expired` and `soon` are the batches in question. */
-export function productsByChip(rows: StockOverviewRow[], expired: Batch[], soon: Batch[]): Record<Chip, StockOverviewRow[]> {
+/** The products behind each chip. `expired` and `soon` are the batches in question, `low` the products that should be bought (core/common/to-buy.ts). */
+export function productsByChip(rows: StockOverviewRow[], expired: Batch[], soon: Batch[], low: ReadonlySet<number>): Record<Chip, StockOverviewRow[]> {
   const of = (batches: Batch[]) => {
     const ids = new Set(batches.map((b) => b.product_id));
     return rows.filter((p) => ids.has(p.id));
   };
-  return { all: rows, expired: of(expired), soon: of(soon), low: rows.filter(isLow), out: rows.filter((p) => p.on_shelf <= 0) };
+  return { all: rows, expired: of(expired), soon: of(soon), low: rows.filter((p) => p.on_shelf > 0 && low.has(p.id)), out: rows.filter((p) => p.on_shelf <= 0) };
 }
 
 /** By name, barcode, category or batch number, with every word in it. When there is none, those that look or sound like it. */

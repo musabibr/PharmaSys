@@ -14,7 +14,7 @@ function createService() {
   const bus          = createMockBus();
 
   const svc = new ProductService(
-    productRepo as any, categoryRepo as any, batchRepo as any, bus, {} as any
+    productRepo as any, categoryRepo as any, batchRepo as any, bus, {} as any, { get: jest.fn() }
   );
   return { svc, productRepo, categoryRepo, batchRepo, bus };
 }

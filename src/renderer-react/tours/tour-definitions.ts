@@ -124,8 +124,8 @@ export const TOURS: TourDefinition[] = [
       {
         id: 'inv-tabs',
         target: '[data-tour="inv-tabs"]',
-        title: 'Inventory Tabs',
-        text: 'Switch between Products, Batches, Categories, and stock reports using these tabs.',
+        title: 'The parts of the stock',
+        text: 'Products, batches and their expiry, what to buy, and stock counts. More has the rest.',
         position: 'bottom',
       },
       {
@@ -146,8 +146,8 @@ export const TOURS: TourDefinition[] = [
       {
         id: 'inv-bulk-import',
         target: '[data-tour="inv-bulk-import"]',
-        title: 'Bulk Import',
-        text: 'Import many products at once from an Excel or CSV file. Great for initial setup or large stock updates.',
+        title: 'Everything else',
+        text: 'Import and export lists, change prices, edit the categories, or delete several products.',
         position: 'bottom',
         requiredPermission: 'inventory.products.bulk_import',
       },

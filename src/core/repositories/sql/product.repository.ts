@@ -1,12 +1,15 @@
 import type { BaseRepository } from './base.repository';
-import { sinceDay } from './search';
+import { sinceDay, SOLD_SINCE_SQL } from './search';
 import { packPriceSql, unitPriceSql } from './price-sql';
 import type { IProductRepository } from '../../types/repositories';
 import type {
-  Product, ProductNames, StockOverviewRow, ProductFilters, PaginatedResult, CreateProductInput, UpdateProductInput, SoldLately,
+  Product, ProductNames, StockOverviewRow, ProductFilters, PaginatedResult, CreateProductInput, UpdateProductInput, SoldLately, ShelfFacts,
 } from '../../types/models';
 import { PAGINATION } from '../../common/constants';
 import { TODAY_SQL } from '../../common/expiry';
+
+/** What the till can sell. */
+const sellable = (b: string) => `${b}.quantity_base > 0 AND ${b}.status = 'active' AND ${b}.expiry_date >= ${TODAY_SQL}`;
 
 export class ProductRepository implements IProductRepository {
   constructor(private readonly base: BaseRepository) {}
@@ -22,14 +25,13 @@ export class ProductRepository implements IProductRepository {
 
   private static readonly STOCK_SUBQUERY =
     `COALESCE((SELECT SUM(b.quantity_base) FROM batches b
-      WHERE b.product_id = p.id AND b.quantity_base > 0
-        AND b.status = 'active' AND b.expiry_date >= ${TODAY_SQL}), 0) as total_stock_base`;
+      WHERE b.product_id = p.id AND ${sellable('b')}), 0) as total_stock_base`;
 
   /** What the till charges now (for the batch that expires first), or charged last when nothing is on sale. */
   private static readonly SELL_PRICE_SUBQUERY = [[packPriceSql('b'), 'selling_price'], [unitPriceSql('b'), 'selling_price_child']]
     .map(([price, column]) => `COALESCE(
       (SELECT ${price} FROM batches b
-        WHERE b.product_id = p.id AND b.status = 'active' AND b.quantity_base > 0 AND b.expiry_date >= ${TODAY_SQL}
+        WHERE b.product_id = p.id AND ${sellable('b')}
         ORDER BY b.expiry_date ASC, b.id ASC LIMIT 1),
       (SELECT ${price} FROM batches b WHERE b.product_id = p.id ORDER BY b.created_at DESC, b.id DESC LIMIT 1),
       0) as ${column}`)
@@ -99,6 +101,22 @@ export class ProductRepository implements IProductRepository {
        ) s ON s.product_id = p.id
        WHERE p.is_active = 1
        ORDER BY p.name, p.id`
+    );
+  }
+
+  /** What lies on the shelves, for the filters of the stock list. Products without any goods have no row. */
+  async getShelfFacts(soldSince: string): Promise<ShelfFacts[]> {
+    return await this.base.getAll<ShelfFacts>(
+      `SELECT s.*, CASE WHEN s.stock > 0 THEN (
+                SELECT ${packPriceSql('b')} FROM batches b
+                WHERE b.product_id = s.id AND ${sellable('b')} ORDER BY b.expiry_date, b.id LIMIT 1) ELSE 0 END AS price,
+              s.stock > 0 AND s.id NOT IN (${SOLD_SINCE_SQL}) AS is_slow
+       FROM (
+         SELECT b.product_id AS id, SUM(b.quantity_base) AS on_shelf, MIN(b.expiry_date) AS next_expiry,
+                SUM(CASE WHEN ${sellable('b')} THEN b.quantity_base ELSE 0 END) AS stock,
+                MIN(CASE WHEN b.expiry_date >= ${TODAY_SQL} THEN b.expiry_date END) AS expires
+         FROM batches b WHERE b.quantity_base > 0 AND b.status != 'sold_out' GROUP BY b.product_id
+       ) s`, [soldSince]
     );
   }
 

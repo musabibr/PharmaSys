@@ -8,6 +8,9 @@ export const PAGINATION = {
   MIN_LIMIT: 1,
 } as const;
 
+/** What nobody has bought for so many days is hardly sold. */
+export const HARDLY_SOLD_DAYS = 90;
+
 /** Settings key: this database has been through the one-time correction of past records. */
 export const CORRECTION_FLAG = 'past_records_corrected';
 

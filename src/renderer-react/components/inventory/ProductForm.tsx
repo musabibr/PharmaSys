@@ -428,7 +428,7 @@ export function ProductForm({ open, onOpenChange, product, onSaved, onUse }: Pro
                 onChange={(e) => setMinStockLevel(Number(e.target.value))}
               />
               <p className="text-xs text-muted-foreground">
-                {t('Low stock warning triggers when stock falls below this level (in base units).')}
+                {t('With fewer {{unit}} than this, it is on the list of what to buy.', { unit: isolated(unitLabel(parentUnit, 'Box')) })}
               </p>
             </div>
 

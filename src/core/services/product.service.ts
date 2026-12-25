@@ -2,11 +2,12 @@ import { checkUnchanged, type Edited } from '../common/edits';
 import type { ProductRepository }  from '../repositories/sql/product.repository';
 import type { CategoryRepository } from '../repositories/sql/category.repository';
 import type { BatchRepository }    from '../repositories/sql/batch.repository';
+import type { SettingsRepository } from '../repositories/sql/settings.repository';
 import type { BatchService }       from './batch.service';
 import type { EventBus }           from '../events/event-bus';
 import type {
   Product, ProductDetails, ProductFilters, ProductNames, ProductPage, CreateProductInput, UpdateProductInput,
-  BulkCreateProductInput, ImportedRow, SoldLately,
+  BulkCreateProductInput, ImportedRow, SoldLately, StockFilter, StockListFilters, StockListPage, UserPublic,
 } from '../types/models';
 import { Validate }                from '../common/validation';
 import { diffValues }              from '../common/audit-diff';
@@ -16,7 +17,10 @@ import { keptUnits, restateLine }  from '../common/purchase-match';
 import { ingredientsOf, searchProducts, type Found, type FoundHow } from '../common/product-search';
 import { addDaysISO, todayLocalISO } from '../common/dates';
 import { closeness }              from '../common/product-names';
-import { NotFoundError, ValidationError, BusinessRuleError } from '../types/errors';
+import { HARDLY_SOLD_DAYS }       from '../common/constants';
+import { numberSetting }          from '../common/number-settings';
+import { hasPermission, resolvePermissions } from '../common/permissions';
+import { NotFoundError, ValidationError, BusinessRuleError, PermissionError } from '../types/errors';
 
 /** What receiving goods needs to know about their product. */
 export type ReceivingProduct = Pick<Product, 'id' | 'name' | 'parent_unit' | 'child_unit' | 'conversion_factor'>;
@@ -33,6 +37,7 @@ const LATELY_KEPT_MS = 10 * 60_000;
 /** As many as a list that somebody picks from can hold. */
 const MOST_FOUND = 100;
 const MOST_REPLACEMENTS = 12;
+const STOCK_FILTERS: StockFilter[] = ['sold-out', 'soon', 'slow', 'no-price'];
 
 export class ProductService {
   private names = new Map<number, ProductNames>();
@@ -43,7 +48,8 @@ export class ProductService {
     private readonly catRepo:  CategoryRepository,
     private readonly batchRepo: BatchRepository,
     private readonly bus:      EventBus,
-    private readonly batches:  BatchService
+    private readonly batches:  BatchService,
+    private readonly settings: Pick<SettingsRepository, 'get'>
   ) {}
 
   async getAll(search?: string): Promise<Product[]> {
@@ -99,6 +105,38 @@ export class ProductService {
 
     const page = await this.repo.getPage(products.map((p) => p.id), filters);
     return { ...page, data: await this._withUsualUnit(page.data), ...(how && { how }) };
+  }
+
+  /** The products of the shop for whoever looks after the stock, with the numbers of the filters. */
+  async getStockList(filters: StockListFilters, user: UserPublic): Promise<StockListPage> {
+    const maySeeSlow = hasPermission(user.role, resolvePermissions(user), 'inventory.dead_capital');
+    const show = filters.show || undefined;
+    if (show && !STOCK_FILTERS.includes(show)) throw new ValidationError('Unknown filter', 'show');
+    if (show === 'slow' && !maySeeSlow) throw new PermissionError();
+
+    const today = todayLocalISO();
+    const soon = addDaysISO(today, numberSetting('expiry_warning_days', await this.settings.get('expiry_warning_days')));
+    const facts = new Map((await this.repo.getShelfFacts(addDaysISO(today, -HARDLY_SOLD_DAYS))).map((row) => [row.id, row]));
+    const expires = (id: number) => facts.get(id)?.expires ?? '9999';
+    const is: Record<StockFilter, (id: number) => boolean> = {
+      'sold-out': (id) => !facts.get(id)?.stock,
+      soon: (id) => expires(id) <= soon,
+      slow: (id) => facts.get(id)?.is_slow === 1,
+      'no-price': (id) => facts.get(id)?.price === 0 && !is['sold-out'](id),
+    };
+
+    const text = String(filters.search ?? '').trim();
+    const names = (await this._names()).filter((p) => !filters.category_id || p.category_id === Number(filters.category_id));
+    const { how, products } = text ? await this._find(names, text) : { how: undefined, products: names };
+    const counts: StockListPage['counts'] = { all: products.length };
+    for (const name of STOCK_FILTERS) if (name !== 'slow' || maySeeSlow) counts[name] = products.filter((p) => is[name](p.id)).length;
+
+    const shown = show ? products.filter((p) => is[show](p.id)) : [...products];
+    if (filters.sort_by === 'created_at') shown.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
+    else if (show === 'soon' && !text) shown.sort((a, b) => expires(a.id).localeCompare(expires(b.id)));
+    const page = await this.repo.getPage(shown.map((p) => p.id), filters);
+    const data = page.data.map((p) => ({ ...p, on_shelf: facts.get(p.id)?.on_shelf ?? 0, next_expiry: facts.get(p.id)?.next_expiry ?? null }));
+    return { ...page, data, counts, ...(how && { how }) };
   }
 
   /** What can be sold instead of it: the same active ingredient, in stock, the most alike first. */

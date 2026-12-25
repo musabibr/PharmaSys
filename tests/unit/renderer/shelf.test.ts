@@ -1,5 +1,5 @@
 jest.mock('@/api', () => ({ api: {} }));
-import { findProducts, isLow, isSearched, opensOn, productsByChip, shelfOf, usualPrice } from '@/components/inventory/batches/shelf';
+import { findProducts, isSearched, opensOn, productsByChip, shelfOf, usualPrice } from '@/components/inventory/batches/shelf';
 import { expiryNote, expiryTone, howFar } from '@/lib/expiry-words';
 import type { Batch, StockOverviewRow } from '@/api/types';
 import { addDaysISO, todayLocalISO } from '@core/common/dates';
@@ -38,11 +38,10 @@ describe('one search', () => {
 });
 
 it('sorts the products to their chips', () => {
-  const low = product(4, { total_stock_base: 30, min_stock_level: 3 });
-  const chips = productsByChip([amox, empty, low], [batch(1, -3)], [batch(2, 20, { product_id: 4 })]);
+  const low = product(4);
+  const chips = productsByChip([amox, empty, low], [batch(1, -3)], [batch(2, 20, { product_id: 4 })], new Set([3, 4]));
   expect(Object.fromEntries(Object.entries(chips).map(([chip, rows]) => [chip, rows.map((p) => p.id)])))
     .toEqual({ all: [1, 3, 4], expired: [1], soon: [4], low: [4], out: [3] });
-  expect(isLow(product(5, { total_stock_base: 1 }))).toBe(false); // no minimum
 });
 
 it('lists batches as the till sells them', () => {

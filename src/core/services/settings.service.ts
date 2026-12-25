@@ -22,6 +22,7 @@ const ALLOWED_KEYS = new Set([
   'recurring_generation_mode', 'recurring_generation_hour',
   'return_window_shifts', 'return_window_days', 'void_window_hours',
   'daily_count_products',
+  'buy_for_days',
   // Cash exchange validation
   'cash_exchange_validation_enabled', 'cash_exchange_validation_mode',
   'cash_exchange_min_threshold', 'cash_exchange_allow_admin_override',

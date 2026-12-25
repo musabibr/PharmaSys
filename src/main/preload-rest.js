@@ -22,7 +22,7 @@ let serverId = argument('server-id') || '';
 /** The highest turn seen of it (identity.ts). The computer that was replaced has a lower one: nobody goes back to it. */
 let serverTurn = Number(argument('server-turn')) || 0;
 /** The same as PROTOCOL in src/transport/identity.ts. */
-const PROTOCOL = 3;
+const PROTOCOL = 4;
 
 // ─── Token Management ───────────────────────────────────────────────────────
 
@@ -391,6 +391,7 @@ contextBridge.exposeInMainWorld('api', answersFailures({
   products: {
     getAll:        async ()             => get('/api/v1/products'),
     getList:       async (filters)      => get(`/api/v1/products/list${qs(filters)}`),
+    getStockList:  async (filters)      => get(`/api/v1/products/stock-list${qs(filters)}`),
     getById:       async (id)           => get(`/api/v1/products/${id}`),
     create:        async (productData)  => post('/api/v1/products', productData),
     update:        async (id, data)     => put(`/api/v1/products/${id}`, data),
@@ -421,6 +422,7 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     getOverview:                   async ()          => get('/api/v1/batches/overview'),
     undo:                          async (undoId)    => post('/api/v1/batches/undo', { undoId }),
     addFound:                      async (productId, units, expiry) => post('/api/v1/batches/found', { productId, units, expiry }),
+    getReturns:                    async (months)    => get(`/api/v1/batches/returns?months=${months}`),
     getExpiring:                   async (days)      => get(`/api/v1/batches/expiring?days=${days}`),
     getExpired:                    async ()          => get('/api/v1/batches/expired'),
     updatePricesByProduct:         async (data)      => post('/api/v1/batches/update-prices', data),
@@ -583,9 +585,6 @@ contextBridge.exposeInMainWorld('api', answersFailures({
 
     getDay: async (date) =>
       get(`/api/v1/reports/day${qs({ date })}`),
-
-    reorderRecommendations: async () =>
-      get('/api/v1/reports/reorder'),
 
     deadCapital: async (days) =>
       get(`/api/v1/reports/dead-capital?days=${days || 90}`),
@@ -756,10 +755,11 @@ contextBridge.exposeInMainWorld('api', answersFailures({
 
   orderList: {
     getAll:     async ()           => get('/api/v1/order-list'),
+    getToBuy:   async (days)       => get(`/api/v1/order-list/to-buy${qs({ days })}`),
     getLow:     async ()           => get('/api/v1/order-list/low'),
     getArrived: async (filters)    => get(`/api/v1/order-list/arrived${qs(filters)}`),
     add:        async (input)      => post('/api/v1/order-list', input),
-    addMany:    async (productIds) => post('/api/v1/order-list/many', { product_ids: productIds }),
+    addMany:    async (items)      => post('/api/v1/order-list/many', { items }),
     update:     async (id, change) => put(`/api/v1/order-list/${id}`, change),
     remove:     async (id)         => del(`/api/v1/order-list/${id}`),
     restore:    async (id)         => post(`/api/v1/order-list/${id}/restore`, {}),

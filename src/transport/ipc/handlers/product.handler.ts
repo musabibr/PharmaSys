@@ -1,6 +1,6 @@
 import type { IpcRouter }        from '../ipc-router';
 import type { ServiceContainer } from '../../../core/services/index';
-import type { CreateProductInput, UpdateProductInput, BulkCreateProductInput, MergeOptions, ProductFilters } from '../../../core/types/models';
+import type { CreateProductInput, UpdateProductInput, BulkCreateProductInput, MergeOptions, ProductFilters, StockListFilters } from '../../../core/types/models';
 import { assertImportAllowed } from '../../../core/common/product-permissions';
 
 export function registerProductHandlers(router: IpcRouter, services: ServiceContainer): void {
@@ -12,6 +12,10 @@ export function registerProductHandlers(router: IpcRouter, services: ServiceCont
   router.handle('products:getList', async (_user, filters?: ProductFilters) => {
     return await services.product.getList(filters ?? {});
   });
+
+  router.handle('products:getStockList', async (user, filters?: StockListFilters) => {
+    return await services.product.getStockList(filters ?? {}, user!);
+  }, { permission: 'inventory.products.view' });
 
   router.handle('products:getById', async (_user, id: number) => {
     return await services.product.getById(id);

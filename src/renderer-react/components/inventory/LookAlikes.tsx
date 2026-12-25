@@ -24,6 +24,20 @@ import { keyOf, refreshCards, soldWhen, type Decision, type PairCard } from './l
 const amountOf = (p: Pick<LookAlikeProduct, 'parent_unit' | 'child_unit' | 'conversion_factor'>, quantity: number) =>
   formatQuantity(quantity, p.parent_unit, p.child_unit, p.conversion_factor);
 
+/** How many pairs of products look as if they were entered twice, for those who may correct it. */
+export function useLookAlikes(): number {
+  const canManage = usePermission('inventory.products.manage');
+  const [total, setTotal] = useState(0);
+  useEffect(() => {
+    if (!canManage) return;
+    const load = () => { api.products.getLookAlikes().then((found) => setTotal(found.total), () => { /* only a hint */ }); };
+    load();
+    window.addEventListener(PRODUCTS_CHANGED, load);
+    return () => window.removeEventListener(PRODUCTS_CHANGED, load);
+  }, [canManage]);
+  return total;
+}
+
 /** Says when products look as if they were entered twice. For those who may correct it. */
 export function LookAlikesNotice({ counting, onChange }: {
   /** Before or during a stock count, where it matters most. */
@@ -32,16 +46,8 @@ export function LookAlikesNotice({ counting, onChange }: {
 }) {
   const { t } = useTranslation();
   const canManage = usePermission('inventory.products.manage');
-  const [total, setTotal] = useState(0);
+  const total = useLookAlikes();
   const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    if (!canManage) return;
-    const load = () => { api.products.getLookAlikes().then((found) => setTotal(found.total), () => { /* only a hint */ }); };
-    load();
-    window.addEventListener(PRODUCTS_CHANGED, load);
-    return () => window.removeEventListener(PRODUCTS_CHANGED, load);
-  }, [canManage]);
 
   if (!canManage || (total === 0 && !open)) return null;
   return (

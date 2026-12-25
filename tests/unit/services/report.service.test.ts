@@ -1,7 +1,6 @@
 import { ReportService } from '@core/services/report.service';
 import { createMockReportRepo } from '../../helpers/mocks';
 
-const reorderItems  = [{ product_id: 1, product_name: 'Aspirin', current_stock: 5, min_stock: 10 }];
 const deadCapital   = [{ product_id: 2, product_name: 'OldDrug', total_value: 2000 }];
 const valuationResult = { items: [], total_cost: 0, total_value: 0 };
 
@@ -12,26 +11,6 @@ function createService() {
 }
 
 describe('ReportService', () => {
-  // ═══════════════════════════════════════════════════════════════════════════
-  // getReorderRecommendations
-  // ═══════════════════════════════════════════════════════════════════════════
-  describe('getReorderRecommendations', () => {
-    it('returns reorder recommendations', async () => {
-      const { svc, repo } = createService();
-      repo.getReorderRecommendations.mockResolvedValue(reorderItems);
-
-      const result = await svc.getReorderRecommendations();
-      expect(result).toEqual(reorderItems);
-      expect(repo.getReorderRecommendations).toHaveBeenCalled();
-    });
-
-    it('returns empty array when nothing to reorder', async () => {
-      const { svc, repo } = createService();
-      repo.getReorderRecommendations.mockResolvedValue([]);
-      expect(await svc.getReorderRecommendations()).toEqual([]);
-    });
-  });
-
   // ═══════════════════════════════════════════════════════════════════════════
   // getDeadCapital
   // ═══════════════════════════════════════════════════════════════════════════

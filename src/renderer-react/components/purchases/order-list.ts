@@ -23,10 +23,13 @@ export function wantedText({ quantity, unit, parent_unit, child_unit }: Pick<Nee
   return quantity ? `${quantity} ${unitLabel(unit === 'child' && child_unit ? child_unit : parent_unit)}` : '';
 }
 
+/** A line of the list, as it is sent or printed. */
+export type ListedItem = Pick<NeededItem, 'name' | 'quantity' | 'unit' | 'parent_unit' | 'child_unit'>;
+
 type Translate = (text: string, values?: Record<string, unknown>) => string;
 
 /** For WhatsApp: the numbers are those on the screen, so that an answer such as "3 and 7" is enough. */
-export function listMessage(items: NeededItem[], t: Translate): string {
+export function listMessage(items: ListedItem[], t: Translate): string {
   return [
     t('Hello, which of these do you have?'), '',
     ...items.map((item, i) => `${i + 1}. ${item.name.trim()}${item.quantity ? `: ${wantedText(item)}` : ''}`),
@@ -34,7 +37,7 @@ export function listMessage(items: NeededItem[], t: Translate): string {
 }
 
 /** The list on paper, without prices. */
-export function listPage(items: NeededItem[], shop: ReceiptShop, today: string, t: Translate): Html {
+export function listPage(items: ListedItem[], shop: ReceiptShop, today: string, t: Translate): Html {
   return html`<div class="header"><div><h2>${shop.name}</h2>${[shop.address, shop.phone].filter(Boolean).join(' · ')}</div>
     <div><h2>${t('What we need')}</h2>${t('Products: {{count}}', { count: items.length })} · <bdi>${dayText(today)}</bdi></div></div>
     <table><thead><tr><th style="width:36px">#</th><th>${t('Product')}</th><th style="width:150px">${t('Quantity')}</th></tr></thead>

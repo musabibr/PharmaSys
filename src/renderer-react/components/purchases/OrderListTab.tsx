@@ -1,15 +1,17 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { ClipboardCheck, History, PackageCheck, Send, X } from 'lucide-react';
 import { api } from '@/api';
 import type { ArrivedItem, LowProduct, NeededItem, NeededUnit, PaginatedResult, Product } from '@/api/types';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
-import { usePermission } from '@/hooks/usePermission';
+import { useAnyPermission, usePermission } from '@/hooks/usePermission';
 import { useRowsThatFit } from '@/hooks/useRowsThatFit';
 import { useStable } from '@/hooks/useStable';
 import { useStartIn } from '@/hooks/useStartIn';
 import { cn, formatQuantity, isolated, pageOf, UNIT_NAMES, unitLabel } from '@/lib/utils';
 import { dayText } from '@/lib/when';
+import { paceText } from '@/lib/pace';
 import { useAuthStore } from '@/stores/auth.store';
 import { loadProducts } from '@/stores/products.store';
 import { Badge } from '@/components/ui/badge';
@@ -25,6 +27,8 @@ import { SendListDialog } from './SendListDialog';
 const ROW = 46;
 /** What others write shows up at once; this is in case that got lost. */
 const REFRESH_SECONDS = 30;
+/** As many as the server takes at once. */
+const AT_ONCE = 500;
 const GRID = 'grid items-center gap-3 px-3';
 const COLUMNS = { needed: 'grid-cols-[2rem_minmax(0,1fr)_13rem_14rem_10rem_2.25rem]', arrived: 'grid-cols-[2rem_minmax(0,1fr)_12rem_13rem_16rem]' };
 
@@ -42,6 +46,8 @@ const messageOf = (err: unknown) => (err instanceof Error ? err.message : String
 export function OrderListTab({ onArrived, onOpenInvoice, news }: OrderListTabProps) {
   const { t } = useTranslation();
   const canManage = usePermission('purchases.manage');
+  const canSeeWhy = useAnyPermission(['inventory.reorder', 'inventory.low_stock']);
+  const navigate = useNavigate();
   const me = useAuthStore((s) => s.currentUser?.id);
   const [items, setItems] = useState<NeededItem[] | null>(null);
   const [low, setLow] = useState<LowProduct[]>([]);
@@ -125,7 +131,7 @@ export function OrderListTab({ onArrived, onOpenInvoice, news }: OrderListTabPro
   }
 
   const addLow = () => run(async () => {
-    const { ids } = await api.orderList.addMany(low.map((p) => p.product_id));
+    const { ids } = await api.orderList.addMany(low.slice(0, AT_ONCE).map((p) => ({ product_id: p.product_id, quantity: p.packs })));
     setPage(Infinity);
     return {
       text: t('Added to the list: {{count}}', { count: ids.length }),
@@ -185,7 +191,9 @@ export function OrderListTab({ onArrived, onOpenInvoice, news }: OrderListTabPro
       {low.length > 0 && tab === 'needed' && (
         <div className="flex items-center gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-sm">
           <p className="min-w-0 flex-1 truncate"><b>{t('More products are running low: {{count}}', { count: low.length })}</b> · <bdi>{low.slice(0, 5).map((p) => p.name).join(', ')}{low.length > 5 && ' …'}</bdi></p>
-          <Button size="sm" variant="outline" onClick={() => void addLow()}>{t('Add them all')}</Button>
+          {canSeeWhy
+            ? <Button size="sm" variant="outline" onClick={() => navigate('/inventory', { state: { tab: 'buy' } })}>{t('Look what to buy')}</Button>
+            : <Button size="sm" variant="outline" onClick={() => void addLow()}>{t('Add them all')}</Button>}
         </div>
       )}
 
@@ -285,9 +293,6 @@ const NeededRow = memo(function NeededRow({ item, number, isMarked, canChange, o
   }, [onSave]);
 
   const isNew = item.product_id === null;
-  const weekly = item.weekly_base >= item.conversion_factor
-    ? `${Math.round(item.weekly_base / item.conversion_factor)} ${unitLabel(item.parent_unit)}`
-    : `${Math.max(1, Math.round(item.weekly_base))} ${unitLabel(item.child_unit || item.parent_unit)}`;
   const units = isNew
     ? [...new Set([item.parent_unit, ...UNIT_NAMES])].map((unit) => ({ value: unit, label: unitLabel(unit) }))
     : [{ value: 'parent', label: unitLabel(item.parent_unit) }, ...(item.child_unit ? [{ value: 'child', label: unitLabel(item.child_unit) }] : [])];
@@ -299,7 +304,7 @@ const NeededRow = memo(function NeededRow({ item, number, isMarked, canChange, o
         {isNew ? <Badge variant="outline">{t('New product')}</Badge>
           : item.stock_base > 0 ? <bdi>{formatQuantity(item.stock_base, item.parent_unit, item.child_unit, item.conversion_factor)}</bdi>
           : <span className="font-medium text-destructive">{t('Sold out')}</span>}
-        {!isNew && item.weekly_base > 0 && <span className="text-xs"> · {t('sells {{quantity}} a week', { quantity: isolated(weekly) })}</span>}
+        {!isNew && item.daily > 0 && <span className="text-xs"> · {paceText(item.daily, item, t)}</span>}
       </span>
       <div className="flex h-9 rounded-md border border-input focus-within:border-ring" title={canChange ? undefined : t('Somebody else wrote this')}>
         <Input

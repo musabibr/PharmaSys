@@ -8,7 +8,7 @@ import * as path from 'path';
  * Raised when the devices of a shop no longer work with those of the version
  * before. preload-rest.js has the same number.
  */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 
 export interface Identity {
   id: string;

@@ -14,7 +14,7 @@ import type {
   HeldCart, HeldSale, InventoryAdjustment, AdjustmentFilters, AdjustmentType,
   AuditLog, AuditLogFilters, Setting,
   Profit, ProfitDay, ProfitProduct,
-  ReorderRecommendation, DeadCapitalItem,
+  DeadCapitalItem,
   InventoryValuationResult, InventoryValuationFilters,
   ReturnedQuantityMap, SoldSale,
   BatchFilters, ProductFilters, PaginatedResult,
@@ -299,7 +299,6 @@ export interface IReportRepository {
   getExpenseKinds(from: string, to: string): Promise<NonNullable<Profit['expense_kinds']>>;
   getMoneyMoved(from: string, to: string): Promise<NonNullable<Profit['money']>>;
   getPaymentMethods(from: string, to: string): Promise<NonNullable<Profit['payments']>>;
-  getReorderRecommendations(): Promise<ReorderRecommendation[]>;
   getDeadCapital(daysThreshold: number): Promise<DeadCapitalItem[]>;
   getInventoryValuation(filters: InventoryValuationFilters): Promise<InventoryValuationResult>;
   getStockWorth(): Promise<{ cost: number; retail: number }>;

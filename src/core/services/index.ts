@@ -118,7 +118,8 @@ export class ServiceContainer {
       this.repos.category,
       this.repos.batch,
       this.bus,
-      this.batch
+      this.batch,
+      this.repos.settings
     ));
   }
 
@@ -302,7 +303,7 @@ export class ServiceContainer {
   }
 
   get orderList(): OrderListService {
-    return (this._orderList ??= new OrderListService(this.repos.neededItem, this.repos.product, this.repos.report, this.bus));
+    return (this._orderList ??= new OrderListService(this.repos.neededItem, this.repos.product, this.repos.settings, this.bus));
   }
 
   get productPurchaseHistory(): ProductPurchaseHistoryService {

@@ -19,10 +19,6 @@ export function reportRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.report.getProfit(String(req.query.from ?? ''), String(req.query.to ?? ''), req.user!) });
   }));
 
-  router.get('/reorder', requireAnyMicroPerm(['inventory.reorder', 'inventory.low_stock']), handle(async (_req, res) => {
-    res.json({ data: await services.report.getReorderRecommendations() });
-  }));
-
   router.get('/dead-capital', requireMicroPerm('inventory.dead_capital'), handle(async (req, res) => {
     res.json({ data: await services.report.getDeadCapital(filtersFrom<{ days?: number }>(req).days) });
   }));
@@ -49,7 +45,7 @@ export function reportRoutes(services: ServiceContainer): Router {
   }));
 
   router.get('/product-movements/:id', requireAnyMicroPerm(['inventory.stock_ledger', 'inventory.valuation']), handle(async (req, res) => {
-    res.json({ data: await services.report.getProductMovements(Number(req.params.id)) });
+    res.json({ data: await services.report.getProductMovements(Number(req.params.id), req.user!) });
   }));
 
   return router;

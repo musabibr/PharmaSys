@@ -42,9 +42,9 @@ const ADJUSTED_AS = `CASE
   WHEN a.reason LIKE '${REASONS.reopened('%')}' THEN 'counted'
   ELSE 'corrected' END`;
 
-/** Corrections that the program made for reasons of its own. */
+/** Corrections with a reason of their own, which are never about something that a count found. */
 const OF_PROGRAM = `(a.corrects_batch_id IS NOT NULL OR a.reason = '${REASONS.separated}'
-  OR a.reason LIKE '${REASONS.packSize('%', '%')}' OR a.reason LIKE '${REASONS.forced('%', '%')}')`;
+  OR a.reason LIKE '${REASONS.givenBack('%')}' OR a.reason LIKE '${REASONS.packSize('%', '%')}' OR a.reason LIKE '${REASONS.forced('%', '%')}')`;
 
 /** An adjustment `a` with what of it was taken back (`r`). What stock counts booked is added up by count instead. */
 const ADJUSTMENTS = `inventory_adjustments a LEFT JOIN inventory_adjustments r ON r.reverses_adjustment_id = a.id
