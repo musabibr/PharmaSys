@@ -67,13 +67,29 @@ it('compares a day that is over with the same weekday, if two of the last four h
   expect((await report(day(-1))).sold!.usual).toBe(3000);
 });
 
-it('says who had what in the drawer, and that a day with an open shift isn\'t over', async () => {
+it('compares today only with the same hours, also between two shifts', async () => {
+  const { product } = await till.stock({ price: 1000, batches: [50] });
+  const at = async (day: string, time: string, quantity: number) => {
+    const { sale } = await till.sell([cartLine(product.id, { unit_price: 1000, quantity })]);
+    await putOnDay(ctx, sale.id, `${day} ${time}`);
+  };
+  for (const week of [-7, -14]) { await at(day(week), '00:00:00', 4); await at(day(week), '23:59:59', 6); }
+  await till.sell([cartLine(product.id, { unit_price: 1000, quantity: 3 })]);
+  expect(await report()).toMatchObject({ until: expect.stringMatching(/^\d\d:\d\d$/), sold: { amount: 3000, usual: nowIsLast() ? 10_000 : 4000 } });
+});
+const nowIsLast = () => new Date().getHours() === 23 && new Date().getMinutes() === 59;
+
+it('says who had what in the drawer, also if it was closed after midnight', async () => {
   const { product } = await till.stock({ price: 1000, batches: [50] });
   const shift = await ctx.services.shift.open(ADMIN, 500);
   await till.sell([cartLine(product.id, { unit_price: 1000 })]);
   expect(await report()).toMatchObject({ until: expect.stringMatching(/^\d\d:\d\d$/), drawers: [{ username: 'admin', is_open: true }] });
   await ctx.services.shift.close(shift.id, 1200, 'Wrong change', ADMIN, 'admin');
-  expect(await report()).toMatchObject({ until: null, drawers: [{ username: 'admin', is_open: false, variance: -300, notes: 'Wrong change' }] });
+  const closed = { username: 'admin', is_open: false, variance: -300, notes: 'Wrong change' };
+  expect((await report()).drawers).toEqual([closed]);
+  await run('UPDATE shifts SET opened_at = ? WHERE id = ?', `${day(-1)} 15:00:00`, shift.id);
+  expect((await report(day(-1))).drawers).toEqual([closed]);
+  expect((await report(day(-2))).drawers).toEqual([]);
 });
 
 it('lists expenses, goods thrown away and found, what expires and what is due', async () => {

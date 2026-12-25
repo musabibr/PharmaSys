@@ -74,3 +74,17 @@ it('changes nothing at the next start', async () => {
   await new MigrationRepository(base, '/tmp').prepareSchema();
   expect(await base.getAll('SELECT * FROM sqlite_master ORDER BY name')).toEqual(before);
 });
+
+it('writes down once what goods thrown away in the past had cost', async () => {
+  await base.exec(`
+    INSERT INTO products (id, name, conversion_factor) VALUES (1, 'P', 10);
+    INSERT INTO batches (id, product_id, batch_number, expiry_date, quantity_base, cost_per_parent, cost_per_child) VALUES (1, 1, 'B', '2099-12-31', 5, 600, 60.5);
+    INSERT INTO users (id, username, password_hash, full_name, role) VALUES (77, 'x', 'x', 'X', 'admin');
+    ALTER TABLE inventory_adjustments DROP COLUMN cost;
+    INSERT INTO inventory_adjustments (product_id, batch_id, quantity_base, type, user_id) VALUES (1, 1, 3, 'damage', 77), (1, 1, 2, 'correction', 77);
+  `);
+  await new MigrationRepository(base, '/tmp').prepareSchema();
+  await base.exec('UPDATE batches SET cost_per_child = 1');
+  await new MigrationRepository(base, '/tmp').prepareSchema();
+  expect(await base.getAll('SELECT cost FROM inventory_adjustments ORDER BY id')).toEqual([{ cost: 182 }, { cost: null }]);
+});

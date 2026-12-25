@@ -1315,7 +1315,7 @@ export interface DayReport {
     banks: Array<{ name: string | null; amount: number }>;
     sales: number;
     came_back: number;
-    /** What is sold on such a weekday; null while the day isn't over, or if that isn't known yet. */
+    /** What is sold on such a weekday, until the same time if the day isn't over; null if that isn't known yet. */
     usual: number | null;
     /** The three products that brought in most. */
     best: Array<{ name: string; amount: number }>;

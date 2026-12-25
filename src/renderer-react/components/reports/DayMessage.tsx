@@ -32,13 +32,18 @@ export function DayMessageDialog({ day, onClose }: { day?: string; onClose: () =
   const [choice, setChoice] = useState<Kept>(() => readKept<Kept>('day-message') ?? {});
   const [notice, setNotice] = useState<NoticeText | null>(null);
   const [isSaving, setSaving] = useState(false);
+  const [failed, setFailed] = useState('');
+  const [tries, setTries] = useState(0);
   const asked = useRef(0);
 
   useEffect(() => {
     const number = ++asked.current;
-    api.reports.getDay(date).then((answer) => { if (number === asked.current) { setReport(answer); setNotice(null); } },
-      (err: Error) => { if (number === asked.current) setNotice({ text: err.message, isError: true }); });
-  }, [date]);
+    if (date) setReport((old) => (old?.date === date ? old : undefined)); // never another day under this date
+    setNotice(null);
+    setFailed('');
+    api.reports.getDay(date).then((answer) => { if (number === asked.current) setReport(answer); },
+      (err: Error) => { if (number === asked.current) setFailed(err.message); });
+  }, [date, tries]);
 
   function change(next: Kept) {
     setChoice(next);
@@ -78,7 +83,7 @@ export function DayMessageDialog({ day, onClose }: { day?: string; onClose: () =
   async function savePdf() {
     setSaving(true);
     try {
-      const { saved, path } = await api.pdf.save(paperPage(page(), { portrait: true }), `${shop} ${dayText(shown).replace(/\//g, '-')}`);
+      const { saved, path } = await api.pdf.save(paperPage(page(), { portrait: true }), `${shop} ${dayText(report!.date).replace(/\//g, '-')}`);
       if (saved) setNotice({ text: t('Saved: {{file}}', { file: path ?? '' }) });
     } catch (err) {
       setNotice({ text: err instanceof Error ? err.message : String(err), isError: true });
@@ -96,7 +101,10 @@ export function DayMessageDialog({ day, onClose }: { day?: string; onClose: () =
         </DialogHeader>
         <div className="flex min-h-0 flex-1 gap-5">
           <div className="min-h-64 min-w-0 flex-1 overflow-y-auto rounded-lg bg-muted/60 p-4">
-            {!report ? !notice && <Skeleton className="h-64 w-full" /> : (
+            {!report ? (failed
+              ? <div role="alert" className="space-y-3 py-16 text-center text-sm"><p>{failed}</p><Button variant="outline" onClick={() => setTries(tries + 1)}>{t('Try again')}</Button></div>
+              : <Skeleton className="h-64 w-full" />
+            ) : (
               <pre dir={dir} data-testid="day-message" className="select-text whitespace-pre-wrap font-sans break-words rounded-lg bg-[#d9fdd3] px-4 py-3 text-sm leading-relaxed text-neutral-900 shadow-sm dark:bg-[#144d37] dark:text-neutral-50">
                 {bold(text)}
               </pre>

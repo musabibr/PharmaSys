@@ -31,7 +31,7 @@ export function ProfitChart({ steps, name }: { steps: ProfitDay[]; name: (date: 
         <ResponsiveContainer width="100%" height={230}>
           <BarChart data={steps} margin={{ top: 4, right: 0, left: 0, bottom: 0 }} barGap={2} barCategoryGap="18%">
             <CartesianGrid stroke="hsl(var(--border))" vertical={false} />
-            <XAxis dataKey="date" tickFormatter={(date: string) => name(date).slice(0, 5)} tick={{ fontSize: 12, fill: 'hsl(var(--muted-foreground))' }} tickLine={false} axisLine={false} minTickGap={14} reversed={isRtl} />
+            <XAxis dataKey="date" tickFormatter={(date: string) => (date.length > 7 ? name(date).slice(0, 5) : name(date))} tick={{ fontSize: 12, fill: 'hsl(var(--muted-foreground))' }} tickLine={false} axisLine={false} minTickGap={14} reversed={isRtl} />
             <YAxis tickFormatter={short} tick={{ fontSize: 12, fill: 'hsl(var(--muted-foreground))' }} tickLine={false} axisLine={false} width={48} orientation={isRtl ? 'right' : 'left'} />
             <ReferenceLine y={0} stroke="hsl(var(--muted-foreground))" strokeOpacity={0.6} />
             <Tooltip

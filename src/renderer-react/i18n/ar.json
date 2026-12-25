@@ -2829,5 +2829,9 @@
   "Send the day": "أرسل ملخص اليوم",
   "Goods thrown away": "بضاعة تم التخلص منها",
   "Goods thrown away, cost {{amount}}": "بضاعة تم التخلص منها، تكلفتها {{amount}}",
-  "Sort by": "ترتيب حسب"
+  "Sort by": "ترتيب حسب",
+  "As usual for a {{day}} at this time": "كالمعتاد ليوم {{day}} في هذا الوقت",
+  "{{percent}}% more than usual for a {{day}} at this time": "أكثر من المعتاد ليوم {{day}} في هذا الوقت بنسبة {{percent}}%",
+  "{{percent}}% less than usual for a {{day}} at this time": "أقل من المعتاد ليوم {{day}} في هذا الوقت بنسبة {{percent}}%",
+  "Drawer of {{name}}: closed without counting": "درج {{name}}: أُغلق دون عدّ"
 }

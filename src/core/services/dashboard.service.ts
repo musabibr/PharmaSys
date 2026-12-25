@@ -15,7 +15,7 @@ import { stockCost }                  from '../common/batch-prices';
 import { addDaysISO, todayLocalISO }  from '../common/dates';
 import { PAGINATION }                 from '../common/constants';
 import { numberSetting }              from '../common/number-settings';
-import { periodBefore }               from '../common/periods';
+import { sameDaysLastMonth }               from '../common/periods';
 import { STOCK_COUNT_PERMISSIONS, hasAnyPermission, resolvePermissions, type PermissionKey } from '../common/permissions';
 
 /** A drawer that was wrong, or goods that were found: news for so many days, today included. */
@@ -76,7 +76,7 @@ export class DashboardService {
   private async _sold(today: string): Promise<NonNullable<Today['sold']>> {
     const { amount, sales } = await this.repo.getSold(today, today);
     const from = firstOfMonth(today);
-    const before = periodBefore({ from, to: today });
+    const before = sameDaysLastMonth(today);
     const earlier = await this.repo.getSold(before.from, before.to);
     const perDay = new Map((await this.repo.getSoldPerDay(addDaysISO(today, 1 - CHART_DAYS), today)).map((day) => [day.date, day.amount]));
     const products = await this.reports.getProfitProducts(addDaysISO(today, -6), today);

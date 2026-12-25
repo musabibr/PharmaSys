@@ -153,6 +153,7 @@ export function ProfitPage() {
   const [range, setRange] = useState<DateRange>(() => presetRange('thisMonth'));
   const [profit, setProfit] = useState<Profit>();
   const [error, setError] = useState('');
+  const [tab, setTab] = useState('');
   const [again, setAgain] = useState(0);
   const asked = useRef(0);
 
@@ -160,10 +161,11 @@ export function ProfitPage() {
     const { start, end } = range;
     if (!start || !end || start > end) return;
     const number = ++asked.current;
+    setProfit((old) => (old?.from === start && old.to === end ? old : undefined)); // never other days under these dates
+    setError('');
     api.reports.getProfit(start, end).then((answer) => {
       if (number !== asked.current) return; // the days were changed meanwhile
       setProfit(answer);
-      setError('');
     }, (err: Error) => { if (number === asked.current) setError(err.message); });
   }, [range, again]);
 
@@ -217,7 +219,7 @@ export function ProfitPage() {
           </section>
 
           {!isEmpty && tabs!.length > 0 && (
-            <Tabs key={tabs!.map(({ id }) => id).join()} defaultValue={tabs![0].id} data-tour="profit-parts">
+            <Tabs value={tabs!.some(({ id }) => id === tab) ? tab : tabs![0].id} onValueChange={setTab} data-tour="profit-parts">
               <TabsList>{tabs!.map(({ id, name }) => <TabsTrigger key={id} value={id}>{name}</TabsTrigger>)}</TabsList>
               <div className="mt-3 rounded-lg border bg-card">
                 {profit.days && (

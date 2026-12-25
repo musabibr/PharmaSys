@@ -5,6 +5,7 @@
  */
 
 import type { BaseRepository } from './base.repository';
+import { lostCostSql } from './report.repository';
 import { AuditRepository } from './audit.repository';
 import { correctPastRecords } from './migrations/past-records-correction';
 import { applyNeededItemsSchema } from './migrations/needed-items-schema';
@@ -301,6 +302,7 @@ export class MigrationRepository {
         reverses_adjustment_id INTEGER REFERENCES inventory_adjustments(id),
         cycle_count_id INTEGER REFERENCES cycle_counts(id),
         corrects_batch_id INTEGER REFERENCES batches(id),
+        cost INTEGER,
         FOREIGN KEY (product_id) REFERENCES products(id),
         FOREIGN KEY (batch_id) REFERENCES batches(id),
         FOREIGN KEY (user_id) REFERENCES users(id)
@@ -810,6 +812,10 @@ export class MigrationRepository {
       'ALTER TABLE inventory_adjustments ADD COLUMN cycle_count_id INTEGER REFERENCES cycle_counts(id)');
     await this._migrateColumn('inventory_adjustments', 'corrects_batch_id',
       'ALTER TABLE inventory_adjustments ADD COLUMN corrects_batch_id INTEGER REFERENCES batches(id)');
+    // What thrown-away goods had cost that day, so that a new cost or pack size doesn't change the profit of the past.
+    await this._migrateColumn('inventory_adjustments', 'cost',
+      'ALTER TABLE inventory_adjustments ADD COLUMN cost INTEGER',
+      `UPDATE inventory_adjustments SET cost = ${lostCostSql('inventory_adjustments.batch_id', 'inventory_adjustments.quantity_base')} WHERE type IN ('damage', 'expiry')`);
     await this._migrateCountMoments();
     // Full counts, cut into parts: which one a count belongs to, and who corrected an entry later.
     await this._migrateColumn('cycle_counts', 'round_id',

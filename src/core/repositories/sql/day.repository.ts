@@ -1,7 +1,7 @@
 import type { BaseRepository } from './base.repository';
 import type { DayReport } from '../../types/models';
 import { TODAY_SQL } from '../../common/expiry';
-import { BANK_PART_SQL, COST_PER_CHILD_SQL, COUNTED_EXPENSE_SQL, COUNTED_SALE_SQL, LOST_GOODS_SQL, SIGN_SQL } from './report.repository';
+import { BANK_PART_SQL, COUNTED_EXPENSE_SQL, COUNTED_SALE_SQL, LOST_GOODS_SQL, SIGN_SQL } from './report.repository';
 import { sinceDay, untilDay } from './search';
 
 const on = (column: string): string => `${sinceDay(column)} AND ${untilDay(column)}`;
@@ -20,6 +20,14 @@ export class DayRepository {
     );
   }
 
+  /** What was sold on a day until this time of it (HH:MM). */
+  async getSoldBy(day: string, time: string): Promise<{ amount: number; sales: number }> {
+    return (await this.base.getOne<{ amount: number; sales: number }>(
+      `SELECT COALESCE(SUM(${SIGN_SQL} * t.total_amount), 0) AS amount, COUNT(CASE t.transaction_type WHEN 'sale' THEN 1 END) AS sales
+       FROM transactions t WHERE ${COUNTED_SALE_SQL} AND ${sinceDay('t.created_at')} AND t.created_at <= ?`, [day, `${day} ${time}:59`]
+    ))!;
+  }
+
   async getExpenses(day: string): Promise<NonNullable<DayReport['expenses']>> {
     return await this.base.getAll(
       `SELECT COALESCE(NULLIF(TRIM(e.description), ''), ec.name) AS name, e.amount
@@ -28,12 +36,12 @@ export class DayRepository {
     );
   }
 
-  /** The shifts that were closed on this day, and those that were opened by then and still are. */
+  /** The shifts that went on during this day, also if they were closed after midnight, and those that are still open. */
   async getDrawers(day: string): Promise<NonNullable<DayReport['drawers']>> {
     const shifts = await this.base.getAll<{ username: string; is_open: number; variance: number; notes: string | null }>(
       `SELECT u.username, s.status = 'open' AS is_open, COALESCE(s.variance, 0) AS variance, NULLIF(TRIM(s.notes), '') AS notes
        FROM shifts s JOIN users u ON u.id = s.user_id
-       WHERE (s.status = 'closed' AND ${on('s.closed_at')}) OR (s.status = 'open' AND ${untilDay('s.opened_at')})
+       WHERE (s.status = 'closed' AND ${untilDay('s.opened_at')} AND ${sinceDay('s.closed_at')}) OR (s.status = 'open' AND ${untilDay('s.opened_at')})
        ORDER BY is_open, s.closed_at, s.id`, [day, day, day]
     );
     return shifts.map((shift) => ({ ...shift, is_open: shift.is_open === 1 }));
@@ -50,8 +58,8 @@ export class DayRepository {
 
   async getThrownAway(day: string): Promise<Array<{ name: string; type: 'damage' | 'expiry'; cost: number }>> {
     return await this.base.getAll(
-      `SELECT p.name, ia.type, SUM(ROUND(ia.quantity_base * ${COST_PER_CHILD_SQL})) AS cost
-       FROM inventory_adjustments ia JOIN batches b ON b.id = ia.batch_id JOIN products p ON p.id = ia.product_id
+      `SELECT p.name, ia.type, SUM(COALESCE(ia.cost, 0)) AS cost
+       FROM inventory_adjustments ia JOIN products p ON p.id = ia.product_id
        WHERE ${LOST_GOODS_SQL} AND ${on('ia.created_at')}
        GROUP BY p.id, ia.type ORDER BY cost DESC, p.name, ia.type`, [day, day]
     );

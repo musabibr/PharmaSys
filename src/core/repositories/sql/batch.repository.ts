@@ -1,3 +1,4 @@
+import { lostCostSql } from './report.repository';
 import type { BaseRepository } from './base.repository';
 import { containsText } from './search';
 import { packPriceSql, unitPriceSql } from './price-sql';
@@ -252,10 +253,11 @@ export class BatchRepository implements IBatchRepository {
   }) {
     return await this.base.run(
       `INSERT INTO inventory_adjustments
-       (product_id, batch_id, quantity_base, reason, type, user_id, reverses_adjustment_id, cycle_count_id, corrects_batch_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (product_id, batch_id, quantity_base, reason, type, user_id, reverses_adjustment_id, cycle_count_id, corrects_batch_id, cost)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? IN ('damage', 'expiry') THEN ${lostCostSql('?', '?')} END)`,
       [data.product_id, data.batch_id, data.quantity_base, data.reason, data.type, data.user_id,
-        data.reverses_adjustment_id ?? null, data.cycle_count_id ?? null, data.corrects_batch_id ?? null]
+        data.reverses_adjustment_id ?? null, data.cycle_count_id ?? null, data.corrects_batch_id ?? null,
+        data.type, data.quantity_base, data.batch_id]
     );
   }
 
@@ -366,6 +368,7 @@ export class BatchRepository implements IBatchRepository {
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );
+    for (const row of data as Array<{ cost?: number }>) delete row.cost; // not everybody who sees this list may see costs
 
     const total = countRow?.total ?? 0;
     return { data, total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) };

@@ -72,8 +72,18 @@ export const COUNTED_SALE_SQL = `t.is_voided = 0 AND t.transaction_type IN ('sal
 /** The part of a sale or a return that went through the bank. */
 export const BANK_PART_SQL = `(CASE t.payment_method WHEN 'bank_transfer' THEN t.total_amount WHEN 'mixed' THEN t.total_amount - t.cash_tendered ELSE 0 END)`;
 
-/** A sale for less than the goods cost. The price of a small unit is rounded down, so up to a pound for each is no loss. */
-export const BELOW_COST_SQL = `(t.transaction_type = 'sale' AND ${LINE_COST_SQL} - ${LINE_NET_SQL} > ti.quantity_base)`;
+/**
+ * What was lost on goods that were sold for less than they cost; what came back is taken off again.
+ * The price of a small unit is rounded down, so up to a pound for each of them is no loss.
+ */
+const LOST_ON_SALE_SQL = `(CASE
+  WHEN t.transaction_type = 'return' THEN MIN(0, ${LINE_COST_SQL} - ${LINE_NET_SQL})
+  WHEN ${LINE_COST_SQL} - ${LINE_NET_SQL} > (CASE ti.unit_type WHEN 'child' THEN ti.quantity_base ELSE 1 END) THEN ${LINE_COST_SQL} - ${LINE_NET_SQL}
+  ELSE 0 END)`;
+
+/** What so many small units of a batch cost now. Takes the quantity first, then the batch. */
+export const lostCostSql = (batch: string, quantity: string): string => `(
+  SELECT ROUND(${quantity} * ${COST_PER_CHILD_SQL}) FROM batches b JOIN products p ON p.id = b.product_id WHERE b.id = ${batch})`;
 
 /** Goods that were thrown away because they were broken or expired, unless that was taken back. */
 export const LOST_GOODS_SQL = `ia.type IN ('damage', 'expiry')
@@ -256,8 +266,8 @@ export class ReportRepository implements IReportRepository {
          FROM transaction_items ti JOIN transactions t ON t.id = ti.transaction_id
          WHERE ${COUNTED_SALE_SQL} AND ${madeBetween('t.created_at')} GROUP BY 1
          UNION ALL
-         SELECT DATE(ia.created_at), 0, 0, SUM(ROUND(ia.quantity_base * ${COST_PER_CHILD_SQL})), 0
-         FROM inventory_adjustments ia JOIN batches b ON b.id = ia.batch_id JOIN products p ON p.id = ia.product_id
+         SELECT DATE(ia.created_at), 0, 0, SUM(COALESCE(ia.cost, 0)), 0
+         FROM inventory_adjustments ia
          WHERE ${LOST_GOODS_SQL} AND ${madeBetween('ia.created_at')} GROUP BY 1
          UNION ALL
          SELECT e.expense_date, 0, 0, 0, SUM(e.amount)
@@ -272,7 +282,7 @@ export class ReportRepository implements IReportRepository {
     return await this.base.getAll<ProfitProduct>(
       `SELECT p.id AS product_id, p.name, p.parent_unit, p.child_unit, p.conversion_factor,
               SUM(${SIGN_SQL} * ti.quantity_base) AS sold_base, SUM(${LINE_NET_SQL}) AS sales, SUM(${LINE_COST_SQL}) AS cost,
-              SUM(CASE WHEN ${BELOW_COST_SQL} THEN ${LINE_COST_SQL} - ${LINE_NET_SQL} ELSE 0 END) AS lost
+              MAX(0, SUM(${LOST_ON_SALE_SQL})) AS lost
        FROM transaction_items ti
        JOIN transactions t ON t.id = ti.transaction_id
        JOIN products p ON p.id = ti.product_id
@@ -292,7 +302,10 @@ export class ReportRepository implements IReportRepository {
     );
   }
 
-  /** The money itself, which is not the profit: goods are paid when the supplier gets his money, not when they are sold. */
+  /**
+   * The money itself, which is not the profit: goods are paid when the supplier gets his money, not
+   * when they are sold. What somebody paid out of their own pocket is not money of the shop.
+   */
   async getMoneyMoved(from: string, to: string): Promise<NonNullable<Profit['money']>> {
     const byBank = (method: string, amount: string) => `CASE ${method} WHEN 'bank_transfer' THEN ${amount} ELSE 0 END`;
     const paid = 'COALESCE(pp.paid_amount, pp.amount)';
@@ -305,7 +318,8 @@ export class ReportRepository implements IReportRepository {
        FROM expenses e WHERE ${COUNTED_EXPENSE_SQL} AND e.expense_date BETWEEN ? AND ?
        UNION ALL
        SELECT 'suppliers', -SUM(${paid}), -SUM(${byBank('pp.payment_method', paid)})
-       FROM purchase_payments pp WHERE pp.is_paid = 1 AND ${madeBetween('pp.paid_date')}
+       FROM purchase_payments pp LEFT JOIN supplier_payments sp ON sp.id = pp.supplier_payment_id
+       WHERE pp.is_paid = 1 AND sp.taken_from IS NOT 'own' AND ${madeBetween('pp.paid_date')}
        UNION ALL
        SELECT 'exchanges', SUM(ce.bank_amount - ce.cash_amount), SUM(ce.bank_amount)
        FROM cash_exchanges ce WHERE ${madeBetween('ce.created_at')}`,

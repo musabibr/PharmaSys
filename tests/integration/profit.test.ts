@@ -127,6 +127,40 @@ it('says which products were sold below cost, but not for a pound of rounding', 
   expect(lost).toEqual({ [cheap.product.id]: 200, [strips.product.id]: 0 });
 });
 
+it('finds a loss on large packs, and none on what came back', async () => {
+  const large = await till.stock({ price: 1000, cost: 1090, cf: 100, batches: [900] });
+  const back = await till.stock({ price: 500, cost: 800, cf: 10, batches: [100] });
+  await till.sell([cartLine(large.product.id, { unit_price: 1000, quantity: 5 })]);
+  const { sale } = await till.sell([cartLine(back.product.id, { unit_price: 500, quantity: 2 })]);
+  const lost = async () => Object.fromEntries((await profit()).products!.map((p) => [p.product_id, p.lost]));
+  expect(await lost()).toEqual({ [large.product.id]: 450, [back.product.id]: 600 });
+  await till.giveBack(sale.id, back.batchIds[0], 10);
+  expect((await lost())[back.product.id]).toBe(300);
+  await till.giveBack(sale.id, back.batchIds[0], 10);
+  expect((await lost())[back.product.id]).toBe(0);
+});
+
+it('keeps what thrown-away goods had cost, whatever happens to the batch later', async () => {
+  const { product, batchIds: [id] } = await till.stock({ price: 1000, cost: 600, cf: 10, batches: [50] });
+  await ctx.services.batch.reportDamage(id, 10, 'Fell down', 'damage', ADMIN);
+  await ctx.services.product.update(product.id, { conversion_factor: 20 } as any, ADMIN);
+  await ctx.repos.base.run('UPDATE batches SET cost_per_parent = 900, cost_per_child = 45 WHERE id = ?', [id]);
+  expect((await profit()).losses).toBe(600);
+  const { data } = await ctx.services.batch.getAdjustments({ product_id: product.id });
+  expect(data.length).toBeGreaterThan(0);
+  expect(data.some((row) => 'cost' in row)).toBe(false); // that list is not only for people who may see costs
+});
+
+it('does not count as money of the shop what somebody paid out of their own pocket', async () => {
+  for (const from of ['own', 'bank']) {
+    await ctx.repos.base.run("INSERT INTO supplier_payments (amount, taken_from, invoices, user_id) VALUES (100, ?, '[]', ?)", [from, ADMIN]);
+    await ctx.repos.base.run("INSERT INTO purchases (purchase_number, purchase_date, total_amount, total_paid, payment_status, user_id) VALUES (?, ?, 100, 100, 'paid', ?)", [from, today, ADMIN]);
+    await ctx.repos.base.run(`INSERT INTO purchase_payments (purchase_id, due_date, amount, is_paid, paid_date, paid_amount, payment_method, supplier_payment_id)
+      VALUES ((SELECT id FROM purchases WHERE purchase_number = ?), ?, 100, 1, ?, 100, ?, (SELECT MAX(id) FROM supplier_payments))`, [from, today, today, from === 'own' ? 'cash' : 'bank_transfer']);
+  }
+  expect((await profit()).money!.suppliers).toEqual({ cash: 0, bank: -100 });
+});
+
 it('compares with the days before, if there were any', async () => {
   const { product } = await till.stock({ price: 1000, cost: 600 });
   const { sale } = await till.sell([cartLine(product.id, { unit_price: 1000, quantity: 2 })]);

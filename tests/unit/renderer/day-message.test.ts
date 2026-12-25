@@ -58,3 +58,10 @@ it('leaves out what isn\'t wanted, what is empty, and what this user may not see
   expect(dayMessage(little, { t: en, language: 'en', shop: 'S' })).toBe('*S*\nThursday 24/12/2026');
   expect(partsOf(little, en).map(({ id }) => id)).toEqual(['expenses', 'drawers', 'sold_out']);
 });
+
+it('compares a day that isn\'t over with the same time, and says when nobody counted', () => {
+  const text = plain(dayMessage({ ...DAY, until: '15:00', drawers: [{ username: 'sara', is_open: false, variance: 0, notes: 'Auto-closed: shift exceeded 24 hours.' }] }, { t: en, language: 'en', shop: 'S' }));
+  expect(text).toContain('Until 15:00');
+  expect(text).toContain('20% more than usual for a Thursday at this time');
+  expect(text).toContain('Drawer of sara: closed without counting');
+});

@@ -45,10 +45,16 @@ function list(entries: string[], t: Translate): string {
 
 const bold = (text: string) => `*${text}*`;
 
-function usual(sold: NonNullable<DayReport['sold']>, date: string, { t, language }: Options): string[] {
+function usual(sold: NonNullable<DayReport['sold']>, { date, until }: DayReport, { t, language }: Options): string[] {
   if (!sold.usual || sold.usual <= 0) return [];
   const day = new Intl.DateTimeFormat(language === 'ar' ? 'ar' : 'en', { weekday: 'long', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`));
   const percent = Math.round((sold.amount / sold.usual - 1) * 100);
+  if (until) {
+    if (Math.abs(percent) < 5) return [t('As usual for a {{day}} at this time', { day })];
+    return [percent > 0
+      ? t('{{percent}}% more than usual for a {{day}} at this time', { percent, day })
+      : t('{{percent}}% less than usual for a {{day}} at this time', { percent: -percent, day })];
+  }
   if (Math.abs(percent) < 5) return [t('As usual for a {{day}}', { day })];
   return [percent > 0
     ? t('{{percent}}% more than usual for a {{day}}', { percent, day })
@@ -62,7 +68,7 @@ function salesOf(day: DayReport, options: Options): string[] {
   if (sold.sales === 0 && sold.came_back === 0) return [bold(t('Nothing was sold.'))];
   return [
     bold(t('Sales: {{amount}}', { amount: formatAmount(sold.amount) })) + ` (${t('receipts: {{count}}', { count: sold.sales })})`,
-    ...usual(sold, day.date, options),
+    ...usual(sold, day, options),
     list([
       t('Cash {{amount}}', { amount: formatAmount(sold.cash) }),
       ...sold.banks.map(({ name, amount }) => `${name ?? t('Bank')} ${formatAmount(amount)}`),
@@ -75,6 +81,7 @@ function drawersOf(drawers: NonNullable<DayReport['drawers']>, t: Translate): st
   return drawers.map(({ username, is_open, variance, notes }) => {
     const name = isolated(username);
     if (is_open) return t('Drawer of {{name}}: still open', { name });
+    if (notes?.startsWith('Auto-closed')) return t('Drawer of {{name}}: closed without counting', { name }); // by an earlier version
     if (variance === 0) return t('Drawer of {{name}}: right', { name });
     const amount = formatAmount(Math.abs(variance));
     const text = variance < 0 ? t('Drawer of {{name}}: {{amount}} missing', { name, amount }) : t('Drawer of {{name}}: {{amount}} too much', { name, amount });

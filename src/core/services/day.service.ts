@@ -35,14 +35,14 @@ export class DayService {
     const may = (...keys: PermissionKey[]) => hasAnyPermission(user.role, permissions, keys);
 
     const drawers = await this.repo.getDrawers(date);
-    const isOver = date < today || (drawers.length > 0 && drawers.every((drawer) => !drawer.is_open));
+    const until = date < today ? null : timeText(nowLocal());
     const products = await this.reports.getProfitProducts(date, date);
     const thrownAway = await this.repo.getThrownAway(date);
     const isRecent = date <= today && date >= addDaysISO(today, -1);
 
     return {
-      date, until: isOver ? null : timeText(nowLocal()),
-      ...(may('finance.view_totals') && { sold: await this._sold(date, isOver, products) }),
+      date, until,
+      ...(may('finance.view_totals') && { sold: await this._sold(date, until, products) }),
       ...(may('finance.expenses.view') && { expenses: await this.repo.getExpenses(date) }),
       ...(may('reports.profit_loss', 'reports.cash_flow') && { left: (await this.reports.getProfitDays(date, date))[0]?.left ?? 0 }),
       ...(may('finance.shifts.view') && { drawers }),
@@ -60,24 +60,24 @@ export class DayService {
     };
   }
 
-  private async _sold(date: string, isOver: boolean, products: Array<{ name: string; sales: number }>): Promise<NonNullable<DayReport['sold']>> {
+  private async _sold(date: string, until: string | null, products: Array<{ name: string; sales: number }>): Promise<NonNullable<DayReport['sold']>> {
     const paid = await this.repo.getSold(date);
     const sum = (of: (row: typeof paid[number]) => number) => paid.reduce((total, row) => total + of(row), 0);
     return {
       amount: sum((row) => row.amount), sales: sum((row) => row.sales), came_back: sum((row) => row.came_back),
       cash: sum((row) => row.amount - row.bank),
       banks: paid.filter((row) => row.bank !== 0).map(({ bank_name, bank }) => ({ name: bank_name || null, amount: bank })),
-      usual: isOver ? await this.getUsual(date) : null,
+      usual: await this.getUsual(date, until),
       best: bestOf(products, 3),
     };
   }
 
-  /** What is sold on such a weekday, or null if that isn't known yet. */
-  async getUsual(date: string): Promise<number | null> {
+  /** What is sold on such a weekday, or until this time of it (HH:MM). Null if that isn't known yet. */
+  async getUsual(date: string, until: string | null = null): Promise<number | null> {
     const days = [];
     for (let week = 1; week <= WEEKS; week++) {
       const day = addDaysISO(date, -7 * week);
-      days.push(await this.sales.getSold(day, day));
+      days.push(until ? await this.repo.getSoldBy(day, until) : await this.sales.getSold(day, day));
     }
     const worked = days.filter(({ sales }) => sales > 0);
     return worked.length >= 2 ? Math.round(worked.reduce((total, { amount }) => total + amount, 0) / worked.length) : null;
