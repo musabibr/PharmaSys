@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Check, CircleCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api';
+import { inPractice } from '@/lib/practice';
 import type { Today } from '@/api/types';
 import { readKept, writeKept } from '@/hooks/useKept';
 import { refreshWhileUsed } from '@/hooks/useLiveRefresh';
@@ -62,7 +63,7 @@ export function DashboardPage() {
   const hour = new Date().getHours();
   const name = isolated(user.full_name?.trim() || user.username);
   const permissions = resolvePermissions(user);
-  const lines = today && linesOf(today.todo, { t, seen: new Set(seen), may: (...keys) => hasAnyPermission(user.role, permissions, keys) });
+  const lines = today && linesOf(inPractice() ? { ...today.todo, old_copy: undefined } : today.todo, { t, seen: new Set(seen), may: (...keys) => hasAnyPermission(user.role, permissions, keys) });
 
   return (
     <div className={cn('mx-auto flex w-full flex-col gap-5', today?.sold ? 'max-w-6xl' : 'max-w-4xl')}>

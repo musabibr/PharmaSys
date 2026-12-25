@@ -20,6 +20,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useMenu } from '@/components/layout/Sidebar';
 import { usePermission } from '@/hooks/usePermission';
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute';
+import { inPractice } from '@/lib/practice';
 import { showLanguageOfShop } from '@/lib/language';
 import {
   BulkPriceUpdatePage, CashExchangesPage, DashboardPage, ExpensesPage, InventoryPage, POSPage,
@@ -173,7 +174,7 @@ export function App() {
         dir={dir}
         richColors
         closeButton
-        offset={hasWindowBar ? 48 : undefined}
+        offset={hasWindowBar || inPractice() ? 16 + (hasWindowBar ? 32 : 0) + (inPractice() ? 44 : 0) : undefined}
         toastOptions={{ duration: 4000, className: 'text-sm', closeButtonAriaLabel: t('Close') }}
       />
     </DirectionProvider>

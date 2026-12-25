@@ -37,6 +37,16 @@ function answersFailures(part) {
     ]));
 }
 
+// Practice mode begins in the language and the colours of the window it was opened from.
+const look = process.argv.find((arg) => arg.startsWith('--practice-look='))?.slice('--practice-look='.length);
+if (look && location.protocol === 'file:' && localStorage.getItem('pharmasys-practice-look') !== look) {
+    const [language, theme] = look.split(',');
+    localStorage.setItem('pharmasys-practice-look', look);
+    localStorage.removeItem('pharmasys-lang-here');
+    localStorage.setItem('pharmasys-lang', language);
+    localStorage.setItem('pharmasys-theme', theme);
+}
+
 contextBridge.exposeInMainWorld('api', answersFailures({
 
     // ════════════════════════════════════════
@@ -932,6 +942,24 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     // ════════════════════════════════════════
     //  THE WINDOW ITSELF
     // ════════════════════════════════════════
+
+    /** Practice mode: an invented pharmacy, in a window of its own. */
+    practice: {
+        /** Is this the window with the invented pharmacy? */
+        isOn: () => process.argv.includes('--practice-room'),
+        isOffered: () => process.argv.includes('--offers-practice'),
+        start: (language, theme) => invoke('practice:start', language, theme),
+        enter: (role) => invoke('practice:enter', role),
+        getDone: () => invoke('practice:getDone'),
+        tick: (task, isDone) => invoke('practice:tick', task, isDone),
+        onDone: (callback) => {
+            const listener = (_event, task) => callback(task);
+            ipcRenderer.on('practice:done', listener);
+            return () => ipcRenderer.removeListener('practice:done', listener);
+        },
+        restart: () => invoke('practice:restart'),
+        close: () => invoke('practice:close'),
+    },
 
     windowBar: {
         /** The screens draw the top edge of the window. */

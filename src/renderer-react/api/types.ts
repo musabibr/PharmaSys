@@ -1,6 +1,7 @@
 import type { FoundHow } from '../../core/common/product-search';
 import type { PaperWidth, ReceiptPrinter } from '../../core/common/receipt-printer';
 import type { WindowAction } from '../../core/common/window-bar';
+import type { PracticeTaskId } from '../../core/practice/practice-tasks';
 import type {
   Batch, BulkCreateProductInput, CorrectedCount, CountableProduct, CountEntry, CountPart, CountPartDetails, CountRound, CountRoundDetails,
   CountRoundInput, CountRoundSummary, CreateBatchInput, CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry, FinishCount, ImportedRow,
@@ -1450,6 +1451,25 @@ export interface PharmaSysApi {
     save(choice: ReceiptPrinter): Promise<void>;
     /** Fails if the receipt was not printed. `byHand`: somebody waits for it, and is also told what the printer reports. */
     print(html: string, printer: string, paper: PaperWidth, byHand: boolean): Promise<void>;
+  };
+
+  /** Practice mode: an invented pharmacy, in a window of its own. */
+  practice: {
+    /** Is this the window with the invented pharmacy? The rest below `start` only works there. */
+    isOn(): boolean;
+    /** Can it be opened from here? */
+    isOffered(): boolean;
+    /** Opens it, or brings it to the front. */
+    start(language: string, theme: string): Promise<{ success: true }>;
+    /** Whom to be. There are no passwords. */
+    enter(role: UserRole): Promise<{ success: true; user: User }>;
+    getDone(): Promise<PracticeTaskId[]>;
+    tick(task: PracticeTaskId, isDone: boolean): Promise<PracticeTaskId[]>;
+    /** One of the tasks was done just now. Returns how to stop. */
+    onDone(callback: (task: PracticeTaskId) => void): () => void;
+    /** Everything that was done is forgotten. */
+    restart(): Promise<void>;
+    close(): Promise<void>;
   };
 
   /** The window of this program, on this computer. */

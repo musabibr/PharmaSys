@@ -1,3 +1,5 @@
+import i18n from '@/i18n';
+import { inPractice, practiceName } from '@/lib/practice';
 import { toAsciiDigits } from '../../core/common/dates';
 import { endOfMonthISO, normalizeExpiry } from '../../core/common/expiry';
 
@@ -9,11 +11,11 @@ export async function saveSheet({ file, sheet, headings, rows, above = [] }: {
   file: string; sheet: string; headings: string[]; rows: unknown[][]; above?: unknown[][];
 }): Promise<void> {
   const XLSX = await loadXLSX();
-  const cells = XLSX.utils.aoa_to_sheet([...above, headings, ...rows]);
+  const cells = XLSX.utils.aoa_to_sheet([...(inPractice() ? [[i18n.t('PRACTICE. Nothing here is real.')]] : []), ...above, headings, ...rows]);
   cells['!cols'] = headings.map((heading) => ({ wch: Math.max(heading.length + 2, 14) }));
   const book = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(book, cells, sheet);
-  XLSX.writeFile(book, file);
+  XLSX.writeFile(book, practiceName(file));
 }
 
 /** A text file as text: Unicode, or the encoding Excel saves CSV files in on Arabic Windows. */

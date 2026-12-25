@@ -1,5 +1,6 @@
 import type { Transaction, TransactionItem } from '@/api/types';
 import { barcodeSvg } from '@/lib/barcode';
+import { inPractice } from '@/lib/practice';
 import { html, type Html } from '@/lib/print';
 import { formatAmount, formatCurrency, formatQuantity, isolated, unitLabel } from '@/lib/utils';
 import { dayText, momentText, nowText } from '@/lib/when';
@@ -77,7 +78,10 @@ function payments(transaction: Transaction, t: Translate): Array<[string, number
 interface Paper { isRtl: boolean; paper: PaperWidth }
 
 /** A page for the receipt printer. On paper it is as high as on the screen, where it is measured. */
-const paperPage = (title: string, shop: ReceiptShop, { isRtl, paper }: Paper, body: Html): Html => html`<!DOCTYPE html>
+const paperPage = (title: string, shop: ReceiptShop, { isRtl, paper }: Paper, body: Html, t: Translate): Html => {
+  // Above and below: a receipt that is torn off in the middle says it, too.
+  const practice = inPractice() && html`<p class="practice"><span>${t('PRACTICE')}</span> ${t('Not a receipt')}</p>`;
+  return html`<!DOCTYPE html>
 <html dir="${isRtl ? 'rtl' : 'ltr'}" lang="${isRtl ? 'ar' : 'en'}">
 <head>
   <meta charset="utf-8">
@@ -100,14 +104,19 @@ const paperPage = (title: string, shop: ReceiptShop, { isRtl, paper }: Paper, bo
     li .amount, .name { font-weight: 700; }
     .total { font-size: 15px; font-weight: 800; }
     .code { text-align: center; padding-top: 3mm; break-inside: avoid; }
+    .practice { border: 1mm solid #000; margin: 1mm 0 2mm; padding: 1.5mm; text-align: center; font-size: 15px; font-weight: 800; line-height: 1.3; }
+    .practice span { display: block; font-size: 24px; }
     svg { display: block; margin: 0 auto 1mm; max-width: 100%; }
   </style>
 </head>
 <body>
+  ${practice}
   <h1>${shop.name}</h1>
   ${body}
+  ${practice}
 </body>
 </html>`;
+};
 
 export function receiptHtml(transaction: Transaction, shop: ReceiptShop, t: Translate, paper: Paper): Html {
   const { transaction_number: number, transaction_type, parent_number, subtotal, discount_amount, total_amount } = transaction;
@@ -141,9 +150,9 @@ export function receiptHtml(transaction: Transaction, shop: ReceiptShop, t: Tran
   </section>
   <section>
     <p class="lines">${shop.footer || t('Thank you!')}</p>
-    <div class="code">${code && barcodeSvg(code)}<bdi>${number}</bdi></div>
+    <div class="code">${code && !inPractice() && barcodeSvg(code)}<bdi>${number}</bdi></div>
   </section>
-  `);
+  `, t);
 }
 
 /** Shows whether the printer is the right one, and whether its paper is as wide as was chosen. */
@@ -154,5 +163,5 @@ export function testPageHtml(printer: string, shop: ReceiptShop, t: Translate, p
     <p><bdi>${printer}</bdi></p>
   </section>
   <section class="row"><span>■</span><span>${t('Is there a black square on both sides? Then the paper is right.')}</span><span>■</span></section>
-  `);
+  `, t);
 }

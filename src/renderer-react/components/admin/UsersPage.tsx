@@ -17,6 +17,7 @@ import {
   Check,
 } from 'lucide-react';
 import { api } from '@/api';
+import { practiceText } from '@/lib/practice';
 import type { User } from '@/api/types';
 import { RIGHTS, givenOf, presetOf } from '../../../core/common/rights';
 import { resolvePermissions } from '@/lib/permissions';
@@ -155,7 +156,7 @@ export function UsersPage() {
   // ── Copy to clipboard helper ────────────────────────────────────────────
   async function copyToClipboard(text: string, field: string) {
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(practiceText(text, t));
       setCopiedField(field);
       setTimeout(() => setCopiedField(null), 2000);
     } catch {

@@ -2,7 +2,7 @@
   "name": "pharmasys",
   "version": "1.0.0",
   "description": "Premium Pharmacy Management System",
-  "main": "dist-ts/platform/electron/main.js",
+  "main": "dist-ts/platform/electron/start.js",
   "scripts": {
     "start": "vite build && npm run compile && node scripts/electron-run.js .",
     "dev": "concurrently \"vite\" \"npm run compile && node scripts/electron-run.js . --dev\"",

@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Moon, Settings, Sun } from 'lucide-react';
+import { GraduationCap, Moon, Settings, Sun } from 'lucide-react';
+import { toast } from 'sonner';
+import { api } from '@/api';
 import { DeviceSetupForm } from '@/components/setup/DeviceSetupForm';
 import { LostConnection } from '@/components/layout/LostConnection';
 import { Button } from '@/components/ui/button';
@@ -8,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useConnectionStatus } from '@/hooks/useConnectionStatus';
 import { rememberUser } from '@/lib/known-users';
 import { chooseLanguageHere } from '@/lib/language';
+import { inPractice } from '@/lib/practice';
 import { cn } from '@/lib/utils';
 import { timeText, weekdayText } from '@/lib/when';
 import { useAuthStore } from '@/stores/auth.store';
@@ -17,6 +20,7 @@ import { FirstStart } from './FirstStart';
 import { ForgotPassword } from './ForgotPassword';
 import { LoginForm } from './LoginForm';
 import { NewPassword } from './NewPassword';
+import { PracticeEntry } from './PracticeEntry';
 
 /** The side with the name of the shop. Only where there is room for it. */
 function Side({ shop }: { shop: string }) {
@@ -57,6 +61,7 @@ export function LoginPage() {
   const [forgotOf, setForgotOf] = useState<string | null>(null);
   const [skipSetup, setSkipSetup] = useState(false);
   const [deviceSetup, setDeviceSetup] = useState(false);
+  const isOpening = useRef(false);
 
   // Not only when the app starts: the first administrator may just have left
   useEffect(() => { void loadAppInfo(); }, [loadAppInfo]);
@@ -67,11 +72,26 @@ export function LoginPage() {
     document.body.removeAttribute('data-scroll-locked');
   }, []);
 
+  async function practise() {
+    if (isOpening.current) return; // clicked twice
+    isOpening.current = true;
+    try {
+      await api.practice.start(i18n.language, theme);
+      toast.info(t('Practice opens in a window of its own.'));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTimeout(() => { isOpening.current = false; }, 2000);
+    }
+  }
+
   const lost = mode === 'client' && !connected;
   const address = serverUrl.replace('http://', '');
 
   let content: JSX.Element;
-  if (lost) {
+  if (inPractice()) {
+    content = <PracticeEntry />;
+  } else if (lost) {
     content = <div role="alert"><LostConnection reason={reason} /></div>;
   } else if (toReplace !== null) {
     content = <NewPassword current={toReplace} onCancel={() => { setToReplace(null); void logout(); }} />;
@@ -99,15 +119,21 @@ export function LoginPage() {
 
         <main className="mx-auto my-auto w-full max-w-md p-4">{content}</main>
 
-        <footer className="flex flex-wrap items-center gap-2 border-t px-4 py-2 text-xs text-muted-foreground">
+        {!inPractice() && <footer className="flex flex-wrap items-center gap-2 border-t px-4 py-2 text-xs text-muted-foreground">
           <span className={cn('h-2 w-2 rounded-full', lost ? 'bg-destructive' : 'bg-emerald-500')} />
           {mode === 'client'
             ? <>{lost ? t('Not connected') : t('Connected to the main computer')} <bdi className="font-mono">{address}</bdi></>
             : mode === 'server' ? <>{t('This is the main computer')} <bdi className="font-mono">{lanIp}</bdi></> : t('This computer works alone')}
-          <Button type="button" variant="ghost" size="sm" className="ms-auto" onClick={() => setDeviceSetup(true)}>
+          <span className="flex-1" />
+          {api.practice.isOffered() && (
+            <Button type="button" variant="ghost" size="sm" onClick={() => void practise()}>
+              <GraduationCap className="me-1.5 h-4 w-4" />{t('Practise with invented data')}
+            </Button>
+          )}
+          <Button type="button" variant="ghost" size="sm" onClick={() => setDeviceSetup(true)}>
             <Settings className="me-1.5 h-3.5 w-3.5" />{t('Device Setup')}
           </Button>
-        </footer>
+        </footer>}
       </div>
 
       {deviceSetup && (

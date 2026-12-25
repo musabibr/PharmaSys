@@ -6,6 +6,8 @@ import './tours/tour-styles.css';
 import i18n from './i18n';
 import { App } from './App';
 import { hasWindowBar, WindowBar } from './components/layout/WindowBar';
+import { PracticeBand } from './components/layout/PracticeBand';
+import { inPractice } from './lib/practice';
 import { html } from './lib/print';
 
 // Error boundary to catch rendering failures
@@ -58,6 +60,7 @@ try {
   ReactDOM.createRoot(rootEl).render(
     <React.StrictMode>
       {hasWindowBar && <WindowBar />}
+      {inPractice() && <PracticeBand />}
       <ErrorBoundary>
         <HashRouter>
           <App />

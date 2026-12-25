@@ -910,6 +910,24 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     print: async (html, printer, paper, byHand) => ipcRenderer.invoke('receipt:print', html, printer, paper, byHand),
   },
 
+  /** Practice mode: an invented pharmacy, in a window of its own. */
+  practice: {
+    /** Is this the window with the invented pharmacy? */
+    isOn: () => process.argv.includes('--practice-room'),
+    isOffered: () => process.argv.includes('--offers-practice'),
+    start: async (language, theme) => ipcRenderer.invoke('practice:start', language, theme),
+    enter: async (role) => ipcRenderer.invoke('practice:enter', role),
+    getDone: async () => ipcRenderer.invoke('practice:getDone'),
+    tick: async (task, isDone) => ipcRenderer.invoke('practice:tick', task, isDone),
+    onDone: (callback) => {
+      const listener = (_event, task) => callback(task);
+      ipcRenderer.on('practice:done', listener);
+      return () => ipcRenderer.removeListener('practice:done', listener);
+    },
+    restart: async () => ipcRenderer.invoke('practice:restart'),
+    close: async () => ipcRenderer.invoke('practice:close'),
+  },
+
   windowBar: {
     isOurs: () => process.argv.includes('--own-window-bar'),
     act: async (action) => ipcRenderer.invoke('window:act', action),

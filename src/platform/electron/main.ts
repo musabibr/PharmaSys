@@ -9,17 +9,19 @@
  *  - Serve the shop's other computers while this one is the main device
  */
 
-import { app, BrowserWindow, ipcMain, dialog, powerSaveBlocker, screen, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, powerSaveBlocker, shell } from 'electron';
 import * as path   from 'path';
 import * as fs     from 'fs';
 import * as os     from 'os';
-import { execFile } from 'child_process';
 
 import type { BaseRepository }   from '../../core/repositories/sql/base.repository';
 import { registerBackupDialogs } from './backup-dialogs';
 import { registerPdfSaving } from './pdf-file';
+import { registerPdfParser } from './pdf-parser';
+import { registerPracticeButton, stopPractice } from './practice-launcher';
 import { registerReceiptPrinting } from './receipt-printer';
-import { keepWindowBar, registerWindowBar, windowBar } from './window-bar';
+import { keepPagesHere, newAppWindow } from './app-window';
+import { registerWindowBar } from './window-bar';
 import { numberSetting }        from '../../core/common/number-settings';
 import { MigrationRepository }  from '../../core/repositories/sql/migration.repository';
 import { recoverDatabase, type Recovery } from '../../core/repositories/sql/database-file';
@@ -165,7 +167,6 @@ async function initDatabase(): Promise<ServiceContainer> {
 // ─── Window Management ────────────────────────────────────────────────────────
 
 function createWindow(): void {
-  const iconPath = path.join(projectRoot, 'build/icon.ico');
   const isClient = deviceMode === 'client';
 
   // Client mode uses REST-based preload; standalone/server use IPC preload
@@ -177,31 +178,13 @@ function createWindow(): void {
     ? [`--server-url=http://${deviceConfig.serverHost}:${deviceConfig.serverPort}`, `--server-id=${deviceConfig.serverId}`, `--server-turn=${deviceConfig.serverTurn}`, `--device-name=${os.hostname()}`]
     : [];
 
-  // Fit the screen's usable area: on a 1366×768 laptop a fixed 800px minimum
-  // height put the bottom of the window (POS totals, pagination) below the taskbar.
-  const work = screen.getPrimaryDisplay().workAreaSize;
-  const opts: Electron.BrowserWindowConstructorOptions = {
-    width: Math.min(1400, work.width), height: Math.min(900, work.height),
-    minWidth: Math.min(1200, work.width), minHeight: Math.min(800, work.height),
-    webPreferences: {
-      nodeIntegration: false,
-      contextIsolation: true,
-      preload: preloadPath,
-      sandbox: true,
-      additionalArguments: [...additionalArguments, ...windowBar.arguments],
-      devTools: isDev,
-    },
+  const win = newAppWindow({
     title: isClient ? 'PharmaSys (Client)' : deviceMode === 'server' ? 'PharmaSys (Server)' : 'PharmaSys',
-    backgroundColor: '#0a0f0d',
-    show: false,
-    ...windowBar.options,
-  };
-
-  if (fs.existsSync(iconPath)) opts.icon = iconPath;
-
-  const win = new BrowserWindow(opts);
+    preload: preloadPath,
+    // Not while the program is being developed: another window would need the page of the developer's server.
+    additionalArguments: [...additionalArguments, ...(isDev ? [] : ['--offers-practice'])],
+  });
   mainWindow = win;
-  keepWindowBar(win);
 
   const builtPage = path.join(projectRoot, 'dist-renderer/index.html');
   if (isDev && process.argv.includes('--dev')) {
@@ -223,26 +206,6 @@ function createWindow(): void {
     win.loadFile(builtPage);
   }
 
-  // What goes wrong on a screen is kept with the other errors
-  win.webContents.on('console-message', (_event, level, message) => {
-    if (level === 3 && /^(\[PharmaSys\]|Uncaught)/.test(message)) console.error('[Screen]', message);
-  });
-  win.webContents.on('render-process-gone', (_event, { reason }) => console.error('[Screen] stopped:', reason));
-
-  win.once('ready-to-show', () => {
-    win.show();
-    // DevTools: use Ctrl+Shift+I manually if needed
-    if (!isDev) win.maximize();
-    // Explicitly focus the web contents after showing. On Electron/Windows the freshly
-    // shown window sometimes does not route keyboard input to inputs (the "frozen login
-    // field, fixed by minimize/maximize" bug) until webContents is focused.
-    win.focus();
-    win.webContents.focus();
-  });
-  // Re-assert web-contents focus when the window regains focus or is restored — otherwise
-  // input fields can stay unresponsive after alt-tab / minimize-restore on Windows.
-  win.on('focus', () => win.webContents.focus());
-  win.on('restore', () => win.webContents.focus());
   win.on('close', (event) => {
     const devices = deviceMode === 'server' ? services?.live.devices ?? [] : [];
     if (mayClose || devices.length === 0) return;
@@ -253,82 +216,6 @@ function createWindow(): void {
     if (mainWindow !== win) return; // already replaced by another
     mainWindow = null;
     session.login = null;
-  });
-}
-
-// ─── PDF Python Parser IPC ────────────────────────────────────────────────────
-
-function registerPdfParseHandler(): void {
-  ipcMain.handle('pdf:parsePython', async (_event, buffer: ArrayBuffer) => {
-    // Write buffer to a temp file
-    const tmpDir = path.join(dataPath, 'tmp');
-    fs.mkdirSync(tmpDir, { recursive: true });
-    const tmpFile = path.join(tmpDir, `pdf-${Date.now()}.pdf`);
-
-    try {
-      fs.writeFileSync(tmpFile, Buffer.from(buffer));
-
-      // Resolve executable / script
-      let cmd: string;
-      let args: string[];
-
-      if (isDev) {
-        cmd = 'python';
-        args = [path.join(projectRoot, 'scripts/pdf_invoice_parser.py'), tmpFile];
-      } else {
-        const exePath = path.join(process.resourcesPath!, 'pdf_invoice_parser.exe');
-        if (!fs.existsSync(exePath)) {
-          throw new Error('PDF parser not found. Please reinstall the application.');
-        }
-        cmd = exePath;
-        args = [tmpFile];
-      }
-
-      // Spawn and collect output
-      const result = await new Promise<string>((resolve, reject) => {
-        execFile(cmd, args, {
-          timeout: 60_000,
-          maxBuffer: 10 * 1024 * 1024, // 10 MB
-          env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
-        }, (error, stdout, stderr) => {
-          // If we got valid JSON, resolve it even if there was an error (graceful degradation)
-          if (stdout && stdout.trim().startsWith('[')) {
-            try {
-              JSON.parse(stdout); // verify it's valid JSON
-              if (error) {
-                console.warn('[PDFParser] Process exited with error, but partial data was recovered:', error.message);
-                if (stderr) console.warn('[PDFParser] Stderr:', stderr);
-              }
-              return resolve(stdout);
-            } catch {
-              // Not valid JSON, fall through to error handling
-            }
-          }
-
-          if (error) {
-            if ((error as any).code === 'ENOENT') {
-              reject(new Error('Python is not installed or not in PATH.'));
-            } else if ((error as any).killed) {
-              reject(new Error('PDF parsing timed out (60s).'));
-            } else {
-              reject(new Error(stderr?.trim() || error.message));
-            }
-            return;
-          }
-          resolve(stdout);
-        });
-      });
-
-      // Parse JSON
-      try {
-        return JSON.parse(result);
-      } catch {
-        throw new Error('PDF parser returned invalid data.');
-      }
-    } finally {
-      // Clean up temp file
-      try { fs.unlinkSync(tmpFile); } catch { /* ignore */ }
-    }
   });
 }
 
@@ -446,7 +333,7 @@ async function startServices(): Promise<void> {
 
   const router = registerAllHandlers(ipcMain, svc, session);
   registerBackupDialogs(router, svc, dataPath);
-  registerPdfParseHandler();
+  registerPdfParser(dataPath);
   // Portable copies unpack themselves to a new folder each time; Windows has to start the file they came in.
   const autostart = { path: process.env.PORTABLE_EXECUTABLE_FILE ?? process.execPath };
   router.handle('device:getMainStatus', async () => ({
@@ -593,6 +480,7 @@ async function changeDevice(next: DeviceConfig): Promise<void> {
 }
 
 function restartApp(): void {
+  stopPractice();
   // With better-sqlite3, all data is already on disk: no flush needed.
   try { baseRepo?.close(); } catch (err) { console.error('[Restart] Failed to close DB:', (err as Error).message); }
   // electron-builder portable sets PORTABLE_EXECUTABLE_FILE to the outer
@@ -701,12 +589,7 @@ app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow();
 });
 
-// Whatever a page tries: no other page and no second window. It may reload
-// itself, which is the way out of the error page.
-app.on('web-contents-created', (_event, contents) => {
-  contents.on('will-navigate', (event, url) => { if (url !== contents.getURL()) event.preventDefault(); });
-  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
-});
+keepPagesHere();
 
 process.on('unhandledRejection', (err) => console.error('[Unhandled]', err));
 
@@ -724,6 +607,7 @@ app.whenReady().then(async () => {
     registerWindowBar(isDev);
     // The program, or in the browser where it isn't installed
     ipcMain.handle('whatsapp:open', () => shell.openExternal(app.getApplicationNameForProtocol('whatsapp://') ? 'whatsapp://send' : 'https://web.whatsapp.com/'));
+    if (!isDev) registerPracticeButton();
     ipcMain.handle('clock:open', () => shell.openExternal('ms-settings:dateandtime'));
 
     // ── IPC handler for device config (available in all modes) ───────────
@@ -820,6 +704,7 @@ app.on('window-all-closed', () => {
 // With better-sqlite3, all committed data is already on disk (WAL mode).
 // This just ensures the WAL is checkpointed and the connection is released.
 app.on('will-quit', () => {
+  stopPractice();
   if (baseRepo) {
     try { baseRepo.close(); } catch (err) {
       console.error('[Quit] DB close error:', (err as Error).message);

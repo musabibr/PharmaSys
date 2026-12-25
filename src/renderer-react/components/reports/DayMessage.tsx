@@ -5,6 +5,7 @@ import { api } from '@/api';
 import type { DayReport } from '@/api/types';
 import { readKept, writeKept } from '@/hooks/useKept';
 import { usePermission } from '@/hooks/usePermission';
+import { practiceName, practiceText } from '@/lib/practice';
 import { html, paperPage, printHtml } from '@/lib/print';
 import { receiptShop } from '@/lib/receipt';
 import { cn } from '@/lib/utils';
@@ -56,7 +57,8 @@ export function DayMessageDialog({ day, onClose }: { day?: string; onClose: () =
   const language = choice.language ?? i18n.language;
   const without = new Set(choice.without);
   const shop = receiptShop(settings).name;
-  const text = report ? dayMessage(report, { t: i18n.getFixedT(language) as (key: string) => string, language, shop, without }) : '';
+  const words = i18n.getFixedT(language) as (key: string) => string;
+  const text = report ? practiceText(dayMessage(report, { t: words, language, shop, without }), words) : '';
   const dir = language === 'ar' ? 'rtl' : 'ltr';
 
   async function copy(): Promise<boolean> {
@@ -83,7 +85,7 @@ export function DayMessageDialog({ day, onClose }: { day?: string; onClose: () =
   async function savePdf() {
     setSaving(true);
     try {
-      const { saved, path } = await api.pdf.save(paperPage(page(), { portrait: true }), `${shop} ${dayText(report!.date).replace(/\//g, '-')}`);
+      const { saved, path } = await api.pdf.save(paperPage(page(), { portrait: true }), practiceName(`${shop} ${dayText(report!.date).replace(/\//g, '-')}`));
       if (saved) setNotice({ text: t('Saved: {{file}}', { file: path ?? '' }) });
     } catch (err) {
       setNotice({ text: err instanceof Error ? err.message : String(err), isError: true });

@@ -12,6 +12,7 @@ import * as labels from '@/lib/labels';
 import { UNIT_NAMES } from '@/lib/utils';
 import { TOURS } from '@/tours/tour-definitions';
 import { PRESETS, RIGHTS, RIGHT_GROUPS } from '../../../src/core/common/rights';
+import { PRACTICE_TASKS } from '../../../src/core/practice/practice-tasks';
 import { MENU } from '../../../src/renderer-react/lib/menu';
 import { PERMISSION_REGISTRY } from '@core/common/permissions';
 
@@ -48,7 +49,7 @@ beforeAll(() => {
     }
     ts.forEachChild(node, visit);
   };
-  for (const file of [...sources(RENDERER), ...sources(path.resolve(RENDERER, '../core/common'))]) {
+  for (const file of [...sources(RENDERER), ...sources(path.resolve(RENDERER, '../core/common')), ...sources(path.resolve(RENDERER, '../core/practice'))]) {
     visit(ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.ES2020, true));
   }
 });
@@ -60,6 +61,10 @@ it('of the screens', () => {
 
 it('of the units', () => {
   expect(missing([...AT_RUNTIME, ...UNIT_NAMES])).toEqual([]);
+});
+
+it('of the tasks to practise', () => {
+  expect(missing(PRACTICE_TASKS.map(({ text }) => text))).toEqual([]);
 });
 
 it('and calls a box صندوق everywhere', () => {

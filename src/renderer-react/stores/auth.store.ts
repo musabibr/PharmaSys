@@ -3,6 +3,7 @@ import type { User, UserRole } from '@/api/types';
 import type { PermissionKey } from '@/lib/permissions';
 import { resolvePermissions, hasPermission, hasAnyPermission } from '@/lib/permissions';
 import { api } from '@/api';
+import { inPractice } from '@/lib/practice';
 import { takeUpCart } from '@/lib/kept-cart';
 import { useCartStore } from './cart.store';
 import { useShiftStore } from './shift.store';
@@ -19,6 +20,8 @@ interface AuthState {
   locked: 'expired' | 'idle' | null;
 
   login: (username: string, password: string) => Promise<User>;
+  /** In practice mode one chooses whom to be. */
+  practiseAs: (role: UserRole) => Promise<void>;
   completeLogin: () => void;
   logout: () => Promise<void>;
   endSession: (reason: 'expired' | 'idle') => void;
@@ -65,6 +68,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     return user;
   },
 
+  practiseAs: async (role) => {
+    const { user } = await api.practice.enter(role);
+    void takeUpCart(user.id);
+    set({ currentUser: user, locked: null, isAuthenticated: true });
+  },
+
   completeLogin: () => {
     const user = get().currentUser;
     if (user) set({ isAuthenticated: true });
@@ -83,6 +92,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   endSession: (reason) => {
     const { currentUser, isAuthenticated, locked } = get();
     if (!currentUser || locked) return;
+    if (inPractice()) return void get().logout(); // there is no password to ask for
     // Without a page to keep: the login page, waiting for a new password
     set(isAuthenticated ? { locked: reason } : { currentUser: null });
     if (reason === 'idle') api.auth.logout().catch(() => {});

@@ -1,3 +1,6 @@
+import i18n from '@/i18n';
+import { inPractice } from './practice';
+
 /** Printable HTML. Only html`` makes it, so nothing gets into a printout unescaped. */
 export class Html {
   constructor(readonly source: string) {}
@@ -19,6 +22,9 @@ function escaped(value: unknown): string {
     ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '"' ? '&quot;' : '&#39;'
   ));
 }
+
+/** On everything that leaves practice mode, so that nobody takes it for real. */
+export const practiceMark = (): Html | false => inPractice() && html`<div style="margin:0 0 4mm;padding:3mm;border:1mm solid #000;text-align:center;font-weight:800;font-size:18px;line-height:1.4">${i18n.t('PRACTICE. Nothing here is real.')}</div>`;
 
 /** Every row of a list that is shown page by page: the server hands out at most 100 at a time. */
 export async function allPages<T>(
@@ -53,7 +59,7 @@ export function paperPage(content: Html, { portrait = false } = {}): string {
     .badge-green { background: #dcfce7; color: #16a34a; }
     @page { size: ${portrait ? 'A4 portrait' : 'landscape'}; margin: 10mm; }
     @media print { body { margin: 0; } }
-  </style></head><body>${content.source}</body></html>`;
+  </style></head><body>${escaped(practiceMark())}${content.source}</body></html>`;
 }
 
 /** Prints a page that says itself how large its paper is, such as a receipt. */

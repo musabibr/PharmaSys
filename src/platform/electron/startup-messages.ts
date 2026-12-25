@@ -219,3 +219,16 @@ export function startFailedMessage(error: unknown, language?: string | null): Me
     buttons: [say('Close', 'إغلاق')],
   };
 }
+
+export function practiceFailedMessage(language?: string | null): Message {
+  const say = speak(language);
+  return {
+    type: 'error',
+    title: say('Practice', 'تدريب'),
+    message: say('Practice could not be opened.', 'تعذّر فتح التدريب.'),
+    detail: say(
+      'The program of the shop is not affected, and its data is safe. Close it, open it again, and try once more. Check that the disk is not full.',
+      'برنامج الصيدلية لم يتأثر وبياناته بأمان. أغلقه وافتحه من جديد ثم حاول مرة أخرى. وتأكد من أن القرص غير ممتلئ.'),
+    buttons: [say('Close', 'إغلاق')],
+  };
+}

@@ -460,5 +460,8 @@
   "Transfer number": "رقم العملية",
   "This installment was paid together with another one. Correct that one instead.": "دُفع هذا القسط مع قسط آخر. صحّح ذلك القسط بدلاً منه.",
   "The first day is after the last one": "اليوم الأول بعد اليوم الأخير",
-  "Date": "التاريخ"
+  "Date": "التاريخ",
+  "This is not possible in practice. Nothing here is real.": "هذا غير ممكن في التدريب. لا شيء هنا حقيقي.",
+  "This person was changed or switched off while practising. Start again from the beginning.": "تم تغيير هذا المستخدم أو إيقافه أثناء التدريب. ابدأ من جديد.",
+  "Practice could not be started. Close the program, open it again, and try once more.": "تعذّر فتح التدريب. أغلق البرنامج وافتحه من جديد ثم حاول مرة أخرى."
 }

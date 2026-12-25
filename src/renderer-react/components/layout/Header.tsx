@@ -1,6 +1,7 @@
 import { useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { inPractice } from '@/lib/practice';
 import { useAuthStore } from '@/stores/auth.store';
 import { useUiStore } from '@/stores/ui.store';
 import { useShiftStore } from '@/stores/shift.store';
@@ -230,16 +231,20 @@ export function Header({ onChangePassword }: HeaderProps) {
 
             <DropdownMenuSeparator />
 
-            {/* Change password */}
-            <DropdownMenuItem
-              onClick={onChangePassword}
-              className="cursor-pointer gap-2"
-            >
-              <Key className="h-4 w-4" />
-              <span>{t('Change Password')}</span>
-            </DropdownMenuItem>
+            {/* Change password: nobody has one in practice mode */}
+            {!inPractice() && (
+              <>
+                <DropdownMenuItem
+                  onClick={onChangePassword}
+                  className="cursor-pointer gap-2"
+                >
+                  <Key className="h-4 w-4" />
+                  <span>{t('Change Password')}</span>
+                </DropdownMenuItem>
 
-            <DropdownMenuSeparator />
+                <DropdownMenuSeparator />
+              </>
+            )}
 
             {/* Logout */}
             <DropdownMenuItem

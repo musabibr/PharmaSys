@@ -4,6 +4,7 @@ import { api } from '@/api';
 import type { Purchase, PurchaseItem } from '@/api/types';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { usePermission } from '@/hooks/usePermission';
+import { practiceName } from '@/lib/practice';
 import { html, printHtml } from '@/lib/print';
 import { displayInvoiceId, formatAmount, formatCost, formatExpiryMMYY, formatQuantity, isolated } from '@/lib/utils';
 import { dayText } from '@/lib/when';
@@ -96,7 +97,7 @@ export function useInvoiceActions() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(asFile(p), null, 2)], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `purchase-${p.purchase_number}-${p.purchase_date}.json`;
+    link.download = practiceName(`purchase-${p.purchase_number}-${p.purchase_date}.json`);
     link.click();
     URL.revokeObjectURL(url);
     toast.success(t('Purchase exported'));

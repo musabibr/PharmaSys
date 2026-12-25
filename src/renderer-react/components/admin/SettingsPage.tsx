@@ -28,6 +28,7 @@ import {
   ArrowLeftRight,
 } from 'lucide-react';
 import { api } from '@/api';
+import { inPractice } from '@/lib/practice';
 import { followShop } from '@/lib/language';
 import { formatAmount } from '@/lib/utils';
 import { momentText } from '@/lib/when';
@@ -657,6 +658,7 @@ export function SettingsPage() {
   }
 
   const isAdmin = currentUser?.role === 'admin';
+  const practice = inPractice(); // has no other computers, no copies and no passwords
   const askedTab = (location.state as { tab?: string } | null)?.tab;
   const [tab, setTab] = useState(askedTab ?? 'general');
   useEffect(() => { if (askedTab) setTab(askedTab); }, [askedTab, location.key]);
@@ -703,20 +705,20 @@ export function SettingsPage() {
               {t('Cash Exchange Validation')}
             </TabsTrigger>
           )}
-          {isAdmin && (
+          {isAdmin && !practice && (
             <TabsTrigger value="backup" className="gap-1.5">
               <Database className="h-4 w-4" />
               {t('Backup')}
             </TabsTrigger>
           )}
-          <TabsTrigger value="computers" className="gap-1.5">
+          {!practice && <TabsTrigger value="computers" className="gap-1.5">
             <Monitor className="h-4 w-4" />
             {t('Computers')}
-          </TabsTrigger>
-          <TabsTrigger value="security" className="gap-1.5">
+          </TabsTrigger>}
+          {!practice && <TabsTrigger value="security" className="gap-1.5">
             <ShieldCheck className="h-4 w-4" />
             {t('Security')}
-          </TabsTrigger>
+          </TabsTrigger>}
           <TabsTrigger value="log" className="gap-1.5">
             <ScrollText className="h-4 w-4" />
             {t('Audit Log')}
