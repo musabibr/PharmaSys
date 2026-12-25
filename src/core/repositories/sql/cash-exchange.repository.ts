@@ -6,6 +6,7 @@ import type {
   CashExchangeFilters,
   CreateCashExchangeInput,
   PaginatedResult,
+  TransferUse,
 } from '../../types/models';
 import { PAGINATION } from '../../common/constants';
 
@@ -103,6 +104,30 @@ export class CashExchangeRepository implements ICashExchangeRepository {
 
     const total = count?.total ?? 0;
     return { data, total, page, limit, totalPages: Math.ceil(total / limit) || 1 };
+  }
+
+  async inTransaction<T>(work: () => Promise<T>): Promise<T> {
+    return await this.base.inTransaction(work);
+  }
+
+  /**
+   * The last sale or exchange since this day that names one of these transfer
+   * numbers of this bank, or doesn't say which bank it was.
+   */
+  async getTransferUse(numbers: string[], bank: string, since: string): Promise<TransferUse | undefined> {
+    // "+": few have this number, and many are of the last days.
+    const same = `reference_number IN (${numbers.map(() => '?').join(', ')}) AND ${sinceDay('+created_at')}
+                  AND COALESCE(NULLIF(bank_name, ''), ?) = ? COLLATE NOCASE`;
+    const values = [...numbers, since, bank, bank];
+    return await this.base.getOne<TransferUse>(
+      `SELECT * FROM (
+         SELECT transaction_number, total_amount AS amount, created_at FROM transactions
+          WHERE ${same} AND +transaction_type = 'sale' AND is_voided = 0
+         UNION ALL
+         SELECT NULL, cash_amount, created_at FROM cash_exchanges WHERE ${same} AND linked_transaction_id IS NULL
+       ) ORDER BY +created_at DESC LIMIT 1`,
+      [...values, ...values]
+    );
   }
 
   async create(data: CreateCashExchangeInput & {

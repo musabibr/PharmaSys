@@ -21,6 +21,7 @@ import { useShiftStore } from '@/stores/shift.store';
 import { usePermission } from '@/hooks/usePermission';
 import { formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -99,6 +100,7 @@ function defaultFilters(): Filters {
 
 export function CashExchangesPage() {
   const { t, i18n } = useTranslation();
+  const confirm = useConfirm();
   const navigate = useNavigate();
   const currentUser = useAuthStore((s) => s.currentUser);
   const currentShift = useShiftStore((s) => s.currentShift);
@@ -262,6 +264,10 @@ export function CashExchangesPage() {
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
+    await create(false);
+  }
+
+  async function create(transferConfirmed: boolean) {
     setFormError('');
     
     if (!formBankName) return setFormError(t('Please select a bank'));
@@ -288,6 +294,7 @@ export function CashExchangesPage() {
         customer_phone: formCustomerPhone.trim() || null,
         notes: formNotes.trim() || null,
         admin_override: adminOverride,
+        transfer_confirmed: transferConfirmed,
       });
       toast.success(t('Cash exchange recorded successfully'));
       setIsCreateOpen(false);
@@ -302,6 +309,10 @@ export function CashExchangesPage() {
       setAdminOverride(false);
       loadData(page, filters);
     } catch (err: any) {
+      if (err.code === 'TRANSFER_USED') {
+        if (await confirm({ title: t('Was this transfer used before?'), description: err.message, confirmLabel: t('It pays both') })) await create(true);
+        return;
+      }
       setFormError(err.message || t('Failed to create exchange'));
     } finally {
       setCreating(false);

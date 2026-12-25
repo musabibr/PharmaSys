@@ -8,11 +8,17 @@ import type {
   CreateCashExchangeInput,
   PaginatedResult,
   CashExchangeValidationSettings,
+  TransferUse,
 } from '../types/models';
 import { Validate } from '../common/validation';
 import { Money } from '../common/money';
 import { numberSetting } from '../common/number-settings';
-import { BusinessRuleError, InternalError, NotFoundError, ValidationError } from '../types/errors';
+import { addDaysISO, todayLocalISO } from '../common/dates';
+import { isTransferNumber, transferNumber } from '../common/transfer-number';
+import { BusinessRuleError, InternalError, NotFoundError, TransferUsedError, ValidationError } from '../types/errors';
+
+/** How long a transfer is remembered. Some type the number of the account instead, which comes again. */
+const TRANSFER_DAYS = 30;
 
 /**
  * Cash exchanges are their own ledger. They are never edited, voided, or
@@ -88,7 +94,28 @@ export class CashExchangeService {
       adminOverride
     );
     
-    return await this._create(data, userId, shiftId, null);
+    return await this.repo.inTransaction(async () => {
+      await this.checkTransfer(data.reference_number, data.bank_name, data.transfer_confirmed);
+      return await this._create(data, userId, shiftId, null);
+    });
+  }
+
+  /** What a transfer of this bank was taken for already, in the last weeks. Two banks can give the same number. */
+  async getTransferUse(typed: string, bank: string): Promise<TransferUse | null> {
+    if (!isTransferNumber(typed)) return null;
+    const numbers = [...new Set([transferNumber(typed), String(typed).trim()])]; // it used to be saved as it was typed
+    return await this.repo.getTransferUse(numbers, String(bank ?? '').trim(), addDaysISO(todayLocalISO(), -TRANSFER_DAYS)) ?? null;
+  }
+
+  /** A message that is shown twice pays only once, unless somebody says that it was for both. */
+  async checkTransfer(typed: string, bank: string, confirmed = false): Promise<void> {
+    const use = confirmed ? null : await this.getTransferUse(typed, bank);
+    if (!use) return;
+    const [date, time] = use.created_at.split(' ');
+    const when = `${date.split('-').reverse().join('/')} ${time.slice(0, 5)}`;
+    throw new TransferUsedError(use.transaction_number
+      ? `The transfer ${transferNumber(typed)} has already paid for sale ${use.transaction_number} (${when}). Ask to see the message again.`
+      : `Cash was already handed out for the transfer ${transferNumber(typed)} (${when}). Ask to see the message again.`);
   }
 
   /**
@@ -130,7 +157,7 @@ export class CashExchangeService {
   ): Promise<CashExchange> {
     Validate.id(userId, 'User');
     const bankName = Validate.requiredString(data.bank_name, 'Bank name', 100);
-    const referenceNumber = Validate.requiredString(data.reference_number, 'Reference number', 150);
+    const referenceNumber = transferNumber(Validate.requiredString(data.reference_number, 'Reference number', 150));
     const bankAmount = Money.round(Validate.positiveNumber(data.bank_amount, 'Bank amount'));
     const cashAmount = Money.round(Validate.positiveNumber(data.cash_amount, 'Cash amount'));
 

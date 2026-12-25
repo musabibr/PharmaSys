@@ -10,6 +10,7 @@ import { buildSale } from '@/lib/checkout';
 import { formatCurrency } from '@/lib/utils';
 import { usePermission } from '@/hooks/usePermission';
 import { Button } from '@/components/ui/button';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
@@ -57,6 +58,7 @@ const PAYMENT_METHODS: Array<{ value: PaymentMethod; labelKey: string; icon: typ
 
 export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalProps) {
   const { t } = useTranslation();
+  const confirm = useConfirm();
   const items = useCartStore((s) => s.items);
   const clearCart = useCartStore((s) => s.clear);
   const getBankConfig = useSettingsStore((s) => s.getBankConfig);
@@ -287,6 +289,10 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
   // ---- Submit ----
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    await submit(false);
+  }
+
+  async function submit(transferConfirmed: boolean) {
 
     const validationError = validate();
     if (validationError) {
@@ -310,6 +316,7 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
         customerPhone,
         notes,
         adminOverride,
+        transferConfirmed,
       }, useCartStore.getState().id);
 
       // H7: both preload bridges throw on failure, so the old inline
@@ -324,7 +331,9 @@ export function CheckoutModal({ open, onOpenChange, onComplete }: CheckoutModalP
       resetForm();
       onComplete(result);
     } catch (err: any) {
-      if (err?.code === 'CONFLICT') {
+      if (err?.code === 'TRANSFER_USED') {
+        if (await confirm({ title: t('Was this transfer used before?'), description: err.message, confirmLabel: t('It pays both') })) await submit(true);
+      } else if (err?.code === 'CONFLICT') {
         toast.error(t('Another cashier just sold this item. Please review your cart and try again.'));
         setError(t('Stock conflict — quantities may have changed. Review cart and retry.'));
       } else {

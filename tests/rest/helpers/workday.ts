@@ -157,6 +157,11 @@ async function workday(ask: (method: string, ...args: any[]) => Promise<any>) {
   await ask('cashExchanges.validateCashAvailability', { amount: 10_000_000, shiftId, adminOverride: true });
   const exchange = await ask('cashExchanges.create', { bank_name: '12', reference_number: '555', bank_amount: 1000, cash_amount: 1000 });
   await ask('cashExchanges.getById', exchange.id);
+  await ask('cashExchanges.create', { bank_name: '12', reference_number: '4821 3377', bank_amount: 1000, cash_amount: 1000 });
+  await ask('cashExchanges.getTransferUse', '48213377', '12');
+  await ask('cashExchanges.getTransferUse', '48213377', 'Another & Co');
+  await ask('cashExchanges.getTransferUse', '555', '12');
+  await ask('transactions.create', sale({ payment_method: 'bank_transfer', bank_name: '12', reference_number: '48213377' })); // refused
   await ask('cashExchanges.getAll', { shift_id: shiftId, bank_name: '12', page: 1, limit: 5 });
   await ask('cashExchanges.getAll');
   const kind = await ask('expenses.createCategory', 'Fuel');

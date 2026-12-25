@@ -507,6 +507,7 @@ export class MigrationRepository {
       'CREATE INDEX IF NOT EXISTS idx_cash_drops_shift ON cash_drops(shift_id)',
       'CREATE INDEX IF NOT EXISTS idx_cash_exchanges_shift ON cash_exchanges(shift_id)',
       'CREATE INDEX IF NOT EXISTS idx_cash_exchanges_created ON cash_exchanges(created_at)',
+      'CREATE INDEX IF NOT EXISTS idx_transactions_reference ON transactions(reference_number) WHERE reference_number IS NOT NULL',
       'CREATE INDEX IF NOT EXISTS idx_inventory_adjustments_batch ON inventory_adjustments(batch_id)',
       'CREATE INDEX IF NOT EXISTS idx_inventory_adjustments_product ON inventory_adjustments(product_id)',
       'CREATE INDEX IF NOT EXISTS idx_transactions_user_date ON transactions(user_id, created_at)',

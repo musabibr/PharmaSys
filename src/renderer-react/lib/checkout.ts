@@ -13,6 +13,8 @@ export interface CheckoutForm {
   bankReceived?: number;
   bankName?: string;
   referenceNumber?: string;
+  /** The transfer has paid for something else already, and pays for this, too. */
+  transferConfirmed?: boolean;
   customerName?: string;
   customerPhone?: string;
   notes?: string;
@@ -54,6 +56,7 @@ export function buildSale(items: CartItem[], form: CheckoutForm, cartId?: string
   const reference = form.referenceNumber?.trim() ?? '';
   sale.bank_name = bankName;
   sale.reference_number = reference;
+  sale.transfer_confirmed = form.transferConfirmed || undefined;
   if (form.paymentMethod === 'mixed') {
     const bank = form.bankAmount ?? 0;
     sale.cash_tendered = total - bank;

@@ -21,6 +21,7 @@ import { packPrice, unitCost, unitPrice as smallUnitPrice } from '../common/batc
 import { allocateRefund, cashPartOfRefund, lineAmounts, splitAmount } from '../common/sale-math';
 import { isExpired, todayLocalISO } from '../common/expiry';
 import { numberSetting } from '../common/number-settings';
+import { transferNumber } from '../common/transfer-number';
 import type { SaleRights } from '../common/sale-permissions';
 import { NotFoundError, ValidationError, ConflictError, BusinessRuleError, InternalError, PermissionError } from '../types/errors';
 
@@ -114,6 +115,7 @@ export class TransactionService {
         return await this.base.inTransaction(async () => {
           const meanwhile = await this._soldBefore(data, userId);
           if (meanwhile) return meanwhile;
+          if (data.reference_number) await this.cashExchangeService?.checkTransfer(data.reference_number, data.bank_name ?? '', data.transfer_confirmed);
           const lines = await this._deductFIFO(data.items, rights.discounts);
           const sale = await this._commitTransaction(data, lines, userId, shiftId, null);
           if (data.cash_exchange) {
@@ -911,7 +913,8 @@ export class TransactionService {
       total_amount:          total,
       payment_method:        data.payment_method as PaymentMethod,
       bank_name:             data.bank_name ?? null,
-      reference_number:      data.reference_number ?? null,
+      // In one way of writing, or the same transfer isn't recognized again.
+      reference_number:      transferNumber(data.reference_number) || null,
       cash_tendered:         cashTendered,
       cash_received:         cashReceived,
       payment:               paymentJson,

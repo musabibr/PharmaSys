@@ -741,6 +741,16 @@ export interface CreateCashExchangeInput {
   linked_transaction_id?: number | null;
   /** Admin override flag to bypass cash availability validation */
   admin_override?: boolean;
+  /** The transfer was taken for something else already, and pays for this, too. */
+  transfer_confirmed?: boolean;
+}
+
+/** What a bank transfer was taken for already: a sale, or cash that was handed out. */
+export interface TransferUse {
+  /** Null for cash that was handed out without a sale. */
+  transaction_number: string | null;
+  amount: number;
+  created_at: string;
 }
 
 export interface CashExchangeFilters {
@@ -958,6 +968,8 @@ export interface CreateTransactionInput {
   payment_method: PaymentMethod;
   bank_name?: string;
   reference_number?: string;
+  /** The transfer has paid for something else already, and pays for this, too. */
+  transfer_confirmed?: boolean;
   /** Gross amount received in the bank for a pure bank-transfer sale. */
   bank_received_amount?: number;
   cash_tendered?: number;

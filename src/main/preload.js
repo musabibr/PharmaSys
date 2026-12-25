@@ -275,6 +275,9 @@ contextBridge.exposeInMainWorld('api', answersFailures({
         getValidationSettings: () =>
             invoke('cashExchanges:getValidationSettings'),
 
+        getTransferUse: (number, bank) =>
+            invoke('cashExchanges:getTransferUse', number, bank),
+
         validateCashAvailability: (data) =>
             invoke('cashExchanges:validateCashAvailability', data),
     },

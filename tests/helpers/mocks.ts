@@ -129,6 +129,7 @@ export function createMockCategoryRepo() {
 export function createMockProductRepo() {
   const getById = jest.fn().mockResolvedValue(undefined);
   return {
+    inTransaction: jest.fn(async (fn: () => Promise<unknown>) => await fn()),
     getAll: jest.fn().mockResolvedValue([]),
     getById,
     getCurrent: jest.fn((id: number) => getById(id)),

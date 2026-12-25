@@ -16,6 +16,10 @@ export function cashExchangeRoutes(services: ServiceContainer): Router {
     res.json({ data: await services.cashExchange.getValidationSettings() });
   }));
 
+  router.get('/transfer', requireAnyMicroPerm(own.MAY_EXCHANGE_CASH), handle(async (req, res) => {
+    res.json({ data: await services.cashExchange.getTransferUse(String(req.query.number ?? ''), String(req.query.bank ?? '')) });
+  }));
+
   router.post('/validate/cash-availability', requireAuth, handle(async (req, res) => {
     res.json({ data: await own.validateCashAvailability(services, req.user!, req.body) });
   }));

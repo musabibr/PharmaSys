@@ -3,7 +3,7 @@ import type {
   Batch, BulkCreateProductInput, CorrectedCount, CountableProduct, CountEntry, CountPart, CountPartDetails, CountRound, CountRoundDetails,
   CountRoundInput, CountRoundSummary, CreateBatchInput, CycleCount, CycleCountItem, CycleCountSummary, EarlierEntry, FinishCount, ImportedRow,
   LookAlikePair, LookAlikeProduct, MergeOptions, MissingProduct, ProductMerge, UpdateBatchInput,
-  ArrivedItem, LowProduct, NeededItem, NeededItemInput, NeededUnit,
+  ArrivedItem, LowProduct, NeededItem, NeededItemInput, NeededUnit, TransferUse,
 } from '../../core/types/models';
 export type { ArrivedItem, Batch, BulkCreateProductInput, ImportedRow, LowProduct, NeededItem, NeededItemInput, NeededUnit, LookAlikePair, LookAlikeProduct, MergeOptions, ProductMerge };
 
@@ -265,6 +265,8 @@ export interface CreateCashExchangeInput {
   customer_phone?: string | null;
   notes?: string | null;
   admin_override?: boolean;
+  /** The transfer was taken for something else already, and pays for this, too. */
+  transfer_confirmed?: boolean;
 }
 
 export interface CashExchangeValidationSettings {
@@ -1141,6 +1143,8 @@ export interface PharmaSysApi {
     getById(id: number): Promise<CashExchange>;
     create(data: CreateCashExchangeInput): Promise<CashExchange>;
     getValidationSettings(): Promise<CashExchangeValidationSettings>;
+    /** What a bank transfer was taken for already, or null. */
+    getTransferUse(number: string, bank: string): Promise<TransferUse | null>;
     validateCashAvailability(data: { amount: number; shiftId: number | null; adminOverride?: boolean }): Promise<CashAvailabilityValidation>;
   };
 

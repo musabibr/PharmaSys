@@ -20,6 +20,10 @@ export function registerCashExchangeHandlers(router: IpcRouter, services: Servic
     return await services.cashExchange.getValidationSettings();
   }, { anyPermission: own.MAY_EXCHANGE_CASH });
 
+  router.handle('cashExchanges:getTransferUse', async (_user, number: string, bank: string) => {
+    return await services.cashExchange.getTransferUse(number, bank);
+  }, { anyPermission: own.MAY_EXCHANGE_CASH });
+
   router.handle('cashExchanges:validateCashAvailability', async (user, data: { amount: number; shiftId: number | null; adminOverride?: boolean }) => {
     return await own.validateCashAvailability(services, user!, data);
   });

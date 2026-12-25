@@ -33,6 +33,13 @@ export class ExpiryNeededError extends AppError {
   }
 }
 
+/** 409 — A bank transfer that was taken for something else already. Can be confirmed (transfer_confirmed). */
+export class TransferUsedError extends AppError {
+  constructor(message: string) {
+    super(message, 409, 'TRANSFER_USED');
+  }
+}
+
 /** 400 — An invoice's total is far from what its lines add up to. Can be confirmed (force_confirm_mismatch). */
 export class TotalMismatchError extends AppError {
   constructor(message: string) {

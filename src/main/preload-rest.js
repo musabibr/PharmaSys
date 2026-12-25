@@ -469,6 +469,9 @@ contextBridge.exposeInMainWorld('api', answersFailures({
     getValidationSettings: async () =>
       get('/api/v1/cash-exchanges/settings/validation'),
 
+    getTransferUse: async (number, bank) =>
+      get(`/api/v1/cash-exchanges/transfer?number=${encodeURIComponent(number)}&bank=${encodeURIComponent(bank)}`),
+
     validateCashAvailability: async (data) =>
       ask('POST', '/api/v1/cash-exchanges/validate/cash-availability', data),
   },
