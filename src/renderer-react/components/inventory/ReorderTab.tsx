@@ -195,7 +195,7 @@ export function ReorderTab() {
   if (data.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
-        <CheckCircle className="mb-2 h-10 w-10 text-emerald-500" />
+        <CheckCircle className="mb-2 h-10 w-10 text-success" />
         <p className="text-sm font-medium">{t('All items are well-stocked')}</p>
       </div>
     );

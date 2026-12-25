@@ -81,7 +81,7 @@ export function ServerList({ servers, disabled, onPick }: {
           onClick={() => onPick({ host: ip, port: String(port) })}
           className="flex w-full items-center gap-3 rounded-lg border border-border px-3 py-1.5 text-start transition-colors hover:border-primary hover:bg-primary/5 disabled:opacity-50"
         >
-          <Wifi className="h-4 w-4 shrink-0 text-emerald-500" />
+          <Wifi className="h-4 w-4 shrink-0 text-success" />
           <div className="flex-1">
             <p className="text-sm font-medium">{name}</p>
             <p className="text-xs text-muted-foreground">{ip}:{port}</p>
@@ -153,7 +153,7 @@ export function ServerAddressFields({ address, onChange }: {
           {t('Test Connection')}
         </Button>
         {result && (result.ok ? (
-          <span className="flex items-center gap-1 text-sm text-green-600">
+          <span className="flex items-center gap-1 text-sm text-success">
             <CheckCircle2 className="h-4 w-4" />
             {t('Connected')}
           </span>

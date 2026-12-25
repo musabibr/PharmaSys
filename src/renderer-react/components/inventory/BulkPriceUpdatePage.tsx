@@ -146,7 +146,7 @@ export function BulkPriceUpdatePage() {
     setSaving(false);
   }
 
-  const colour = (markup: number | null) => (markup === null ? '' : markup < 0 ? 'text-destructive' : markup < usualMarkup ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400');
+  const colour = (markup: number | null) => (markup === null ? '' : markup < 0 ? 'text-destructive' : markup < usualMarkup ? 'text-amber-700 dark:text-amber-400' : 'text-success');
 
   return (
     <div className="flex h-full flex-col gap-3">
@@ -258,7 +258,7 @@ export function BulkPriceUpdatePage() {
       <div className="flex flex-wrap items-center gap-3 border-t pt-3 text-sm" aria-live="polite">
         {done && changed.length === 0 ? (
           <>
-            <span className="flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400"><Check className="h-4 w-4" />{t('Prices saved: {{count}}', { count: done.count })}</span>
+            <span className="flex items-center gap-1.5 font-semibold text-success"><Check className="h-4 w-4" />{t('Prices saved: {{count}}', { count: done.count })}</span>
             <Button variant="outline" disabled={saving} onClick={() => void undo(done.undo)}>{t('Undo')}</Button>
           </>
         ) : (

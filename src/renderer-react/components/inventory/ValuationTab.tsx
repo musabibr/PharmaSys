@@ -72,7 +72,7 @@ interface StatCardProps {
 function StatCard({ label, value, icon, variant = 'default' }: StatCardProps) {
   const valueColor: Record<string, string> = {
     default: 'text-foreground',
-    success: 'text-emerald-600 dark:text-emerald-400',
+    success: 'text-success',
     warning: 'text-amber-600 dark:text-amber-400',
     destructive: 'text-destructive',
   };
@@ -450,7 +450,7 @@ export function ValuationTab() {
                         <TableCell
                           className={`text-end whitespace-nowrap tabular-nums font-medium ${
                             profit >= 0
-                              ? 'text-emerald-600 dark:text-emerald-400'
+                              ? 'text-success'
                               : 'text-destructive'
                           }`}
                         >

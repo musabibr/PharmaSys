@@ -45,7 +45,7 @@ export function MainComputerCard() {
       </CardHeader>
       <CardContent className="space-y-4">
         {status && (status.reachable ? (
-          <p className="flex items-center gap-2 text-sm"><CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />{t('Windows lets the other computers in')}</p>
+          <p className="flex items-center gap-2 text-sm"><CheckCircle2 className="h-4 w-4 shrink-0 text-success" />{t('Windows lets the other computers in')}</p>
         ) : (
           <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm" role="alert">
             <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />

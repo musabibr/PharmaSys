@@ -120,7 +120,7 @@ function computeNextDue(item: RecurringExpense): string {
 }
 
 const STATUS_CLASSES: Record<string, string> = {
-  green:  'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
+  green:  'bg-emerald-500/15 text-success',
   orange: 'bg-amber-500/15 text-amber-700 dark:text-amber-400',
   gray:   'bg-muted text-muted-foreground',
 };

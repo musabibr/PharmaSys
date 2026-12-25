@@ -85,7 +85,7 @@ interface StatCardProps {
 function StatCard({ label, value, icon, variant = 'default' }: StatCardProps) {
   const valueColor: Record<string, string> = {
     default: 'text-foreground',
-    success: 'text-emerald-600 dark:text-emerald-400',
+    success: 'text-success',
     warning: 'text-amber-600 dark:text-amber-400',
     destructive: 'text-destructive',
   };
@@ -285,7 +285,7 @@ export function DeadCapitalTab() {
         </div>
 
         <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
-          <CheckCircle className="mb-2 h-10 w-10 text-emerald-500" />
+          <CheckCircle className="mb-2 h-10 w-10 text-success" />
           <p className="text-sm font-medium">
             {t('No dead capital items found')}
           </p>

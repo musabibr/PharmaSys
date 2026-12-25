@@ -150,7 +150,7 @@ export function DiagnosticsTab() {
                   <TableCell className="text-end font-medium">{fmtQty(row.expected_qty, row)}</TableCell>
                   <TableCell className="text-end font-medium">{fmtQty(row.actual_qty, row)}</TableCell>
                   <TableCell className="text-end font-bold">
-                    <span className={row.variance < 0 ? 'text-red-500' : row.variance > 0 ? 'text-green-500' : ''}>
+                    <span className={row.variance < 0 ? 'text-red-500' : row.variance > 0 ? 'text-success' : ''}>
                       {row.variance > 0 ? '+' : ''}{fmtQty(row.variance, row)}
                     </span>
                   </TableCell>

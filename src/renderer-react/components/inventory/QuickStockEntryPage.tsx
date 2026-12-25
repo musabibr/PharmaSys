@@ -386,7 +386,7 @@ export function QuickStockEntryPage() {
                   )}
                   {r.isNew
                     ? <Badge variant="secondary" className="gap-1"><Plus className="h-3 w-3" />{t('New')}</Badge>
-                    : <Badge variant="outline" className="gap-1 text-green-600"><Check className="h-3 w-3" />{t('Existing')}</Badge>}
+                    : <Badge variant="outline" className="gap-1 text-success"><Check className="h-3 w-3" />{t('Existing')}</Badge>}
                   <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0"
                     onClick={() => removeRow(r._key)} title={t('Remove')}>
                     <Trash2 className="h-4 w-4 text-destructive" />

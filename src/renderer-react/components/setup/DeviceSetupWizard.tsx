@@ -42,7 +42,7 @@ export function DeviceSetupWizard() {
         <div className="w-full max-w-lg space-y-6">
           <div className="text-center">
             <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/10">
-              <span className="text-3xl font-bold text-emerald-500">P</span>
+              <span className="text-3xl font-bold text-success">P</span>
             </div>
             <h1 className="text-2xl font-bold">{t('How will you use this device?')}</h1>
             <p className="mt-2 text-sm text-muted-foreground">
@@ -52,7 +52,7 @@ export function DeviceSetupWizard() {
 
           <div className="grid gap-4">
             <Choice
-              icon={<div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10"><Server className="h-6 w-6 text-emerald-500" /></div>}
+              icon={<div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10"><Server className="h-6 w-6 text-success" /></div>}
               title={t('Main Device')}
               about={t('This device stores all data. Other devices connect to it.')}
               disabled={saving}

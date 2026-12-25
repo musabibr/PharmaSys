@@ -444,7 +444,7 @@ export function CashExchangesPage() {
                     <TableCell className="font-mono text-xs text-muted-foreground">
                       {ex.reference_number}
                     </TableCell>
-                    <TableCell className="text-right font-bold text-green-600 dark:text-green-400">
+                    <TableCell className="text-right font-bold text-success">
                       {formatCurrency(ex.bank_amount)}
                     </TableCell>
                     <TableCell>

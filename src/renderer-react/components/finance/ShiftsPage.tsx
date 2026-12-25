@@ -116,7 +116,7 @@ function varianceBadge(
   }
   if (varianceType === 'balanced') {
     return (
-      <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+      <span className="flex items-center gap-1 text-success">
         <CheckCircle className="h-3.5 w-3.5" />
         {t('Balanced')}
       </span>
@@ -619,7 +619,7 @@ function ReportRow({
   highlight?: boolean;
 }) {
   const signIcon =
-    sign === '+' ? <Plus className="h-3.5 w-3.5 text-emerald-500" /> :
+    sign === '+' ? <Plus className="h-3.5 w-3.5 text-success" /> :
     sign === '-' ? <Minus className="h-3.5 w-3.5 text-destructive" /> :
     sign === '=' ? <Equal className="h-3.5 w-3.5 text-primary" /> :
     null;
@@ -798,7 +798,7 @@ function CurrentShiftCard({ onOpenShift, onCloseShift, onCashDrop }: CurrentShif
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between">
           <CardTitle className="flex items-center gap-2 text-lg">
-            <Clock className="h-5 w-5 text-emerald-600" />
+            <Clock className="h-5 w-5 text-success" />
             {t('Current Shift')}
           </CardTitle>
           <Badge variant="success">{t('Open')}</Badge>

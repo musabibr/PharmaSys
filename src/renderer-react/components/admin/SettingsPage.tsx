@@ -999,7 +999,7 @@ export function SettingsPage() {
                 <div className="space-y-3">
                   {bankAccounts.map((account, index) => (
                     <div key={account.id || index} className="flex items-center gap-3">
-                      <div className="w-36">
+                      <div className="flex-1">
                         <Input
                           value={account.name}
                           onChange={(e) =>
@@ -1604,7 +1604,7 @@ export function SettingsPage() {
                   >
                     <div className="flex items-center gap-3">
                       {isCompleted(tour.id) ? (
-                        <Check className="h-4 w-4 text-green-500" />
+                        <Check className="h-4 w-4 text-success" />
                       ) : (
                         <HelpCircle className="h-4 w-4 text-muted-foreground" />
                       )}

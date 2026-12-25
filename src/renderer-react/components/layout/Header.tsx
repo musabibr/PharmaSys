@@ -107,7 +107,7 @@ export function Header({ onChangePassword }: HeaderProps) {
                 className="cursor-pointer gap-2"
               >
                 {isCompleted(tour.id) ? (
-                  <Check className="h-3.5 w-3.5 text-green-500" />
+                  <Check className="h-3.5 w-3.5 text-success" />
                 ) : (
                   <Play className="h-3.5 w-3.5 text-muted-foreground" />
                 )}
@@ -182,7 +182,7 @@ export function Header({ onChangePassword }: HeaderProps) {
               <span className="font-medium">{t('Client')}</span>
               {conn.connected ? (
                 <>
-                  <span className="text-emerald-600 dark:text-emerald-400">{t('Connected')}</span>
+                  <span className="text-success">{t('Connected')}</span>
                   <span className="relative flex h-2 w-2">
                     <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
                   </span>

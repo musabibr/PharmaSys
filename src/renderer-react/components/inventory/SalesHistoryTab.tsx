@@ -335,11 +335,11 @@ export function SalesHistoryTab() {
           <Card>
             <CardContent className="flex items-center gap-3 p-3">
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-green-500/10 shrink-0">
-                <Users className="h-4 w-4 text-green-600" />
+                <Users className="h-4 w-4 text-success" />
               </div>
               <div>
                 <p className="text-xs text-muted-foreground">{t('Revenue on page')}</p>
-                <p className="text-lg font-bold tabular-nums text-green-600">{formatCurrency(totalRevenue)}</p>
+                <p className="text-lg font-bold tabular-nums text-success">{formatCurrency(totalRevenue)}</p>
               </div>
             </CardContent>
           </Card>
@@ -406,7 +406,7 @@ export function SalesHistoryTab() {
                       </button>
                     </TableCell>
                     {showProductCol && (
-                      <TableCell className="max-w-[160px] truncate-name text-sm font-medium">
+                      <TableCell className="max-w-xs truncate-name text-sm font-medium">
                         {row.product_name}
                       </TableCell>
                     )}

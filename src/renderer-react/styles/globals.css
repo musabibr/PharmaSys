@@ -46,7 +46,7 @@
     --destructive-foreground: 0 0% 100%;
 
     --success: 152 55% 42%;
-    --success-foreground: 0 0% 100%;
+    --success-foreground: 152 60% 6%;
 
     --warning: 45 95% 55%;
     --warning-foreground: 220 18% 7%;
@@ -91,7 +91,7 @@
     --destructive: 5 80% 52%;
     --destructive-foreground: 0 0% 100%;
 
-    --success: 152 55% 36%;
+    --success: 152 60% 28%;
     --success-foreground: 0 0% 100%;
 
     --warning: 45 95% 55%;
@@ -214,10 +214,10 @@
     letter-spacing: -0.01em;
   }
 
-  /* Scrollbar styling — minimal, functional */
+  /* Always in sight: it is the only sign that a list goes on */
   ::-webkit-scrollbar {
-    width: 5px;
-    height: 5px;
+    width: 8px;
+    height: 8px;
   }
 
   ::-webkit-scrollbar-track {
@@ -225,11 +225,11 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    @apply bg-muted rounded-sm;
+    @apply rounded-full bg-muted-foreground/40;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    @apply bg-muted-foreground/30;
+    @apply bg-muted-foreground/70;
   }
 }
 
@@ -460,11 +460,6 @@
 html[dir="rtl"] [dir="ltr"]:not(input):not(textarea):not(pre):not(code) {
   direction: rtl !important;
 }
-/* ScrollArea viewport also needs explicit override (no dir attr, inherits)   */
-[dir="rtl"] [data-radix-scroll-area-viewport] > div {
-  direction: rtl !important;
-}
-
 /* ── Ensure table columns flip in RTL (belt-and-suspenders) ────────────────── */
 /* HTML tables inherit direction, but this explicit rule guarantees column      */
 /* order flips even if some ancestor accidentally overrides direction.          */

@@ -65,7 +65,7 @@ function varianceLabel(
   }
   return {
     text: t('Balanced'),
-    className: 'text-emerald-600 dark:text-emerald-400',
+    className: 'text-success',
     icon: <CheckCircle className="h-4 w-4" />,
   };
 }
@@ -84,7 +84,7 @@ interface BreakdownRowProps {
 
 function BreakdownRow({ label, amount, sign, bold, highlight }: BreakdownRowProps) {
   const signIcon =
-    sign === '+' ? <Plus className="h-3.5 w-3.5 text-emerald-500" /> :
+    sign === '+' ? <Plus className="h-3.5 w-3.5 text-success" /> :
     sign === '-' ? <Minus className="h-3.5 w-3.5 text-destructive" /> :
     sign === '=' ? <Equal className="h-3.5 w-3.5 text-primary" /> :
     null;

@@ -40,7 +40,7 @@ export function MarginNote({ cost, price, usual, unit, className }: {
 }) {
   const { t } = useTranslation();
   const percent = Math.round(markupPct(price, cost) ?? 0);
-  const colour = percent >= usual ? 'text-green-600' : percent >= usual / 2 ? 'text-yellow-600' : 'text-destructive';
+  const colour = percent >= usual ? 'text-success' : percent >= usual / 2 ? 'text-yellow-600' : 'text-destructive';
   return (
     <span className={cn(colour, className)}>
       {t('Margin')}: {percent}% ({formatCurrency(price - cost)}{unit && ` ${t('profit per')} ${unit}`})
