@@ -170,14 +170,6 @@ export function AuditPage() {
   // ---- Render ----
   return (
     <div className="flex h-full flex-col gap-4 overflow-hidden p-4">
-      {/* ---- Header ---- */}
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">{t('Audit Log')}</h1>
-        <p className="text-sm text-muted-foreground">
-          {t('Track all system changes and user actions')}
-        </p>
-      </div>
-
       {/* ---- Filter Bar ---- */}
       <Card data-tour="audit-filter">
         <CardContent className="p-4">

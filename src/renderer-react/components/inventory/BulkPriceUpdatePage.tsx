@@ -151,7 +151,7 @@ export function BulkPriceUpdatePage() {
   return (
     <div className="flex h-full flex-col gap-3">
       <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon" onClick={() => navigate('/inventory')} title={t('Back to Inventory')}><ArrowLeft className="h-5 w-5" /></Button>
+        <Button variant="ghost" size="icon" onClick={() => navigate('/inventory')} title={t('Back to Stock')}><ArrowLeft className="h-5 w-5" /></Button>
         <div>
           <h1 className="text-xl font-bold">{t('Change Prices')}</h1>
           <p className="text-sm text-muted-foreground">{t('Type a new price, or fill in all that are shown at once. Only what you change is saved.')}</p>

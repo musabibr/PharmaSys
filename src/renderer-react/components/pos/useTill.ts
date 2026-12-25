@@ -65,7 +65,7 @@ export function useTill(search: React.RefObject<HTMLInputElement>) {
     const stock = stockOf(batches);
     const item = oneOf(product, batches, unit ?? unitFor(product, cart().items, stock));
     if (item.unit_price <= 0) {
-      setNotice({ text: t('{{name}} has no price yet. It is set in Inventory.', { name: name(product) }), isError: true });
+      setNotice({ text: t('{{name}} has no price yet. It is set in Stock.', { name: name(product) }), isError: true });
       return false;
     }
     if (cart().addItem(item).clamped) { tooMany(item); return false; }

@@ -251,7 +251,7 @@ export function QuickStockEntryPage() {
     <div className="space-y-4">
       {/* Header */}
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="ghost" size="icon" onClick={() => navigate('/inventory')} title={t('Back to Inventory')}>
+        <Button variant="ghost" size="icon" onClick={() => navigate('/inventory')} title={t('Back to Stock')}>
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <div className="flex-1 min-w-48">

@@ -24,6 +24,8 @@ export interface TourDefinition {
   description: string;
   /** Route to navigate to before starting the tour */
   route: string;
+  /** The tab of that page */
+  tab?: string;
   /** Only show this tour for specific roles */
   requiredRole?: UserRole[];
   /** Only show this tour if user has this permission */

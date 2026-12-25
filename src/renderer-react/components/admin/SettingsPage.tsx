@@ -4,6 +4,9 @@ import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   Building2,
+  Monitor,
+  ScrollText,
+  Users,
   Receipt,
   SlidersHorizontal,
   Landmark,
@@ -28,7 +31,10 @@ import { api } from '@/api';
 import { followShop } from '@/lib/language';
 import { SECURITY_QUESTIONS } from '@/lib/security-questions';
 import { useSettingsStore } from '@/stores/settings.store';
+import { AuditPage } from './AuditPage';
 import { DataPlaces } from './DataPlaces';
+import { UsersPage } from './UsersPage';
+import { DeviceSetupForm } from '@/components/setup/DeviceSetupForm';
 import { useAuthStore } from '@/stores/auth.store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -660,7 +666,9 @@ export function SettingsPage() {
   }
 
   const isAdmin = currentUser?.role === 'admin';
-  const defaultTab = isAdmin ? (location.state as { tab?: string } | null)?.tab ?? 'general' : 'security';
+  const askedTab = (location.state as { tab?: string } | null)?.tab;
+  const [tab, setTab] = useState(askedTab ?? 'general');
+  useEffect(() => { if (askedTab) setTab(askedTab); }, [askedTab, location.key]);
 
   if (initialLoading) {
     return <SettingsSkeleton />;
@@ -676,7 +684,7 @@ export function SettingsPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <Tabs defaultValue={defaultTab} className="flex h-full flex-col">
+      <Tabs value={tab} onValueChange={setTab} className="flex h-full flex-col">
         <div className="flex items-center justify-between px-4 pt-3 pb-1">
           <h1 className="text-2xl font-bold tracking-tight">{t('Settings')}</h1>
         </div>
@@ -688,6 +696,10 @@ export function SettingsPage() {
               {t('General')}
             </TabsTrigger>
           )}
+          <TabsTrigger value="users" className="gap-1.5">
+            <Users className="h-4 w-4" />
+            {t('Users')}
+          </TabsTrigger>
           {isAdmin && (
             <TabsTrigger value="banks" className="gap-1.5">
               <Landmark className="h-4 w-4" />
@@ -706,11 +718,28 @@ export function SettingsPage() {
               {t('Backup')}
             </TabsTrigger>
           )}
+          <TabsTrigger value="computers" className="gap-1.5">
+            <Monitor className="h-4 w-4" />
+            {t('Computers')}
+          </TabsTrigger>
           <TabsTrigger value="security" className="gap-1.5">
             <ShieldCheck className="h-4 w-4" />
             {t('Security')}
           </TabsTrigger>
+          <TabsTrigger value="log" className="gap-1.5">
+            <ScrollText className="h-4 w-4" />
+            {t('Audit Log')}
+          </TabsTrigger>
         </TabsList>
+
+        <TabsContent value="users" className="flex-1 overflow-y-auto p-4"><UsersPage /></TabsContent>
+        <TabsContent value="computers" className="flex-1 overflow-y-auto p-4">
+          <div className="max-w-2xl space-y-4">
+            <p className="text-muted-foreground">{t('Configure how this device connects to the PharmaSys database')}</p>
+            <DeviceSetupForm />
+          </div>
+        </TabsContent>
+        <TabsContent value="log" className="flex-1 overflow-hidden"><AuditPage /></TabsContent>
 
         {/* ================================================================ */}
         {/* General Tab                                                      */}
@@ -1571,7 +1600,7 @@ export function SettingsPage() {
             <Separator />
 
             {/* ── Guided Tours ──────────────────────────────────────────── */}
-            <section data-tour="settings-tours" className="space-y-4">
+            <section className="space-y-4">
               <h2 className="text-sm font-semibold">{t('Guided Tours')}</h2>
               <p className="text-xs text-muted-foreground">
                 {t('Replay guided tours to learn how to use different parts of the system')}

@@ -4,7 +4,7 @@ export const TOURS: TourDefinition[] = [
   // ─── 1. Welcome Tour ──────────────────────────────────────────────────────
   {
     id: 'welcome',
-    name: 'Welcome Tour',
+    name: 'Welcome',
     description: 'Get to know the basics of PharmaSys',
     route: '/',
     steps: [
@@ -16,8 +16,8 @@ export const TOURS: TourDefinition[] = [
       {
         id: 'welcome-sidebar',
         target: '[data-tour="sidebar"]',
-        title: 'Navigation Sidebar',
-        text: 'Use the sidebar to navigate between different sections. It shows only the pages you have access to.',
+        title: 'Menu',
+        text: 'Every page has its name here. You see only those that you may open.',
         position: 'right',
       },
       {
@@ -25,13 +25,6 @@ export const TOURS: TourDefinition[] = [
         target: '[data-tour="header-theme"]',
         title: 'Theme Toggle',
         text: 'Switch between light and dark mode to suit your preference.',
-        position: 'bottom',
-      },
-      {
-        id: 'welcome-lang',
-        target: '[data-tour="header-lang"]',
-        title: 'Language Switch',
-        text: 'Toggle between English and Arabic. The entire interface will update instantly.',
         position: 'bottom',
       },
       {
@@ -54,7 +47,7 @@ export const TOURS: TourDefinition[] = [
   // ─── 2. Dashboard Tour ────────────────────────────────────────────────────
   {
     id: 'dashboard',
-    name: 'Dashboard Tour',
+    name: 'Home',
     description: 'Understand your daily overview and alerts',
     route: '/',
     steps: [
@@ -92,7 +85,7 @@ export const TOURS: TourDefinition[] = [
   // ─── 3. POS Tour ──────────────────────────────────────────────────────────
   {
     id: 'pos',
-    name: 'Point of Sale Tour',
+    name: 'Till',
     description: 'Learn how to make sales and manage the cart',
     route: '/pos',
     steps: [
@@ -137,7 +130,7 @@ export const TOURS: TourDefinition[] = [
   // ─── 4. Inventory Tour ────────────────────────────────────────────────────
   {
     id: 'inventory',
-    name: 'Inventory Tour',
+    name: 'Stock',
     description: 'Manage products, batches, and stock levels',
     route: '/inventory',
     requiredPermission: 'inventory.products.view',
@@ -178,7 +171,7 @@ export const TOURS: TourDefinition[] = [
   // ─── 5. Transactions Tour ─────────────────────────────────────────────────
   {
     id: 'transactions',
-    name: 'Transactions Tour',
+    name: 'Sales',
     description: 'View sales, process returns, and void transactions',
     route: '/transactions',
     requiredPermission: 'finance.transactions.view',
@@ -203,7 +196,7 @@ export const TOURS: TourDefinition[] = [
   // ─── 6. Expenses Tour ─────────────────────────────────────────────────────
   {
     id: 'expenses',
-    name: 'Expenses Tour',
+    name: 'Expenses',
     description: 'Track expenses and manage cash drops',
     route: '/expenses',
     requiredPermission: 'finance.expenses.view',
@@ -229,7 +222,7 @@ export const TOURS: TourDefinition[] = [
   // ─── 7. Shifts Tour ───────────────────────────────────────────────────────
   {
     id: 'shifts',
-    name: 'Shifts Tour',
+    name: 'Shifts',
     description: 'Open and close shifts, track cash in the drawer',
     route: '/shifts',
     requiredPermission: 'finance.shifts.view',
@@ -261,7 +254,7 @@ export const TOURS: TourDefinition[] = [
   // ─── 8. Purchases Tour ────────────────────────────────────────────────────
   {
     id: 'purchases',
-    name: 'Purchases Tour',
+    name: 'Purchases',
     description: 'Track supplier purchases and installment payments',
     route: '/purchases',
     requiredPermission: 'purchases.view',
@@ -287,7 +280,7 @@ export const TOURS: TourDefinition[] = [
   // ─── 9. Cash Flow Report Tour ─────────────────────────────────────────────
   {
     id: 'cash-flow',
-    name: 'Cash Flow Report Tour',
+    name: 'Cash Flow Report',
     description: 'Understand your cash flow analysis',
     route: '/cash-flow',
     requiredPermission: 'reports.cash_flow',
@@ -319,9 +312,9 @@ export const TOURS: TourDefinition[] = [
   // ─── 10. Profit & Loss Report Tour ────────────────────────────────────────
   {
     id: 'profit-loss',
-    name: 'Profit & Loss Report Tour',
+    name: 'Profit',
     description: 'Analyze your profitability',
-    route: '/profit-loss',
+    route: '/profit',
     requiredPermission: 'reports.profit_loss',
     steps: [
       {
@@ -344,9 +337,10 @@ export const TOURS: TourDefinition[] = [
   // ─── 11. Users Tour ───────────────────────────────────────────────────────
   {
     id: 'users',
-    name: 'User Management Tour',
+    name: 'Users',
     description: 'Manage staff accounts and permissions',
-    route: '/users',
+    route: '/settings',
+    tab: 'users',
     requiredRole: ['admin'],
     steps: [
       {
@@ -369,9 +363,10 @@ export const TOURS: TourDefinition[] = [
   // ─── 12. Audit Log Tour ───────────────────────────────────────────────────
   {
     id: 'audit',
-    name: 'Audit Log Tour',
+    name: 'Audit Log',
     description: 'Review all system activity',
-    route: '/audit',
+    route: '/settings',
+    tab: 'log',
     requiredRole: ['admin'],
     steps: [
       {
@@ -394,9 +389,10 @@ export const TOURS: TourDefinition[] = [
   // ─── 13. Settings Tour ────────────────────────────────────────────────────
   {
     id: 'settings',
-    name: 'Settings Tour',
+    name: 'Settings',
     description: 'Configure your pharmacy system',
     route: '/settings',
+    tab: 'general',
     requiredRole: ['admin'],
     steps: [
       {
@@ -412,13 +408,6 @@ export const TOURS: TourDefinition[] = [
         title: 'Receipt Settings',
         text: 'Customize what appears on printed receipts — header, footer, and layout.',
         position: 'bottom',
-      },
-      {
-        id: 'settings-tours',
-        target: '[data-tour="settings-tours"]',
-        title: 'Guided Tours',
-        text: 'Reset and replay guided tours from here. Useful when training new staff.',
-        position: 'top',
       },
     ],
   },

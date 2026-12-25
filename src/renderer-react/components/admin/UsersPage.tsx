@@ -575,20 +575,6 @@ export function UsersPage() {
 
   return (
     <div className="space-y-6">
-      {/* ── Page Header ────────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">{t('User Management')}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t('Manage system users, roles, and permissions')}
-          </p>
-        </div>
-        <Button onClick={openCreateDialog} className="gap-1.5" data-tour="users-add">
-          <Plus className="h-4 w-4" />
-          {t('New User')}
-        </Button>
-      </div>
-
       {/* ── Users Table ────────────────────────────────────────────────────── */}
       <Card data-tour="users-list">
         <CardHeader className="pb-3">
@@ -598,7 +584,11 @@ export function UsersPage() {
             <Badge variant="secondary" className="ms-1">
               {users.length}
             </Badge>
-            {loading && <Loader2 className="ms-auto h-4 w-4 animate-spin text-muted-foreground" />}
+            {loading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+            <Button onClick={openCreateDialog} className="ms-auto gap-1.5" data-tour="users-add">
+              <Plus className="h-4 w-4" />
+              {t('New User')}
+            </Button>
           </div>
         </CardHeader>
         <CardContent>

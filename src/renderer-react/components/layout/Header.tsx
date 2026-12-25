@@ -21,8 +21,6 @@ import { Separator } from '@/components/ui/separator';
 import {
   Sun,
   Moon,
-  ChevronLeft,
-  ChevronRight,
   Key,
   LogOut,
   HelpCircle,
@@ -36,36 +34,15 @@ import {
   ScanLine,
 } from 'lucide-react';
 import { ROLE_LABELS } from '@/lib/labels';
+import { pageOf } from '@/lib/menu';
 
-// ─── Breadcrumb mapping ────────────────────────────────────────────────────
-const BREADCRUMB_MAP: Record<string, string> = {
-  '/': 'Dashboard',
-  '/pos': 'Point of Sale',
-  '/inventory': 'Inventory',
-  '/transactions': 'Transactions',
-  '/expenses': 'Expenses',
-  '/shifts': 'Shift Management',
-  '/cash-flow': 'Cash Flow Report',
-  '/profit-loss': 'Profit & Loss',
-  '/stock-ledger': 'Stock Ledger',
-  '/users': 'User Management',
-  '/audit': 'Audit Log',
-  '/settings': 'Settings',
-  '/purchases': 'Purchases',
-  '/cash-exchanges': 'Cash Exchanges',
-  '/device-setup': 'Device Setup',
+/** Pages that are opened from another one. */
+const INNER_PAGES: Record<string, string> = {
   '/inventory/quick-entry': 'Quick Stock Entry',
   '/inventory/price-update': 'Change Prices',
+  '/stock-ledger': 'Stock Ledger',
+  '/cash-flow': 'Cash Flow Report',
 };
-
-/** The page's label: an exact route, else its section (e.g. a product's page under Inventory). */
-function breadcrumbFor(pathname: string): string {
-  if (BREADCRUMB_MAP[pathname]) return BREADCRUMB_MAP[pathname];
-  const section = Object.keys(BREADCRUMB_MAP)
-    .filter(p => p !== '/' && pathname.startsWith(`${p}/`))
-    .sort((a, b) => b.length - a.length)[0];
-  return section ? BREADCRUMB_MAP[section] : 'Dashboard';
-}
 
 interface HeaderProps {
   onChangePassword?: () => void;
@@ -77,7 +54,7 @@ export function Header({ onChangePassword }: HeaderProps) {
   const confirm = useConfirm();
   const currentUser = useAuthStore((s) => s.currentUser);
   const logout = useAuthStore((s) => s.logout);
-  const { theme, toggleTheme, sidebarCollapsed, toggleSidebar, density, cycleDensity } = useUiStore();
+  const { theme, toggleTheme, density, cycleDensity } = useUiStore();
   const currentShift = useShiftStore((s) => s.currentShift);
   const shiftsEnabled = useSettingsStore((s) => s.getSetting('shifts_enabled') !== 'false');
 
@@ -94,9 +71,6 @@ export function Header({ onChangePassword }: HeaderProps) {
   const { getAvailableTours, startTour, isCompleted, resetAllTours } = useTourContext();
   const conn = useConnectionStatus();
 
-  // Resolve breadcrumb label from current path
-  const breadcrumbLabel = breadcrumbFor(pathname);
-
   // User display info
   const displayName = currentUser?.full_name || currentUser?.username || '';
   const userInitial = displayName.charAt(0).toUpperCase() || 'U';
@@ -105,23 +79,9 @@ export function Header({ onChangePassword }: HeaderProps) {
 
   return (
     <header className="flex h-header items-center justify-between border-b border-border px-4">
-      {/* ── Left side: toggle + breadcrumb ── */}
-      <div className="flex items-center gap-3">
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={toggleSidebar}
-          aria-label={sidebarCollapsed ? t('Expand sidebar') : t('Collapse sidebar')}
-        >
-          {sidebarCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-        </Button>
-
-        <Separator orientation="vertical" className="h-6" />
-
-        <span className="text-sm font-medium text-muted-foreground">
-          {t(breadcrumbLabel)}
-        </span>
-      </div>
+      <span className="text-sm font-medium text-muted-foreground">
+        {t(INNER_PAGES[pathname] ?? pageOf(pathname)?.name ?? 'Home')}
+      </span>
 
       {/* ── Right side: help, theme, shift, user ── */}
       <div className="flex items-center gap-2">

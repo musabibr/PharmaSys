@@ -17,14 +17,13 @@ import { SessionLock } from '@/components/auth/SessionLock';
 import { DeviceSetupWizard } from '@/components/setup/DeviceSetupWizard';
 import { hasWindowBar } from '@/components/layout/WindowBar';
 import { AppShell } from '@/components/layout/AppShell';
-import { useFirstPage } from '@/components/layout/Sidebar';
+import { useMenu } from '@/components/layout/Sidebar';
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute';
 import { showLanguageOfShop } from '@/lib/language';
-import { INVENTORY_PAGE } from '@/lib/permissions';
 import {
-  AuditPage, BulkPriceUpdatePage, CashExchangesPage, CashFlowPage, DashboardPage, DeviceSetupPage, ExpensesPage,
-  InventoryPage, POSPage, ProductProfilePage, ProfitLossPage, PurchasesPage, QuickStockEntryPage, SettingsPage,
-  ShiftsPage, StockLedgerPage, TransactionsPage, UsersPage, loadAllPages,
+  BulkPriceUpdatePage, CashExchangesPage, CashFlowPage, DashboardPage, ExpensesPage, InventoryPage, POSPage,
+  ProductProfilePage, ProfitLossPage, PurchasesPage, QuickStockEntryPage, SettingsPage, ShiftsPage, StockLedgerPage,
+  TransactionsPage, loadAllPages,
 } from '@/pages';
 
 /** Root app component — handles initialization, theme, and routing. */
@@ -177,7 +176,7 @@ export function App() {
 /** The dashboard, or the first page of those who may not see it. */
 function HomePage() {
   const { t } = useTranslation();
-  const firstPage = useFirstPage();
+  const firstPage = useMenu()[0]?.path;
   if (firstPage === '/') return <DashboardPage />;
   if (firstPage) return <Navigate to={firstPage} replace />;
   return (
@@ -194,99 +193,28 @@ function Pages() {
       <Route element={<AppShell />}>
         <Route path="/" element={<HomePage />} />
 
-        {/* Phase 2 — POS */}
-        <Route path="/pos" element={
-          <ProtectedRoute permission="pos.sales">
-            <POSPage />
-          </ProtectedRoute>
-        } />
+        <Route path="/pos" element={<ProtectedRoute page="/pos"><POSPage /></ProtectedRoute>} />
+        <Route path="/inventory" element={<ProtectedRoute page="/inventory"><InventoryPage /></ProtectedRoute>} />
+        <Route path="/transactions" element={<ProtectedRoute page="/transactions"><TransactionsPage /></ProtectedRoute>} />
+        <Route path="/expenses" element={<ProtectedRoute page="/expenses"><ExpensesPage /></ProtectedRoute>} />
+        <Route path="/cash-exchanges" element={<ProtectedRoute page="/cash-exchanges"><CashExchangesPage /></ProtectedRoute>} />
+        <Route path="/purchases" element={<ProtectedRoute page="/purchases"><PurchasesPage /></ProtectedRoute>} />
+        <Route path="/shifts" element={<ProtectedRoute page="/shifts"><ShiftsPage /></ProtectedRoute>} />
+        <Route path="/profit" element={<ProtectedRoute page="/profit"><ProfitLossPage /></ProtectedRoute>} />
+        <Route path="/settings" element={<ProtectedRoute page="/settings"><SettingsPage /></ProtectedRoute>} />
 
-        {/* Phase 3 — Inventory */}
-        <Route path="/inventory" element={
-          <ProtectedRoute anyPermission={INVENTORY_PAGE}>
-            <InventoryPage />
-          </ProtectedRoute>
-        } />
-        <Route path="/inventory/quick-entry" element={
-          <ProtectedRoute permission="inventory.products.bulk_import">
-            <QuickStockEntryPage />
-          </ProtectedRoute>
-        } />
-        <Route path="/inventory/price-update" element={
-          <ProtectedRoute permission="inventory.batches.manage">
-            <BulkPriceUpdatePage />
-          </ProtectedRoute>
-        } />
+        {/* Opened from a page of the menu */}
+        <Route path="/inventory/quick-entry" element={<ProtectedRoute permission="inventory.products.bulk_import"><QuickStockEntryPage /></ProtectedRoute>} />
+        <Route path="/inventory/price-update" element={<ProtectedRoute permission="inventory.batches.manage"><BulkPriceUpdatePage /></ProtectedRoute>} />
+        <Route path="/inventory/product/:productId" element={<ProtectedRoute permission="inventory.valuation"><ProductProfilePage /></ProtectedRoute>} />
+        <Route path="/stock-ledger" element={<ProtectedRoute permission="inventory.stock_ledger"><StockLedgerPage /></ProtectedRoute>} />
+        <Route path="/cash-flow" element={<ProtectedRoute permission="reports.cash_flow"><CashFlowPage /></ProtectedRoute>} />
 
-        {/* Phase 4 — Finance */}
-        <Route path="/transactions" element={
-          <ProtectedRoute anyPermission={['finance.transactions.view', 'finance.transactions.view_own']}>
-            <TransactionsPage />
-          </ProtectedRoute>
-        } />
-        <Route path="/expenses" element={
-          <ProtectedRoute permission="finance.expenses.view">
-            <ExpensesPage />
-          </ProtectedRoute>
-        } />
-        <Route path="/cash-exchanges" element={
-          <ProtectedRoute anyPermission={['finance.cash_exchanges.view', 'finance.cash_exchanges.view_own', 'finance.cash_exchanges.manage']}>
-            <CashExchangesPage />
-          </ProtectedRoute>
-        } />
-        <Route path="/shifts" element={
-          <ProtectedRoute anyPermission={['finance.shifts.view', 'finance.shifts.view_own']}>
-            <ShiftsPage />
-          </ProtectedRoute>
-        } />
-        <Route path="/purchases" element={
-          <ProtectedRoute anyPermission={['purchases.view', 'purchases.manage']}>
-            <PurchasesPage />
-          </ProtectedRoute>
-        } />
-
-        {/* Phase 5 — Reports */}
-        <Route path="/cash-flow" element={
-          <ProtectedRoute permission="reports.cash_flow">
-            <CashFlowPage />
-          </ProtectedRoute>
-        } />
-        <Route path="/profit-loss" element={
-          <ProtectedRoute permission="reports.profit_loss">
-            <ProfitLossPage />
-          </ProtectedRoute>
-        } />
-        <Route path="/stock-ledger" element={
-          <ProtectedRoute permission="inventory.stock_ledger">
-            <StockLedgerPage />
-          </ProtectedRoute>
-        } />
-        <Route path="/inventory/product/:productId" element={
-          <ProtectedRoute permission="inventory.valuation">
-            <ProductProfilePage />
-          </ProtectedRoute>
-        } />
-        {/* Phase 5 — Admin */}
-        <Route path="/users" element={
-          <ProtectedRoute adminOnly>
-            <UsersPage />
-          </ProtectedRoute>
-        } />
-        <Route path="/audit" element={
-          <ProtectedRoute adminOnly>
-            <AuditPage />
-          </ProtectedRoute>
-        } />
-        <Route path="/settings" element={
-          <ProtectedRoute adminOnly>
-            <SettingsPage />
-          </ProtectedRoute>
-        } />
-        <Route path="/device-setup" element={
-          <ProtectedRoute adminOnly>
-            <DeviceSetupPage />
-          </ProtectedRoute>
-        } />
+        {/* Addresses from before */}
+        <Route path="/profit-loss" element={<Navigate to="/profit" replace />} />
+        <Route path="/users" element={<Navigate to="/settings" state={{ tab: 'users' }} replace />} />
+        <Route path="/audit" element={<Navigate to="/settings" state={{ tab: 'log' }} replace />} />
+        <Route path="/device-setup" element={<Navigate to="/settings" state={{ tab: 'computers' }} replace />} />
 
         {/* Catch-all */}
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -96,7 +96,7 @@ export function useTour() {
       if (filteredSteps.length === 0) return;
 
       // Navigate to the tour's page
-      navigate(tourDef.route);
+      navigate(tourDef.route, { state: { tab: tourDef.tab } });
 
       // Small delay to let the page render
       const timer = setTimeout(async () => {

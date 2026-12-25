@@ -116,8 +116,7 @@
 
   :root {
     /* Layout frame */
-    --density-sidebar-w: 240px;
-    --density-sidebar-collapsed-w: 76px;
+    --density-sidebar-w: 104px;
     --density-header-h: 3.5rem;
     --density-content-pad: 12px;
 
@@ -161,8 +160,7 @@
 
   /* ── COMPACT density — 1366x768 and similar ──────────────────────────── */
   [data-density="compact"] {
-    --density-sidebar-w: 200px;
-    --density-sidebar-collapsed-w: 60px;
+    --density-sidebar-w: 96px;
     --density-header-h: 2.75rem;
     --density-content-pad: 8px;
 
@@ -233,170 +231,6 @@
   ::-webkit-scrollbar-thumb:hover {
     @apply bg-muted-foreground/30;
   }
-}
-
-/* ═══════════════════════════════════════════════════════════════════════════ */
-/*  Bauhaus Sidebar — Geometric, bold, functional                             */
-/*  Sharp corners, flat colors, strong typographic hierarchy                  */
-/* ═══════════════════════════════════════════════════════════════════════════ */
-
-/* ── Root container ── */
-.sb-root {
-  background: hsl(var(--sidebar-background));
-  border-inline-end: 2px solid hsl(var(--sidebar-border));
-}
-
-/* ── Logo — flat geometric block, no gradients ── */
-.sb-logo {
-  background: hsl(var(--sidebar-accent));
-  color: hsl(var(--sidebar-accent-foreground));
-}
-
-/* ── Subtitle text ── */
-.sb-subtitle {
-  color: hsl(var(--sidebar-foreground) / 0.4);
-}
-
-/* ── Collapse button ── */
-.sb-collapse-btn {
-  color: hsl(var(--sidebar-foreground) / 0.35);
-}
-.sb-collapse-btn:hover {
-  color: hsl(var(--sidebar-foreground) / 0.8);
-  background: hsl(var(--sidebar-foreground) / 0.06);
-}
-
-/* ── Section titles — Bauhaus uppercase, wide tracking ── */
-.sb-section-title {
-  color: hsl(var(--sidebar-foreground) / 0.3);
-}
-.sb-section-divider {
-  background: hsl(var(--sidebar-foreground) / 0.1);
-}
-
-/* ── Nav items — clean, no icon backgrounds ── */
-.sb-nav-idle {
-  color: hsl(var(--sidebar-foreground) / 0.55);
-}
-.sb-nav-idle:hover {
-  color: hsl(var(--sidebar-foreground));
-  background: hsl(var(--sidebar-foreground) / 0.05);
-}
-.sb-nav-idle .sb-nav-icon {
-  background: transparent;
-  color: hsl(var(--sidebar-foreground) / 0.4);
-}
-.sb-nav-idle:hover .sb-nav-icon {
-  background: transparent;
-  color: hsl(var(--sidebar-foreground) / 0.75);
-}
-
-/* ── Active nav item — bold block highlight ── */
-.sb-nav-active {
-  background: hsl(var(--sidebar-accent) / 0.1);
-}
-.sb-nav-active .sb-nav-icon {
-  background: hsl(var(--sidebar-accent));
-  color: hsl(var(--sidebar-accent-foreground));
-}
-.sb-nav-active .sb-nav-label {
-  color: hsl(var(--sidebar-accent));
-  font-weight: 800;
-}
-/* Accent bar — thick geometric stripe */
-.sb-accent-bar {
-  background: hsl(45 95% 55%);
-  width: 3px;
-  border-radius: 0;
-}
-
-/* ── Shift card ── */
-.sb-shift-open {
-  background: hsl(var(--success) / 0.1);
-  color: hsl(var(--success));
-  border-inline-start: 3px solid hsl(var(--success));
-}
-.sb-shift-closed {
-  background: hsl(var(--sidebar-foreground) / 0.04);
-  color: hsl(var(--sidebar-foreground) / 0.35);
-  border-inline-start: 3px solid hsl(var(--sidebar-foreground) / 0.1);
-}
-.sb-shift-icon-active {
-  color: hsl(var(--success));
-}
-.sb-shift-icon-idle {
-  color: hsl(var(--sidebar-foreground) / 0.25);
-}
-.sb-shift-dot-active {
-  background: hsl(var(--success));
-  animation: sb-pulse 2.5s ease-in-out infinite;
-}
-.sb-shift-dot-idle {
-  background: hsl(var(--sidebar-foreground) / 0.2);
-}
-
-@keyframes sb-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
-}
-
-/* ── User card — geometric, bordered ── */
-.sb-user-card {
-  background: hsl(var(--sidebar-foreground) / 0.04);
-  border: 1px solid hsl(var(--sidebar-foreground) / 0.08);
-  transition: background 0.15s, border-color 0.15s;
-}
-.sb-user-card:hover {
-  background: hsl(var(--sidebar-foreground) / 0.07);
-  border-color: hsl(var(--sidebar-foreground) / 0.14);
-}
-.sb-user-name {
-  color: hsl(var(--sidebar-foreground));
-}
-.sb-user-role {
-  color: hsl(45 95% 55% / 0.7);
-}
-
-/* ── Avatar — solid block, no gradient ── */
-.sb-avatar,
-.sb-avatar-collapsed {
-  background: hsl(var(--sidebar-accent) / 0.15);
-  color: hsl(var(--sidebar-accent));
-  transition: transform 0.15s;
-}
-.sb-user-card:hover .sb-avatar {
-  transform: scale(1.04);
-}
-
-/* ── Status dot (online/offline) ── */
-.sb-status-dot {
-  border-color: hsl(var(--sidebar-background));
-}
-.sb-status-online {
-  background: hsl(var(--success));
-}
-.sb-status-offline {
-  background: hsl(var(--sidebar-foreground) / 0.3);
-}
-
-/* ════════════════════════════════════════════════════════════════════════════ */
-/*  Light theme sidebar refinements                                            */
-/* ════════════════════════════════════════════════════════════════════════════ */
-.light .sb-nav-active {
-  background: hsl(var(--sidebar-accent) / 0.07);
-}
-.light .sb-shift-open {
-  background: hsl(var(--success) / 0.06);
-}
-.light .sb-user-card {
-  background: hsl(var(--sidebar-foreground) / 0.02);
-  border-color: hsl(var(--sidebar-foreground) / 0.08);
-}
-.light .sb-user-card:hover {
-  background: hsl(var(--sidebar-foreground) / 0.05);
-}
-.light .sb-user-role {
-  color: hsl(var(--sidebar-accent) / 0.65);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════ */
@@ -765,14 +599,6 @@ html[dir="rtl"] [dir="ltr"]:not(input):not(textarea):not(pre):not(code) {
 /*  These rules auto-apply tighter spacing to ALL components when             */
 /*  data-density="compact" is set on <html>. No per-component JSX changes.   */
 /* ═══════════════════════════════════════════════════════════════════════════ */
-
-/* ── Side menu — 200px wide, 60px when closed ──────────────────────────── */
-[data-density="compact"] .sb-brand        { padding-inline: 12px 8px; }
-[data-density="compact"] .sb-brand-name   { font-size: 15px; }
-[data-density="compact"] .sb-section-head { padding-inline: 10px; }
-[data-density="compact"] .sb-nav-open     { gap: 10px; padding: 5px 10px; }
-[data-density="compact"] .sb-nav-open .sb-nav-label { font-size: 13px; }
-[data-density="compact"] .sb-nav-closed   { padding-block: 3px; }
 
 /* ── Table density ─────────────────────────────────────────────────────── */
 [data-density="compact"] th {

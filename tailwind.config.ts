@@ -72,7 +72,6 @@ const config: Config = {
       },
       width: {
         sidebar: 'var(--density-sidebar-w)',
-        'sidebar-collapsed': 'var(--density-sidebar-collapsed-w)',
         cart: 'var(--density-cart-w)',
       },
       height: {
